@@ -29,9 +29,9 @@ export interface CommandSpec {
   readonly notes?: ReadonlyArray<string>;
 }
 
-export const TAGLINE = "cloudable — governed cloud Linux machines, one per person";
+export const TAGLINE = "cloudable — governed cloud Linux devices, one per person";
 
-/** The package setting flags, shared by `machines packages set` and `org packages set`. */
+/** The package setting flags, shared by `devices packages set` and `org packages set`. */
 const ENSURE_OPTIONS: ReadonlyArray<OptionSpec> = [
   { flag: "--ensure <pkg>", description: "Set it to Ensure installed (repeatable)" },
   {
@@ -42,7 +42,7 @@ const ENSURE_OPTIONS: ReadonlyArray<OptionSpec> = [
 ];
 
 const ENSURE_NOTES: ReadonlyArray<string> = [
-  "Allowed: a machine may have it, and a person installs it. Ensure installed: Cloudable installs it when it is missing. Ensure latest version: Cloudable also updates it when the repository has a newer version.",
+  "Allowed: a device may have it, and a person installs it. Ensure installed: Cloudable installs it when it is missing. Ensure latest version: Cloudable also updates it when the repository has a newer version.",
   "Setting Ensure needs an approval. The installs it then causes do not. Back to Allowed applies at once.",
   "home: packages cannot be ensured. Ensure latest version cannot have a version pin.",
 ];
@@ -57,27 +57,27 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         description: "Unix user the certificate is valid for (default: cloudable)",
       },
       {
-        flag: "--machine-scope all|<id>,<id>",
-        description: "Machines the certificate may be used on (default: all)",
+        flag: "--device-scope all|<id>,<id>",
+        description: "Devices the certificate may be used on (default: all)",
       },
     ],
     notes: [
       "Opens your browser to sign in with your password or your org's SSO, whichever it is set up for.",
       "One sign-in, two credentials: an API token every other command uses, and an SSH certificate lasting about 8 hours loaded into your running ssh-agent.",
       "The certificate needs SSH_AUTH_SOCK set. Without an agent everything else still works.",
-      "No machine trusts the CA yet, so `ssh` cannot use the certificate. For a shell today, use `cloudable connect`.",
+      "No device trusts the CA yet, so `ssh` cannot use the certificate. For a shell today, use `cloudable connect`.",
       "For CI, where there is no browser: set CLOUDABLE_TOKEN instead of running this.",
     ],
   },
   {
     name: "connect",
-    summary: "Open a terminal on a machine",
-    args: "<machine>",
+    summary: "Open a terminal on a device",
+    args: "<device>",
     notes: [
-      "You arrive as the machine's own Unix user, `cloudable`. There is no flag for this — one machine, one owner, one user.",
-      "Rides the machine's outbound tunnel, the same path the console's web terminal uses. No inbound port is involved.",
+      "You arrive as the device's own Unix user, `cloudable`. There is no flag for this — one device, one owner, one user.",
+      "Rides the device's outbound tunnel, the same path the console's web terminal uses. No inbound port is involved.",
       "Ctrl-] detaches and ends the session. Every other key goes to the remote shell, Ctrl-C included.",
-      "The machine must be running and its tunnel daemon connected.",
+      "The device must be running and its tunnel daemon connected.",
     ],
   },
   {
@@ -94,21 +94,21 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     notes: ["Without --local this is a live check, so an expired sign-in fails here."],
   },
   {
-    name: "machines",
-    summary: "Create, inspect and edit machines",
+    name: "devices",
+    summary: "Create, inspect and edit devices",
     subcommands: [
       {
         name: "list",
-        summary: "List machines with state, region and image",
+        summary: "List devices with state, region and image",
         options: [
           { flag: "--limit <n>", description: "Rows per page" },
           { flag: "--cursor <cursor>", description: "Continue from a previous page" },
         ],
       },
-      { name: "get", summary: "Show one machine, with its resolved manifest", args: "<machine>" },
+      { name: "get", summary: "Show one device, with its resolved manifest", args: "<device>" },
       {
         name: "create",
-        summary: "Create a machine for a person",
+        summary: "Create a device for a person",
         options: [
           { flag: "--owner <email|id>", description: "The one person who owns it (required)" },
           { flag: "--profile <profile>", description: "The profile it links to" },
@@ -119,58 +119,58 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           { flag: "--name <name>", description: "Defaults to a generated, org-unique name" },
         ],
         notes: [
-          "A machine has exactly one owner, always a person. Check what this deployment can provision with `cloudable capabilities`.",
+          "A device has exactly one owner, always a person. Check what this deployment can provision with `cloudable capabilities`.",
           "--provider, --size and --image are required unless the profile sets them. A value the profile sets is a starting value you can change, unless the profile locks it.",
         ],
       },
       {
         name: "compute",
-        summary: "How hard a machine works, and whether it is throttled",
-        args: "<machine>",
+        summary: "How hard a device works, and whether it is throttled",
+        args: "<device>",
         options: [{ flag: "--hours <n>", description: "How far back (default a week)" }],
         notes: ["From Azure's own measurements. A B-series size also shows its CPU credits."],
       },
       {
         name: "resize",
-        summary: "Ask for a new machine size",
-        args: "<machine>",
+        summary: "Ask for a new device size",
+        args: "<device>",
         options: [
           { flag: "--size <sku>", description: "e.g. Standard_D4as_v5 (required)" },
           { flag: "--reason <text>", description: "Why, for the approver (required)" },
         ],
         notes: [
-          "Waits for a machine_resize approval. Then the machine stops for a few minutes, gets the new size and starts again. Home and data stay.",
+          "Waits for a device_resize approval. Then the device stops for a few minutes, gets the new size and starts again. Home and data stay.",
         ],
       },
       {
         name: "set-profile",
-        summary: "Move a machine to another profile, or off one",
-        args: "<machine> <profile|none>",
+        summary: "Move a device to another profile, or off one",
+        args: "<device> <profile|none>",
         notes: [
-          "Admin only. The move is recorded. The machine's settings then resolve through the new profile.",
-          "Refused when the profile locks a provider, region, size or image the machine does not have. Those are fixed when a machine is created.",
+          "Admin only. The move is recorded. The device's settings then resolve through the new profile.",
+          "Refused when the profile locks a provider, region, size or image the device does not have. Those are fixed when a device is created.",
         ],
       },
-      { name: "restart", summary: "Reboot a running machine", args: "<machine>" },
+      { name: "restart", summary: "Reboot a running device", args: "<device>" },
       {
         name: "stop",
-        summary: "Stop a machine to save money",
-        args: "<machine>",
+        summary: "Stop a device to save money",
+        args: "<device>",
         notes: [
-          "The owner or an admin. No approval. Open sessions end. Nothing on the machine is lost.",
-          "A stopped machine costs no compute. Its disks stay. Start it again at any time.",
+          "The owner or an admin. No approval. Open sessions end. Nothing on the device is lost.",
+          "A stopped device costs no compute. Its disks stay. Start it again at any time.",
         ],
       },
       {
         name: "start",
-        summary: "Start a stopped machine",
-        args: "<machine>",
+        summary: "Start a stopped device",
+        args: "<device>",
         notes: ["It comes back exactly as it was. Takes a few minutes on Azure."],
       },
       {
         name: "upgrade",
-        summary: "Move a machine to a new image",
-        args: "<machine>",
+        summary: "Move a device to a new image",
+        args: "<device>",
         options: [
           { flag: "--image <image>", description: "Image to upgrade to (required)" },
           {
@@ -180,46 +180,46 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
         notes: [
           "Snapshots first, then applies, then verifies.",
-          "There is no automatic rollback yet: a failed verify leaves the machine on the new image, flagged for manual attention.",
+          "There is no automatic rollback yet: a failed verify leaves the device on the new image, flagged for manual attention.",
         ],
       },
       {
         name: "archive",
-        summary: "Snapshot a machine and archive it",
-        args: "<machine>",
+        summary: "Snapshot a device and archive it",
+        args: "<device>",
         options: [{ flag: "--approval <id>", description: "An approval already granted for this" }],
-        notes: ["Machines are archived, never deleted. The data expires; the record is permanent."],
+        notes: ["Devices are archived, never deleted. The data expires; the record is permanent."],
       },
       {
         name: "vulnerabilities",
-        summary: "A machine's known vulnerabilities and its last scan",
-        args: "<machine>",
+        summary: "A device's known vulnerabilities and its last scan",
+        args: "<device>",
         options: [
           { flag: "--all", description: "List every open finding (default: the first 25)" },
         ],
         notes: [
-          "Finds known vulnerabilities in operating system packages only. No findings does not mean a machine is secure.",
-          "A stopped machine cannot be scanned. It scans after its next boot, and its last results stay here.",
+          "Finds known vulnerabilities in operating system packages only. No findings does not mean a device is secure.",
+          "A stopped device cannot be scanned. It scans after its next boot, and its last results stay here.",
         ],
       },
       {
         name: "packages",
-        summary: "The machine layer of the package manifest",
+        summary: "The device layer of the package manifest",
         subcommands: [
           {
             name: "list",
             summary: "Show the resolved manifest and where each entry came from",
-            args: "<machine>",
+            args: "<device>",
           },
           {
             name: "set",
-            summary: "Declare, lock, exclude or drop packages for one machine",
-            args: "<machine>",
+            summary: "Declare, lock, exclude or drop packages for one device",
+            args: "<device>",
             options: [
               { flag: "--add <pkg>[@<ver>]", description: "Declare a package (repeatable)" },
               { flag: "--lock <pkg>[@<ver>]", description: "Declare it locked (repeatable)" },
-              { flag: "--remove <pkg>", description: "Drop this machine's entry (repeatable)" },
-              { flag: "--exclude <pkg>", description: "Keep an org package off this machine" },
+              { flag: "--remove <pkg>", description: "Drop this device's entry (repeatable)" },
+              { flag: "--exclude <pkg>", description: "Keep an org package off this device" },
               { flag: "--include <pkg>", description: "Undo an exclusion (repeatable)" },
               ...ENSURE_OPTIONS,
             ],
@@ -227,19 +227,19 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
               "Edits desired state only.",
               '--remove falls back to the org entry; --exclude overrides it with "not here".',
               ...ENSURE_NOTES,
-              "Every edit is recorded. See it under the machine's manifest history.",
+              "Every edit is recorded. See it under the device's manifest history.",
             ],
           },
         ],
       },
     ],
-    notes: ["Every command takes a machine name or a machine id."],
+    notes: ["Every command takes a device name or a device id."],
   },
   {
     name: "profiles",
-    summary: "Named sets of settings machines link to",
+    summary: "Named sets of settings devices link to",
     subcommands: [
-      { name: "list", summary: "List profiles with their machine counts" },
+      { name: "list", summary: "List profiles with their device counts" },
       { name: "get", summary: "Show a profile's fields, settings and packages", args: "<profile>" },
       {
         name: "create",
@@ -251,18 +251,18 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
             description: "Take its settings, packages and fields unless set here",
           },
           { flag: "--description <text>", description: "What it is for" },
-          { flag: "--provider azure|docker|fake", description: "Where new machines run" },
-          { flag: "--region <region>", description: "Where new machines run" },
-          { flag: "--size <sku>", description: "The size new machines start with" },
-          { flag: "--image <image>", description: "The image new machines start from" },
+          { flag: "--provider azure|docker|fake", description: "Where new devices run" },
+          { flag: "--region <region>", description: "Where new devices run" },
+          { flag: "--size <sku>", description: "The size new devices start with" },
+          { flag: "--image <image>", description: "The image new devices start from" },
           {
             flag: "--lock provider|region|size|image",
-            description: "Make that field the same on every machine on it. Repeatable",
+            description: "Make that field the same on every device on it. Repeatable",
           },
         ],
         notes: [
           "All optional but the name. The create form asks for what the profile leaves out.",
-          "An unlocked field is a starting value: a machine may differ, and it can change any time.",
+          "An unlocked field is a starting value: a device may differ, and it can change any time.",
           "Set its other settings with `cloudable config set <key> <value> --profile <profile>`.",
         ],
       },
@@ -273,10 +273,10 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         options: [
           { flag: "--name <name>", description: "New name" },
           { flag: "--description <text>|none", description: "New description" },
-          { flag: "--provider <p>|none", description: "Where new machines run" },
-          { flag: "--region <r>|none", description: "Where new machines run" },
-          { flag: "--size <sku>|none", description: "The size new machines start with" },
-          { flag: "--image <image>|none", description: "The image new machines start from" },
+          { flag: "--provider <p>|none", description: "Where new devices run" },
+          { flag: "--region <r>|none", description: "Where new devices run" },
+          { flag: "--size <sku>|none", description: "The size new devices start with" },
+          { flag: "--image <image>|none", description: "The image new devices start from" },
           {
             flag: "--lock <field>",
             description: "Lock provider, region, size or image. Repeatable",
@@ -284,7 +284,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           { flag: "--unlock <field>", description: "Make it a starting value again. Repeatable" },
         ],
         notes: [
-          "Existing machines never change. A locked field must match every machine on the profile.",
+          "Existing devices never change. A locked field must match every device on the profile.",
         ],
       },
       {
@@ -292,7 +292,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         summary: "Make a profile extend another, or none",
         args: "<profile> <base|none>",
         notes: [
-          "The chain becomes org, then the base, then the profile, then the machine.",
+          "The chain becomes org, then the base, then the profile, then the device.",
           "One level only. A base cannot extend another, and a profile others extend cannot get a base.",
           "Refused while the profile sets something the base locks. Admin only, and recorded.",
         ],
@@ -302,7 +302,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         summary: "Archive a profile",
         args: "<profile>",
         notes: [
-          "No new machine can use it. Machines already on it keep its settings.",
+          "No new device can use it. Devices already on it keep its settings.",
           "Refused while other profiles extend it.",
           "Profiles are archived, never deleted.",
         ],
@@ -327,7 +327,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
     ],
     notes: [
-      "The chain is org, then profile, then machine. A profile may extend one base profile, which sits between the org and the profile. The lowest level that sets something wins, unless a level above locks it.",
+      "The chain is org, then profile, then device. A profile may extend one base profile, which sits between the org and the profile. The lowest level that sets something wins, unless a level above locks it.",
       "Changing a profile needs an admin.",
     ],
   },
@@ -357,13 +357,13 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   },
   {
     name: "elevation",
-    summary: "Ask for access to a machine you do not own",
+    summary: "Ask for access to a device you do not own",
     subcommands: [
       {
         name: "request",
         summary: "Request elevated access",
         options: [
-          { flag: "--machine <machine>", description: "The machine (required)" },
+          { flag: "--device <device>", description: "The device (required)" },
           { flag: "--level file_recovery|shell", description: "How much access (required)" },
           { flag: "--reason <reason>", description: "Why (required)" },
         ],
@@ -381,7 +381,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   },
   {
     name: "snapshots",
-    summary: "Snapshots left by archived and upgraded machines",
+    summary: "Snapshots left by archived and upgraded devices",
     subcommands: [
       {
         name: "list",
@@ -395,23 +395,23 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       { name: "cost", summary: "Estimate what a snapshot costs to keep", args: "<snapshotId>" },
       {
         name: "take",
-        summary: "Take a snapshot of a machine now",
-        args: "<machine>",
+        summary: "Take a snapshot of a device now",
+        args: "<device>",
         options: [
           {
             flag: "--scope shallow|full",
             description: "shallow (default) copies the persistent volume; full adds the OS disk",
           },
         ],
-        notes: ["The machine keeps running, so the copy is crash-consistent."],
+        notes: ["The device keeps running, so the copy is crash-consistent."],
       },
       {
         name: "ls",
         summary: "List files inside a snapshot",
         args: "<snapshotId> [path]",
         notes: [
-          "Read-only, and the persistent disk only — the volume mounted at /home. Defaults to the machine's home directory.",
-          "You must own the machine, or hold a granted elevation on it.",
+          "Read-only, and the persistent disk only — the volume mounted at /home. Defaults to the device's home directory.",
+          "You must own the device, or hold a granted elevation on it.",
         ],
       },
       {
@@ -432,26 +432,26 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
       {
         name: "restore",
-        summary: "Restore a snapshot into a new machine, or onto an existing one",
+        summary: "Restore a snapshot into a new device, or onto an existing one",
         args: "<snapshotId>",
         options: [
           { flag: "--mode data", description: "What to restore (required)" },
           {
-            flag: "--new-machine",
-            description: "Restore into a new machine, leaving everything existing alone",
+            flag: "--new-device",
+            description: "Restore into a new device, leaving everything existing alone",
           },
-          { flag: "--owner <person>", description: "Who owns the new machine (required with it)" },
-          { flag: "--name <name>", description: "Name for the new machine (optional)" },
-          { flag: "--target <machine>", description: "Or: an existing machine to restore onto" },
+          { flag: "--owner <person>", description: "Who owns the new device (required with it)" },
+          { flag: "--name <name>", description: "Name for the new device (optional)" },
+          { flag: "--target <device>", description: "Or: an existing device to restore onto" },
           {
             flag: "--confirm-destroys-data",
-            description: "Required when that machine still has data to lose",
+            description: "Required when that device still has data to lose",
           },
           { flag: "--reason <reason>", description: "Why (required)" },
         ],
         notes: [
-          "Pass exactly one of --new-machine or --target.",
-          "Restoring into a new machine is the non-destructive option, and the only way to restore a running machine's snapshot without overwriting it.",
+          "Pass exactly one of --new-device or --target.",
+          "Restoring into a new device is the non-destructive option, and the only way to restore a running device's snapshot without overwriting it.",
           "Only --mode data works. config and full are refused: nothing captures configuration, and secret bindings do not exist.",
           "Approval gated. It may come back pending; `restore-sync` finishes it.",
         ],
@@ -478,7 +478,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   },
   {
     name: "people",
-    summary: "The people who can own machines",
+    summary: "The people who can own devices",
     subcommands: [
       { name: "list", summary: "List people, with role and source" },
       {
@@ -508,7 +508,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         name: "deactivate",
         summary: "Stop a person signing in",
         args: "<email|id>",
-        notes: ["Leaves their machines alone. `cloudable offboard start` archives those."],
+        notes: ["Leaves their devices alone. `cloudable offboard start` archives those."],
       },
     ],
   },
@@ -521,7 +521,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         summary: "Start offboarding a person",
         args: "<email|id>",
         options: [{ flag: "--reason <reason>", description: "Why (required)" }],
-        notes: ["Stops, unowns and archives every machine they own. Approval gated."],
+        notes: ["Stops, unowns and archives every device they own. Approval gated."],
       },
       {
         name: "sync",
@@ -564,7 +564,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
             description: "What it is for (required)",
           },
           { flag: "--reason <reason>", description: "Why (required)" },
-          { flag: "--machine <machine>", description: "Machine it concerns" },
+          { flag: "--device <device>", description: "Device it concerns" },
         ],
       },
     ],
@@ -576,9 +576,9 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       { name: "get", summary: "Show settings, logging tier and retention" },
       {
         name: "vulnerability-scan",
-        summary: "Show vulnerability scanning: settings and where every machine stands",
+        summary: "Show vulnerability scanning: settings and where every device stands",
         notes: [
-          "Finds known vulnerabilities in operating system packages only. No findings does not mean a machine is secure.",
+          "Finds known vulnerabilities in operating system packages only. No findings does not mean a device is secure.",
           "Change it with `cloudable org update --vulnerability-scan on|off` and the scan flags.",
         ],
       },
@@ -615,13 +615,13 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           { flag: "--reason <text>", description: "Why, for the approver (with --approval-mode)" },
           {
             flag: "--vulnerability-scan on|off",
-            description: "Scan every machine in the org for known vulnerabilities",
+            description: "Scan every device in the org for known vulnerabilities",
           },
           {
             flag: "--scan-days sun,wed",
-            description: "Which UTC days machines scan (any of sun to sat; default sun)",
+            description: "Which UTC days devices scan (any of sun to sat; default sun)",
           },
-          { flag: "--scan-time 02:00", description: "When machines start scanning, in UTC" },
+          { flag: "--scan-time 02:00", description: "When devices start scanning, in UTC" },
           {
             flag: "--remediation-critical <days>",
             description: "Days a fixable Critical may stay open before the check fails (default 7)",
@@ -643,14 +643,14 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
         notes: [
           "Changing vulnerability scanning needs an admin: a person whose role is owner or admin.",
-          "Turning scanning on installs the scanner on every machine in the org. The change is recorded.",
-          "Each machine starts at a random moment within 2 hours after the scan time. A machine that was off scans after its next boot.",
+          "Turning scanning on installs the scanner on every device in the org. The change is recorded.",
+          "Each device starts at a random moment within 2 hours after the scan time. A device that was off scans after its next boot.",
           "The mirror must allow anonymous pulls. Cloudable stores no credentials.",
         ],
       },
       {
         name: "repos",
-        summary: "Apt repositories beyond Ubuntu's own that machines may install from",
+        summary: "Apt repositories beyond Ubuntu's own that devices may install from",
         subcommands: [
           { name: "list", summary: "Show approved and removed repositories" },
           {
@@ -680,7 +680,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
       {
         name: "packages",
-        summary: "The org layer every machine inherits",
+        summary: "The org layer every device inherits",
         subcommands: [
           { name: "list", summary: "Show the org manifest" },
           {
@@ -704,10 +704,10 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     subcommands: [
       {
         name: "set",
-        summary: "Set one setting at org, profile or machine scope",
+        summary: "Set one setting at org, profile or device scope",
         args: "<key> <value>",
         options: [
-          { flag: "--machine <machine>", description: "Set it on one machine instead of the org" },
+          { flag: "--device <device>", description: "Set it on one device instead of the org" },
           { flag: "--profile <profile>", description: "Set it on a profile instead of the org" },
           { flag: "--locked", description: "Stop lower scopes overriding it" },
         ],
@@ -726,7 +726,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
       },
     ],
-    notes: ["Both write desired state only. Nothing here touches a live machine."],
+    notes: ["Both write desired state only. Nothing here touches a live device."],
   },
   {
     name: "catalog",
@@ -776,7 +776,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
     subcommands: [
       {
         name: "asset-inventory",
-        summary: "Every machine, owner and state",
+        summary: "Every device, owner and state",
         options: [{ flag: "--output <path>", description: "Write a file instead of stdout" }],
       },
       {
@@ -786,7 +786,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
       {
         name: "vulnerabilities",
-        summary: "Every vulnerability found on every machine, open and resolved",
+        summary: "Every vulnerability found on every device, open and resolved",
         options: [{ flag: "--output <path>", description: "Write a file instead of stdout" }],
       },
     ],
@@ -824,7 +824,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   },
   {
     name: "notifications",
-    summary: "What you were told about your machines",
+    summary: "What you were told about your devices",
     subcommands: [
       {
         name: "list",
@@ -871,7 +871,7 @@ export function isVersionFlag(arg: string | undefined): boolean {
 
 /**
  * Help asked for after a command path: the flags, plus a bare `help`, so
- * `cloudable machines help` works too. Not used at the root, where `help` is
+ * `cloudable devices help` works too. Not used at the root, where `help` is
  * the command itself.
  */
 export function wantsHelp(arg: string | undefined): boolean {

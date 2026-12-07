@@ -38,7 +38,7 @@ const mapDecideError = (error: ApprovalError) =>
     ? new NotPermittedError({ reason: "Nobody can decide a request they made themselves." })
     : error.reason === "conflict_of_interest"
       ? new NotPermittedError({
-          reason: "Nobody can decide a request about themselves or about a machine they own.",
+          reason: "Nobody can decide a request about themselves or about a device they own.",
         })
       : mapError(error);
 

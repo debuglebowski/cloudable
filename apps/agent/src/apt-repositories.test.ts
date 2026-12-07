@@ -153,7 +153,7 @@ describe("applyAptRepositories", () => {
   });
 
   test("a repository another file already configures is not written, and its old copy goes", async () => {
-    // What broke apt on a real machine: Defender's installer and a person had already set
+    // What broke apt on a real device: Defender's installer and a person had already set
     // up these sources with their own keys, and a second copy made apt refuse to update.
     await applyAptRepositories(
       [repo(), repo({ id: ID_B, url: "https://cli.github.com/packages/", suite: "stable" })],

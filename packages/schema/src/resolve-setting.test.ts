@@ -4,36 +4,36 @@ import { type SettingRow, resolveSetting } from "./resolve-setting";
 const rows: ReadonlyArray<SettingRow<string>> = [
   { scopeType: "org", scopeId: "org-1", key: "region", value: "eu-west", source: "org" },
   {
-    scopeType: "machine",
-    scopeId: "machine-1",
+    scopeType: "device",
+    scopeId: "device-1",
     key: "region",
     value: "us-east",
-    source: "machine",
+    source: "device",
   },
   { scopeType: "profile", scopeId: "profile-1", key: "size", value: "small", source: "profile" },
 ];
 
 describe("resolveSetting", () => {
-  test("machine override wins over org and profile", () => {
+  test("device override wins over org and profile", () => {
     const resolved = resolveSetting("region", rows, {
       orgId: "org-1",
       profileId: "profile-1",
-      machineId: "machine-1",
+      deviceId: "device-1",
     });
 
     expect(resolved).toEqual({
       key: "region",
       value: "us-east",
-      source: "machine",
-      resolvedFromScopeId: "machine-1",
+      source: "device",
+      resolvedFromScopeId: "device-1",
     });
   });
 
-  test("falls back to org when no machine or profile row matches", () => {
+  test("falls back to org when no device or profile row matches", () => {
     const resolved = resolveSetting("region", rows, {
       orgId: "org-1",
       profileId: "profile-1",
-      machineId: "machine-2",
+      deviceId: "device-2",
     });
 
     expect(resolved).toEqual({
@@ -48,7 +48,7 @@ describe("resolveSetting", () => {
     const resolved = resolveSetting("does-not-exist", rows, {
       orgId: "org-1",
       profileId: "profile-1",
-      machineId: "machine-1",
+      deviceId: "device-1",
     });
 
     expect(resolved).toBeUndefined();
@@ -65,7 +65,7 @@ describe("resolveSetting", () => {
       orgId: "org-1",
       profileId: "child-1",
       baseProfileId: "base-1",
-      machineId: "machine-1",
+      deviceId: "device-1",
     };
     expect(resolveSetting("tier", chained, chain)?.resolvedFromScopeId).toBe("child-1");
     expect(resolveSetting("size", chained, chain)).toMatchObject({

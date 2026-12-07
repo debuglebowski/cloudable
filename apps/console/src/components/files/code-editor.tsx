@@ -16,7 +16,7 @@
  *
  * ## Loading
  *
- * The module is imported lazily by `content-pane.tsx`, so the machines, compliance and audit
+ * The module is imported lazily by `content-pane.tsx`, so the devices, compliance and audit
  * pages do not pay for it. That is worth doing here specifically because the console is one
  * unsplit bundle today, and this is the first dynamic import in the app.
  *

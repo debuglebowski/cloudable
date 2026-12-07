@@ -9,11 +9,11 @@ import { IndexPage } from "./index";
 import { integrationsRoute } from "./integrations/route";
 import { loginRoute } from "./login/route";
 import {
-  machineSessionFilesRoute,
-  machineSessionTerminalRoute,
-  machinesDetailRoute,
-  machinesListRoute,
-} from "./machines/route";
+  deviceSessionFilesRoute,
+  deviceSessionTerminalRoute,
+  devicesDetailRoute,
+  devicesListRoute,
+} from "./devices/route";
 import { organisationRoute } from "./organisation/route";
 import { peopleRoute } from "./people/route";
 import { profileDetailRoute, profilesListRoute } from "./profiles/route";
@@ -36,24 +36,24 @@ const indexRoute = createRoute({
 });
 
 // Additive-registration convention: feature units own a route module under
-// their own domain directory (e.g. src/routes/machines/route.ts) exporting a
+// their own domain directory (e.g. src/routes/devices/route.ts) exporting a
 // route built with `createRoute({ getParentRoute: () => rootRoute, ... })`.
 // Import it here and append it to the children array below — never reorder or
 // remove existing entries, only add new ones. Example:
 //
-//   import { machinesRoute } from "./machines/route";
+//   import { devicesRoute } from "./devices/route";
 //
 //   export const routeTree = rootRoute.addChildren([
 //     indexRoute,
-//     machinesRoute,
+//     devicesRoute,
 //   ]);
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  machinesListRoute,
-  machinesDetailRoute,
-  machineSessionTerminalRoute,
-  machineSessionFilesRoute,
+  devicesListRoute,
+  devicesDetailRoute,
+  deviceSessionTerminalRoute,
+  deviceSessionFilesRoute,
   peopleRoute,
   approvalsRoute,
   auditRoute,

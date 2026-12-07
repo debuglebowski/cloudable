@@ -1,0 +1,263 @@
+import type { EventEnvelope } from "../envelope";
+
+/**
+ * Device events: the full lifecycle of a Cloudable device, from creation
+ * through provisioning, ownership, state reporting, drift, reconciliation,
+ * offboarding, and archival.
+ *
+ * Reconcile only closes gaps — it removes undeclared software, never
+ * installs. Drift is flagged, never auto-corrected.
+ * Devices are archived, never deleted.
+ */
+export type DeviceEvent =
+  | (EventEnvelope & {
+      type: "device.agent_update";
+      payload: {
+        releaseId: string;
+        oldVersion: string;
+        newVersion: string;
+        status: "attempted" | "succeeded" | "failed" | "rolled_back";
+        installedVersion: string;
+        desiredVersion: string | null;
+        detail: string | null;
+      };
+    })
+  | (EventEnvelope & {
+      type: "device.created";
+      payload: {
+        name: string;
+        provider: "azure" | "docker" | "fake";
+        region: string | null;
+        size: string;
+        image: string;
+        /** The profile it was created on. Absent on devices created before profiles existed. */
+        profileId?: string | null;
+      };
+    })
+  | (EventEnvelope & {
+      type: "device.resized";
+      /** The device runs on a new size, after its `device_resize` approval. */
+      payload: { fromSize: string; toSize: string; approvalId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.resize_failed";
+      /** The approved resize did not happen. The device keeps its old size. */
+      payload: { fromSize: string; toSize: string; approvalId: string; reason: string };
+    })
+  | (EventEnvelope & {
+      type: "device.apt_repository_configured";
+      /** The agent reported the approved repository in place on the device. */
+      payload: { repositoryId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.apt_repository_removed";
+      /** The agent reported the repository gone from the device. */
+      payload: { repositoryId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.profile_assigned";
+      /** An admin moved the device to another profile, or off one (`profileId: null`). */
+      payload: { profileId: string | null; previousProfileId: string | null };
+    })
+  | (EventEnvelope & {
+      type: "device.provisioned";
+      payload: { cloudResourceId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.provisioning_failed";
+      payload: { error: string; stage: string };
+    })
+  | (EventEnvelope & {
+      type: "device.owner_assigned";
+      payload: { personId: string; previousPersonId: string | null };
+    })
+  | (EventEnvelope & {
+      type: "device.owner_cleared";
+      payload: { previousPersonId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.started";
+      payload: Record<string, never>;
+    })
+  | (EventEnvelope & {
+      type: "device.stopped";
+      payload: { initiator: "user" | "policy" | "offboarding" };
+    })
+  | (EventEnvelope & {
+      type: "device.stop_failed";
+      /** A person asked to stop the device and the provider refused. The device keeps running. */
+      payload: { reason: string };
+    })
+  | (EventEnvelope & {
+      type: "device.start_failed";
+      /** A person asked to start a stopped device and the provider refused. It stays stopped. */
+      payload: { reason: string };
+    })
+  | (EventEnvelope & {
+      type: "device.reimaged";
+      payload: { previousImage: string; currentImage: string };
+    })
+  | (EventEnvelope & {
+      type: "device.setting_changed";
+      payload: {
+        key: string;
+        previous: unknown;
+        current: unknown;
+        overridesLevel: string;
+      };
+    })
+  | (EventEnvelope & {
+      type: "device.offboarded";
+      payload: { previousOwnerId: string; approvalId: string };
+    })
+  | (EventEnvelope & {
+      type: "device.archived";
+      payload: { snapshotId: string; retentionExpiresAt: string };
+    })
+  | (EventEnvelope & {
+      // Emitted only when state actually changed.
+      type: "device.state_reported";
+      payload: { changes: Record<string, unknown> };
+    })
+  | (EventEnvelope & {
+      type: "device.drift_detected";
+      payload: {
+        undeclaredPackages: string[];
+        undeclaredPorts: number[];
+        /** Apt source URIs on the device that neither Ubuntu nor the org's approved list explains. */
+        undeclaredAptSources?: string[];
+      };
+    })
+  | (EventEnvelope & {
+      type: "device.drift_resolved";
+      // `approvalId` is nullable: unit 6's event-derivation engine can
+      // detect drift clearing (undeclared packages no longer reported)
+      // without any approval flow to attribute it to yet. Unit 1/8 will
+      // wire the real approval trigger through and this stays non-null
+      // once that lands.
+      payload: {
+        removed: string[];
+        approvalId: string | null;
+        /** Apt source URIs that were undeclared and no longer are. */
+        removedAptSources?: string[];
+      };
+    })
+  | (EventEnvelope & {
+      // Emitted only when something changed.
+      type: "device.reconciled";
+      payload: { changes: Record<string, unknown> };
+    })
+  | (EventEnvelope & {
+      /**
+       * A package install or removal was queued for a device. A person asked
+       * for it, or a package's *Ensure* setting required it.
+       *
+       * The first family of events in this catalogue that records the control
+       * plane asking a device to change itself. `actorType` is "person" when a
+       * person asked. It is "system" when an *Ensure* setting caused it, and
+       * `trigger` then names the setting. Nothing else enqueues one of these,
+       * which is what keeps invariant 4 true.
+       */
+      type: "device.package_action_requested";
+      payload: {
+        actionId: string;
+        packageName: string;
+        op: "install" | "uninstall";
+        versionPin: string | null;
+        /**
+         * Why the action exists. Absent on events recorded before ensure settings
+         * existed, which were all asked for by a person. For `ensure_installed` /
+         * `ensure_latest` the actor is `system`, and the setting's own approval
+         * and `setting_changed` event name the people behind it.
+         */
+        trigger?: "person" | "ensure_installed" | "ensure_latest";
+        /** For an ensure action: `missing`, or `outdated` with the versions it moves between. */
+        ensureReason?: "missing" | "outdated" | "pin_mismatch";
+        fromVersion?: string | null;
+        toVersion?: string | null;
+      };
+    })
+  | (EventEnvelope & {
+      type: "device.package_action_completed";
+      payload: {
+        actionId: string;
+        packageName: string;
+        op: "install" | "uninstall";
+        installedVersion: string | null;
+      };
+    })
+  | (EventEnvelope & {
+      /**
+       * `reason` covers both a package manager that refused and an action the
+       * agent collected and never reported back on (`expired`), which are
+       * different failures worth telling apart in an audit.
+       */
+      type: "device.package_action_failed";
+      payload: {
+        actionId: string;
+        packageName: string;
+        op: "install" | "uninstall";
+        reason: string;
+        expired: boolean;
+      };
+    })
+  | (EventEnvelope & {
+      // Additive extension, consistent with the rest of
+      // the device domain — additive only.
+      type: "device.first_seen";
+      payload: { agentVersion: string };
+    })
+  | (EventEnvelope & {
+      /**
+       * A vulnerability scan finished and its findings were stored.
+       *
+       * Derived by the control plane from what the agent reported (invariant 12),
+       * never submitted by the agent. Carries counts, not the findings: the findings
+       * are current state in `device_vulnerabilities`. `newCriticalAndHigh` names
+       * the Critical and High CVE ids that appeared since the last scan, capped at 100,
+       * so the event alone answers "when did we first see this one".
+       */
+      type: "device.vulnerability_scan_completed";
+      payload: {
+        scanId: string;
+        scanner: string;
+        scannerVersion: string;
+        /** When the vulnerability database the scan ran against was built. Null when unknown. */
+        dbBuiltAt: string | null;
+        counts: { critical: number; high: number; medium: number; low: number; unknown: number };
+        newFindings: number;
+        resolvedFindings: number;
+        /** True when the device had more findings than the report cap and the rest were dropped. */
+        truncated: boolean;
+        newCriticalAndHigh: string[];
+      };
+    })
+  | (EventEnvelope & {
+      /**
+       * A scan started and did not produce findings. `reason` is one of the agent's
+       * fixed failure reasons (for example `db_unavailable`), never free text from the
+       * device, so a failure can be grouped and counted.
+       */
+      type: "device.vulnerability_scan_failed";
+      payload: {
+        scanId: string;
+        scanner: string;
+        scannerVersion: string | null;
+        reason: string;
+      };
+    })
+  | (EventEnvelope & {
+      /**
+       * The scanner was put on a device, or replaced by another version.
+       *
+       * Part of the closed list of components Cloudable installs itself (see
+       * `docs/agents.md`). An admin asked for it by turning scanning on for the org;
+       * this records what that did on this device.
+       */
+      type: "device.scanner_installed";
+      payload: {
+        scanner: string;
+        version: string;
+        previousVersion: string | null;
+      };
+    });

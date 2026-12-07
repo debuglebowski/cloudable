@@ -40,15 +40,15 @@ const scanView = {
   },
   scanner: { name: "trivy", version: "0.75.0" },
   fleet: {
-    machines: 2,
+    devices: 2,
     byStatus: { disabled: 0, never_scanned: 1, current: 1, overdue: 0, stopped: 0 },
     openCritical: 0,
     openHigh: 1,
   },
 };
 
-const machineView = {
-  machineId: "5f1d3a9e-0000-4000-8000-000000000001",
+const deviceView = {
+  deviceId: "5f1d3a9e-0000-4000-8000-000000000001",
   status: "current",
   installedScanner: { name: "trivy", version: "0.75.0" },
   lastScan: null,
@@ -70,12 +70,12 @@ mock.module("./http-client", () => ({
       });
     }
     if (path === "/api/v1/vulnerability-scan") return scanView;
-    if (path.endsWith("/vulnerabilities")) return machineView;
+    if (path.endsWith("/vulnerabilities")) return deviceView;
     return org;
   },
   authenticatedApiText: async (path: string) => {
     texts.push(path);
-    return "machine_id,vulnerability_id\n";
+    return "device_id,vulnerability_id\n";
   },
 }));
 
@@ -166,7 +166,7 @@ test("the scanning flags are one PATCH to the vulnerability scan endpoint, not t
 test("turning scanning on says what that does, and that it is recorded", async () => {
   await runOrgUpdateCommand(["--vulnerability-scan", "on"]);
   const out = log.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n");
-  expect(out).toContain("installed on every machine in the org");
+  expect(out).toContain("installed on every device in the org");
   expect(out).toContain("The change is recorded.");
 });
 
@@ -213,15 +213,15 @@ test("org vulnerability-scan reads the settings and fleet summary", async () => 
   );
 });
 
-test("machines vulnerabilities asks the machine's own endpoint, by id", async () => {
-  const { runMachinesVulnerabilitiesCommand } = await import("./vulnerability-scan");
-  await runMachinesVulnerabilitiesCommand(["5f1d3a9e-0000-4000-8000-000000000001"]);
-  expect(paths).toEqual(["/api/v1/machines/5f1d3a9e-0000-4000-8000-000000000001/vulnerabilities"]);
+test("devices vulnerabilities asks the device's own endpoint, by id", async () => {
+  const { runDevicesVulnerabilitiesCommand } = await import("./vulnerability-scan");
+  await runDevicesVulnerabilitiesCommand(["5f1d3a9e-0000-4000-8000-000000000001"]);
+  expect(paths).toEqual(["/api/v1/devices/5f1d3a9e-0000-4000-8000-000000000001/vulnerabilities"]);
 });
 
-test("machines vulnerabilities needs a machine", async () => {
-  const { runMachinesVulnerabilitiesCommand } = await import("./vulnerability-scan");
-  await expect(runMachinesVulnerabilitiesCommand([])).rejects.toBeInstanceOf(UsageError);
+test("devices vulnerabilities needs a device", async () => {
+  const { runDevicesVulnerabilitiesCommand } = await import("./vulnerability-scan");
+  await expect(runDevicesVulnerabilitiesCommand([])).rejects.toBeInstanceOf(UsageError);
   expect(paths).toEqual([]);
 });
 
@@ -231,7 +231,7 @@ test("export vulnerabilities fetches the CSV from the compliance exports, with n
   try {
     await runExportVulnerabilitiesCommand([]);
     expect(texts).toEqual(["/api/v1/compliance/exports/vulnerabilities.csv"]);
-    expect(write).toHaveBeenCalledWith("machine_id,vulnerability_id\n");
+    expect(write).toHaveBeenCalledWith("device_id,vulnerability_id\n");
   } finally {
     write.mockRestore();
   }

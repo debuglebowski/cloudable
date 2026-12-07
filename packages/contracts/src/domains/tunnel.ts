@@ -55,7 +55,7 @@ export type TunnelFrame =
 // ---------------------------------------------------------------------------
 // Filesystem operations for `method: "files"` sessions.
 //
-// Every operation runs in an unprivileged helper process on the machine,
+// Every operation runs in an unprivileged helper process on the device,
 // dropped to the session's own OS user (`apps/tunnel-daemon/src/files-session.ts`),
 // so the OS permission model is the only boundary — exactly as it is for a
 // shell. There is deliberately no path allowlist and no chroot: file recovery

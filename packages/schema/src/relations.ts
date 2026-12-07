@@ -5,7 +5,7 @@ import { complianceFindingState } from "./tables/compliance-finding-state";
 import { elevations } from "./tables/elevation";
 import { events } from "./tables/events";
 import { integrations } from "./tables/integration";
-import { machines } from "./tables/machine";
+import { devices } from "./tables/device";
 import { notifications } from "./tables/notification";
 import { orgs } from "./tables/org";
 import { people } from "./tables/person";
@@ -21,7 +21,7 @@ import { upgradeAttempts } from "./tables/upgrade-attempt";
 
 export const orgsRelations = relations(orgs, ({ many }) => ({
   people: many(people),
-  machines: many(machines),
+  devices: many(devices),
   profiles: many(profiles),
   approvals: many(approvals),
   certificates: many(certificates),
@@ -41,7 +41,7 @@ export const peopleRelations = relations(people, ({ one, many }) => ({
     fields: [people.orgId],
     references: [orgs.id],
   }),
-  ownedMachines: many(machines),
+  ownedDevices: many(devices),
   sessions: many(sessions),
   elevations: many(elevations),
   certificates: many(certificates),
@@ -53,21 +53,21 @@ export const profilesRelations = relations(profiles, ({ one, many }) => ({
     fields: [profiles.orgId],
     references: [orgs.id],
   }),
-  machines: many(machines),
+  devices: many(devices),
 }));
 
-export const machinesRelations = relations(machines, ({ one, many }) => ({
+export const devicesRelations = relations(devices, ({ one, many }) => ({
   org: one(orgs, {
-    fields: [machines.orgId],
+    fields: [devices.orgId],
     references: [orgs.id],
   }),
-  // Optional: cleared (not the machine deleted) during offboarding.
+  // Optional: cleared (not the device deleted) during offboarding.
   owner: one(people, {
-    fields: [machines.ownerPersonId],
+    fields: [devices.ownerPersonId],
     references: [people.id],
   }),
   profile: one(profiles, {
-    fields: [machines.profileId],
+    fields: [devices.profileId],
     references: [profiles.id],
   }),
   sessions: many(sessions),
@@ -86,9 +86,9 @@ export const approvalsRelations = relations(approvals, ({ one, many }) => ({
     fields: [approvals.requestedByPersonId],
     references: [people.id],
   }),
-  targetMachine: one(machines, {
+  targetDevice: one(devices, {
     fields: [approvals.targetMachineId],
-    references: [machines.id],
+    references: [devices.id],
   }),
   decisions: many(approvalDecisions),
 }));
@@ -120,9 +120,9 @@ export const sessionsRelations = relations(sessions, ({ one }) => ({
     fields: [sessions.orgId],
     references: [orgs.id],
   }),
-  machine: one(machines, {
-    fields: [sessions.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [sessions.deviceId],
+    references: [devices.id],
   }),
   person: one(people, {
     fields: [sessions.personId],
@@ -135,9 +135,9 @@ export const snapshotsRelations = relations(snapshots, ({ one }) => ({
     fields: [snapshots.orgId],
     references: [orgs.id],
   }),
-  machine: one(machines, {
-    fields: [snapshots.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [snapshots.deviceId],
+    references: [devices.id],
   }),
 }));
 
@@ -157,9 +157,9 @@ export const elevationsRelations = relations(elevations, ({ one }) => ({
     fields: [elevations.personId],
     references: [people.id],
   }),
-  machine: one(machines, {
-    fields: [elevations.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [elevations.deviceId],
+    references: [devices.id],
   }),
   approval: one(approvals, {
     fields: [elevations.approvalId],
@@ -187,9 +187,9 @@ export const eventsRelations = relations(events, ({ one }) => ({
     fields: [events.orgId],
     references: [orgs.id],
   }),
-  machine: one(machines, {
-    fields: [events.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [events.deviceId],
+    references: [devices.id],
   }),
 }));
 
@@ -198,9 +198,9 @@ export const complianceFindingStateRelations = relations(complianceFindingState,
     fields: [complianceFindingState.orgId],
     references: [orgs.id],
   }),
-  machine: one(machines, {
-    fields: [complianceFindingState.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [complianceFindingState.deviceId],
+    references: [devices.id],
   }),
 }));
 
@@ -216,8 +216,8 @@ export const upgradeAttemptsRelations = relations(upgradeAttempts, ({ one }) => 
     fields: [upgradeAttempts.orgId],
     references: [orgs.id],
   }),
-  machine: one(machines, {
-    fields: [upgradeAttempts.machineId],
-    references: [machines.id],
+  device: one(devices, {
+    fields: [upgradeAttempts.deviceId],
+    references: [devices.id],
   }),
 }));

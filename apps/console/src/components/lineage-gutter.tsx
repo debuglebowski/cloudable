@@ -1,13 +1,13 @@
 import { Badge } from "@/components/ui/badge";
 
-export type Level = "org" | "profile" | "machine";
+export type Level = "org" | "profile" | "device";
 
 export interface LineageGutterProps {
   /** where the effective value was set */
   source: Level;
   /** which level is being viewed */
   viewing: Level;
-  /** count of machines overriding this */
+  /** count of devices overriding this */
   overriddenBelow?: number;
 }
 
@@ -28,7 +28,7 @@ export function LineageGutter({ source, viewing, overriddenBelow }: LineageGutte
       {isInherited && <span>inherited from {source}</span>}
       {overriddenBelow != null && overriddenBelow > 0 && (
         <Badge variant="secondary">
-          {overriddenBelow} machine{overriddenBelow === 1 ? "" : "s"} override this
+          {overriddenBelow} device{overriddenBelow === 1 ? "" : "s"} override this
         </Badge>
       )}
     </div>

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, machines, orgs, settingValues, snapshots } from "@cloudable/schema";
+import { events, devices, orgs, settingValues, snapshots } from "@cloudable/schema";
 import { eq, inArray } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -40,7 +40,7 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
       await db.delete(events).where(inArray(events.orgId, createdOrgIds));
       await db.delete(snapshots).where(inArray(snapshots.orgId, createdOrgIds));
       await db.delete(settingValues).where(inArray(settingValues.scopeId, createdOrgIds));
-      await db.delete(machines).where(inArray(machines.orgId, createdOrgIds));
+      await db.delete(devices).where(inArray(devices.orgId, createdOrgIds));
       await db.delete(orgs).where(inArray(orgs.id, createdOrgIds));
     }
     await sql.end();
@@ -59,9 +59,9 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
     return org;
   }
 
-  async function seedMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -71,14 +71,14 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
         image: "ubuntu-24.04",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
-  async function seedSnapshot(orgId: string, machineId: string, legalHold: boolean) {
+  async function seedSnapshot(orgId: string, deviceId: string, legalHold: boolean) {
     await db.insert(snapshots).values({
       orgId,
-      machineId,
+      deviceId,
       trigger: "manual",
       region: "eastus",
       legalHold,
@@ -91,7 +91,7 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
     orgId: string,
     opts: {
       ageDays: number;
-      machineId?: string | null;
+      deviceId?: string | null;
       correlationId?: string;
       actorId?: string;
       payload?: unknown;
@@ -105,7 +105,7 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
       orgId,
       actorType: "person",
       actorId: opts.actorId ?? "person-1",
-      machineId: opts.machineId ?? null,
+      deviceId: opts.deviceId ?? null,
       correlationId: opts.correlationId ?? ulid(),
       schemaVersion: 1,
       payload: opts.payload ?? {},
@@ -156,7 +156,7 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
       const [record] = await expiryRecordsOf(org.id);
       expect(record).toBeDefined();
       expect(record?.actorType).toBe("system");
-      expect(record?.machineId).toBeNull();
+      expect(record?.deviceId).toBeNull();
       const payload = record?.payload as {
         cutoff: string;
         retentionDays: number;
@@ -223,22 +223,22 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
       expect(afterwards).not.toContain(grant);
     });
 
-    test("keeps the events of a machine with a snapshot under legal hold, and the rest of their group, until the hold is cleared", async () => {
+    test("keeps the events of a device with a snapshot under legal hold, and the rest of their group, until the hold is cleared", async () => {
       const org = await seedOrg();
-      const held = await seedMachine(org.id);
-      const free = await seedMachine(org.id);
+      const held = await seedDevice(org.id);
+      const free = await seedDevice(org.id);
       await seedSnapshot(org.id, held.id, true);
       await seedSnapshot(org.id, free.id, false);
 
-      const heldEvent = await seedEvent(org.id, { ageDays: 400, machineId: held.id });
-      const freeEvent = await seedEvent(org.id, { ageDays: 400, machineId: free.id });
-      // Org-level events are not covered by a machine's hold on their own...
+      const heldEvent = await seedEvent(org.id, { ageDays: 400, deviceId: held.id });
+      const freeEvent = await seedEvent(org.id, { ageDays: 400, deviceId: free.id });
+      // Org-level events are not covered by a device's hold on their own...
       const orgLevel = await seedEvent(org.id, { ageDays: 400 });
-      // ...unless they are part of the same operation as a held machine's event.
+      // ...unless they are part of the same operation as a held device's event.
       const groupId = ulid();
       const heldInGroup = await seedEvent(org.id, {
         ageDays: 400,
-        machineId: held.id,
+        deviceId: held.id,
         correlationId: groupId,
       });
       const orgLevelInGroup = await seedEvent(org.id, { ageDays: 400, correlationId: groupId });
@@ -251,7 +251,7 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
       expect(remaining).not.toContain(freeEvent);
       expect(remaining).not.toContain(orgLevel);
 
-      await db.update(snapshots).set({ legalHold: false }).where(eq(snapshots.machineId, held.id));
+      await db.update(snapshots).set({ legalHold: false }).where(eq(snapshots.deviceId, held.id));
       expect(await run(expireOrgEvents(org.id, 365))).toBe(3);
       expect(await eventIdsOf(org.id)).not.toContain(heldEvent);
     });
@@ -259,8 +259,8 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
     test("a hold in one org does not protect another org's events", async () => {
       const heldOrg = await seedOrg();
       const otherOrg = await seedOrg();
-      const heldMachine = await seedMachine(heldOrg.id);
-      await seedSnapshot(heldOrg.id, heldMachine.id, true);
+      const heldDevice = await seedDevice(heldOrg.id);
+      await seedSnapshot(heldOrg.id, heldDevice.id, true);
       const otherOld = await seedEvent(otherOrg.id, { ageDays: 400 });
 
       await run(expireOrgEvents(otherOrg.id, 365));

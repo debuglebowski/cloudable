@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
-// The profile part of a machine's chain: org → base profile → profile → machine.
+// The profile part of a device's chain: org → base profile → profile → device.
 //
-// A machine row carries only its `profileId`. Every place that resolves a setting, a package
-// or a creation field for a machine needs the base too, so it reads it here. Resolvers that
+// A device row carries only its `profileId`. Every place that resolves a setting, a package
+// or a creation field for a device needs the base too, so it reads it here. Resolvers that
 // take a chain fill the base in themselves when the caller left it out (`withBaseProfile`), so
 // no caller can forget it. See docs/inheritance.md.
 // ---------------------------------------------------------------------------

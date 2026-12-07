@@ -3,7 +3,7 @@ import { AppConfigLive } from "./config";
 import { DbLive } from "./db/layer";
 import { ElevationRepoLive } from "./domain/elevation/ElevationRepo.live";
 import { ElevationService } from "./domain/elevation/ElevationService";
-import { MachineService } from "./domain/machine/MachineService";
+import { DeviceService } from "./domain/device/DeviceService";
 import { OffboardingLive } from "./domain/offboarding";
 import { CurrentUserAuthenticationLive } from "./http/middleware/auth";
 import { ApprovalService } from "./services/ApprovalService";
@@ -12,7 +12,7 @@ import type { ProvisioningServiceTag } from "./services/ProvisioningService";
 import type { SecretsProviderTag } from "./services/SecretsProvider";
 import type { SignerTag } from "./services/Signer";
 import { AgentSessionToken } from "./services/attestation/AgentSessionToken";
-import { MachineDirectory } from "./services/attestation/MachineDirectory";
+import { DeviceDirectory } from "./services/attestation/DeviceDirectory";
 import { AttestationRegistryLive } from "./services/attestation/registry";
 import { SshCaService } from "./services/ssh-ca/SshCaService";
 import { TunnelRegistry } from "./tunnel/registry";
@@ -52,7 +52,7 @@ export const buildAppLive = (adapters: {
   const sshCa = SshCaService.Default.pipe(
     Layer.provideMerge(Layer.mergeAll(eventBus, adapters.signer, infra)),
   );
-  // `TunnelServer.mintSession`/`terminateSessionsForMachine` push to `TunnelSignal` (the
+  // `TunnelServer.mintSession`/`terminateSessionsForDevice` push to `TunnelSignal` (the
   // CP -> agent tunnel-signal channel, tunnel/signal.ts) lazily, the same "called later, not
   // only at layer-build time" shape `EventBus`/`Signer` already have here — see the
   // `provideMerge` comment below. `tunnelSignal` is also exposed standalone in the outer
@@ -81,14 +81,14 @@ export const buildAppLive = (adapters: {
     // `toEventRows`), so it does not depend on `EventBus` as a context
     // service here — it only imports a plain helper function from it.
     ApprovalService.Default,
-    // MachineService.create now calls ProvisioningServiceTag directly (see
+    // DeviceService.create now calls ProvisioningServiceTag directly (see
     // that file) — same reasoning as OffboardingLive just below: not a fixed
     // `.Default` sibling like EventBus, but the caller-chosen adapter, so
     // it's provided explicitly rather than relying on mergeAll's flat union.
-    MachineService.Default.pipe(Layer.provide(adapters.provisioning)),
+    DeviceService.Default.pipe(Layer.provide(adapters.provisioning)),
     AgentSessionToken.Default,
-    MachineDirectory.Default,
-    // OffboardingLive's MachineArchiver delegates to the real archiveMachine,
+    DeviceDirectory.Default,
+    // OffboardingLive's DeviceArchiver delegates to the real archiveDevice,
     // which needs ProvisioningServiceTag — not a fixed `.Default` sibling
     // like EventBus, but the caller-chosen adapter, so it's provided
     // explicitly here rather than relying on mergeAll's flat union (see the

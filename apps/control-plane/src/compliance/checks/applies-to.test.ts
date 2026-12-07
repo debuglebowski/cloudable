@@ -6,7 +6,7 @@
 // `Effect.succeed(true)` that never actually queried anything.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { certificates, machines, orgs, snapshots } from "@cloudable/schema";
+import { certificates, devices, orgs, snapshots } from "@cloudable/schema";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
@@ -52,9 +52,9 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     return org;
   }
 
-  async function seedLiveMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedLiveDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -65,8 +65,8 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
   test("access-revoked-on-offboarding: not applicable for an org with zero certificates, applicable once it has one", async () => {
@@ -76,7 +76,7 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     await db.insert(certificates).values({
       orgId: org.id,
       personId: crypto.randomUUID(),
-      machineScope: "all",
+      deviceScope: "all",
       fingerprint: "SHA256:fake",
       expiresAt: new Date(Date.now() + 3600_000),
     });
@@ -84,18 +84,18 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     expect(await appliesTo(accessRevokedOnOffboardingCheck, org.id)).toBe(true);
   });
 
-  test("active-owner: not applicable for an org with zero live machines, applicable once it has one", async () => {
+  test("active-owner: not applicable for an org with zero live devices, applicable once it has one", async () => {
     const org = await seedOrg();
     expect(await appliesTo(activeOwnerCheck, org.id)).toBe(false);
 
-    await seedLiveMachine(org.id);
+    await seedLiveDevice(org.id);
 
     expect(await appliesTo(activeOwnerCheck, org.id)).toBe(true);
   });
 
-  test("active-owner: an org with only archived machines is still not applicable", async () => {
+  test("active-owner: an org with only archived devices is still not applicable", async () => {
     const org = await seedOrg();
-    await db.insert(machines).values({
+    await db.insert(devices).values({
       orgId: org.id,
       name: "archived-m1",
       provider: "fake",
@@ -108,11 +108,11 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     expect(await appliesTo(activeOwnerCheck, org.id)).toBe(false);
   });
 
-  test("no-undeclared-software: not applicable for an org with zero live machines, applicable once it has one", async () => {
+  test("no-undeclared-software: not applicable for an org with zero live devices, applicable once it has one", async () => {
     const org = await seedOrg();
     expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(false);
 
-    await seedLiveMachine(org.id);
+    await seedLiveDevice(org.id);
 
     expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(true);
   });
@@ -121,7 +121,7 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     const org = await seedOrg();
     expect(await appliesTo(elevatedAccessApprovedCheck, org.id)).toBe(false);
 
-    const machine = await seedLiveMachine(org.id);
+    const device = await seedLiveDevice(org.id);
     await db.insert(schema.events).values({
       id: ulid(),
       type: "access.elevation_granted",
@@ -129,7 +129,7 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
       orgId: org.id,
       actorType: "person",
       actorId: "person-1",
-      machineId: machine.id,
+      deviceId: device.id,
       correlationId: ulid(),
       schemaVersion: 1,
       payload: { level: "shell", expiresAt: new Date().toISOString(), approvalId: null },
@@ -140,12 +140,12 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
 
   test("retention-honoured: not applicable for an org with zero snapshots, applicable once it has one", async () => {
     const org = await seedOrg();
-    const machine = await seedLiveMachine(org.id);
+    const device = await seedLiveDevice(org.id);
     expect(await appliesTo(retentionHonouredCheck, org.id)).toBe(false);
 
     await db.insert(snapshots).values({
       orgId: org.id,
-      machineId: machine.id,
+      deviceId: device.id,
       trigger: "manual",
       region: "eastus",
       containsData: true,

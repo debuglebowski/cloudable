@@ -33,7 +33,7 @@
 // above, an attacker-supplied `personId` there is a real access-control
 // bypass — `isAuthorizedForInteractiveAccess` (`../tunnel/access-
 // authorization.ts`) decides "may this caller open a shell on this
-// machine" by comparing `personId` against the machine's owner, so a wrong
+// device" by comparing `personId` against the device's owner, so a wrong
 // (or client-forgeable) `personId`/`idpIdentity` either wrongly denies the
 // real owner or wrongly authorizes someone else entirely.
 // ---------------------------------------------------------------------------
@@ -41,7 +41,7 @@ import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
 import { CurrentUserAuthentication } from "../middleware/auth";
 
-export const MachineScope = Schema.Union(Schema.Literal("all"), Schema.Array(Schema.String));
+export const DeviceScope = Schema.Union(Schema.Literal("all"), Schema.Array(Schema.String));
 
 // Four error shapes shared by every access endpoint, each chained onto every endpoint via
 // its own `.addError(schema, { status })` call below (one call per variant — a single
@@ -67,7 +67,7 @@ export const InternalError = Schema.Struct({
 const IssueCertificateRequest = Schema.Struct({
   code: Schema.String,
   osUser: Schema.String,
-  machineScope: MachineScope,
+  deviceScope: DeviceScope,
   publicKeyBase64: Schema.String,
 });
 
@@ -83,7 +83,7 @@ const IssueCertificateResponse = Schema.Struct({
 const CertificateSummary = Schema.Struct({
   id: Schema.String,
   personId: Schema.String,
-  machineScope: MachineScope,
+  deviceScope: DeviceScope,
   fingerprint: Schema.String,
   issuedAt: Schema.String,
   expiresAt: Schema.String,
@@ -101,7 +101,7 @@ const RevokeCertificateRequest = Schema.Struct({
 // No `targetOsUser`. It used to be the caller's to choose, checked only
 // against a username-shaped regex that "root" passes — and the console's own
 // terminal dialog sent exactly that, so every web terminal session was a root
-// session. A machine is provisioned with one Unix user and has one owner, so
+// session. A device is provisioned with one Unix user and has one owner, so
 // the control plane already knows the answer and the client has no business
 // supplying it. See `tunnel/server.ts`'s `mintSession`.
 const MintSessionTokenRequest = Schema.Struct({
@@ -119,8 +119,8 @@ const EndSessionRequest = Schema.Struct({ sessionId: Schema.String });
 
 const SessionSummary = Schema.Struct({
   id: Schema.String,
-  machineId: Schema.String,
-  machineName: Schema.String,
+  deviceId: Schema.String,
+  deviceName: Schema.String,
   personId: Schema.String,
   // Wider than `MintSessionTokenRequest.method` above, on purpose. A snapshot inspection
   // is a real open session and belongs on the Access page so it can be seen and

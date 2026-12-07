@@ -124,11 +124,11 @@ export class AgentUpdater {
       this.save(j);
     }
   }
-  /** Stable per-machine staggering, including machines returning after being offline. */
+  /** Stable per-device staggering, including devices returning after being offline. */
   async prepare(
     release: AgentRelease | undefined,
     version: string,
-    machineId: string,
+    deviceId: string,
     download: Downloader,
     now = Date.now(),
     arch = process.arch,
@@ -165,7 +165,7 @@ export class AgentUpdater {
         notBefore:
           now +
           (createHash("sha256")
-            .update(`${machineId}:${release.releaseId}`)
+            .update(`${deviceId}:${release.releaseId}`)
             .digest()
             .readUInt32BE(0) %
             900_000),

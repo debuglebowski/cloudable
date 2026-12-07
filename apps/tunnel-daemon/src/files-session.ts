@@ -16,7 +16,7 @@
 // produces a single executable installed at one path, and `process.execPath`
 // inside it is that executable, so `<self> --fs-helper` needs no new build
 // target, no second artifact to install, and no way for the two halves to be at
-// different versions on the same machine.
+// different versions on the same device.
 // ---------------------------------------------------------------------------
 import type { FsOp, FsResult } from "@cloudable/contracts";
 import type { HelperMessage, HelperRequest } from "./fs-helper";
@@ -128,7 +128,7 @@ export function spawnFilesSession(options: SpawnFilesSessionOptions): FilesSessi
 
   // Both of these are fire-and-forget, so both need their own catch: an unhandled rejection
   // is fatal in Bun, and this process is the tunnel daemon — it would take every session on
-  // the machine with it, not just this one. `proc.stdout` rejects when the helper is killed
+  // the device with it, not just this one. `proc.stdout` rejects when the helper is killed
   // mid-read, which is the ordinary way a file session ends.
   void readHelperOutput().catch((error) => {
     console.error(`files session: helper output reader failed: ${String(error)}`);

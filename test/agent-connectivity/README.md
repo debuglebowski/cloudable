@@ -37,11 +37,11 @@ didn't, with both containers' logs printed for debugging. The stack
 
 1. Builds and runs `packages/schema`'s migrations against a fresh, empty
    Postgres container (`migrate` — one-shot, exits).
-2. Seeds one real org + machine and mints a real join token
+2. Seeds one real org + device and mints a real join token
    (`apps/control-plane/scripts/seed-agent.ts`, run as `seed` — one-shot,
-   exits, prints `orgId=`/`machineId=`/`MACHINE_TOKEN=`).
-3. Flips that machine to `running` directly via `psql` — `mintSession`
-   (step 5 below) refuses any machine that isn't, and the seed script itself
+   exits, prints `orgId=`/`deviceId=`/`MACHINE_TOKEN=`).
+3. Flips that device to `running` directly via `psql` — `mintSession`
+   (step 5 below) refuses any device that isn't, and the seed script itself
    is shared with other manual/local uses, so this test adjusts the row
    itself rather than changing what that script seeds for everyone.
 4. Builds and starts the control plane container (host port `4820` — offset
@@ -49,17 +49,17 @@ didn't, with both containers' logs printed for debugging. The stack
    container with `CONTROL_PLANE_URL=http://control-plane:4780` and the real
    `MACHINE_TOKEN` from step 2.
 5. Polls Postgres directly (`docker compose exec postgres psql`) for the
-   `agent.attested` and `machine.first_seen`/`machine.state_reported` events
+   `agent.attested` and `device.first_seen`/`device.state_reported` events
    the agent's real poll/report loop should produce, up to 30s.
 6. Mints a real session via `POST http://localhost:4820/api/v1/access/sessions`
    (curl'd from the host, against the port exposed in step 4) for the seeded
-   org/machine, then greps the agent container's own logs (`docker compose
+   org/device, then greps the agent container's own logs (`docker compose
    logs agent`) for `tunnel-signal: session <id> waiting`, up to 20s.
 
 The `session_terminate` half of the tunnel-signal channel
-(`TunnelServer.terminateSessionsForMachine`) is deliberately **not**
+(`TunnelServer.terminateSessionsForDevice`) is deliberately **not**
 exercised here — there's no production HTTP route that calls it yet (a
-future unit wires "disable access" into machine/policy settings), so there's
+future unit wires "disable access" into device/policy settings), so there's
 nothing this real-network harness could trigger it through without reaching
 into control-plane internals directly, which it never does. That path is
 covered by unit tests instead:

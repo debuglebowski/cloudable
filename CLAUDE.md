@@ -14,7 +14,7 @@ The toolbox is the `slay` CLI. When you omit the task-id, most `slay` commands a
 
 # Cloudable
 
-Persistent, governed cloud Linux machines. One per person, provisioned from identity, controlled by policy, evidenced for audit. Azure only. MIT.
+Persistent, governed cloud Linux devices. One per person, provisioned from identity, controlled by policy, evidenced for audit. Azure only. MIT.
 
 The buyer answers the auditor. This is not a developer productivity tool.
 
@@ -24,14 +24,14 @@ Never violate these. If one seems wrong, stop and say so — do not work around 
 
 1. No cloud credential is ever stored. Federation only, never client secrets.
 2. Events are append-only. No updates. The only delete is the retention sweep, which removes events older than the org's retention window.
-3. A machine has exactly one owner, always a person. No shared or unowned machines.
+3. A device has exactly one owner, always a person. No shared or unowned devices.
 4. Software changes only through a recorded decision. A person asks for a package, or an admin sets it to *Ensure installed* or *Ensure latest version*. Cloudable's own components install without either. These are the agent, the tunnel daemon, and monitoring tools such as the vulnerability scanner. Monitoring tools install only after an admin turns them on for the org. That list is closed and lives in `docs/agents.md`. Every install, update and removal is recorded.
 5. Cloudable flags all drift. It fixes only what the package's setting covers. *Ensure installed* fixes a missing package, and with a version pin also an installed version the pin does not allow. *Ensure latest version* also fixes an outdated one.
-6. Machines are archived, never deleted. Data expires; the record is permanent.
-7. No inbound access to any machine. Agents poll; tunnels are outbound.
+6. Devices are archived, never deleted. Data expires; the record is permanent.
+7. No inbound access to any device. Agents poll; tunnels are outbound.
 8. Cloudable injects secrets, never stores them.
 9. The CA private key never enters the control plane. Sign operations only.
-10. A machine changes only through a recorded action, asked for by a person or required by an admin's *Ensure* setting.
+10. A device changes only through a recorded action, asked for by a person or required by an admin's *Ensure* setting.
 11. Event type names are a public interface. Additive only, no renaming.
 12. The agent never submits audit events. It reports state; the control plane derives.
 
@@ -39,7 +39,7 @@ Never violate these. If one seems wrong, stop and say so — do not work around 
 
 TypeScript + Bun throughout. Control plane: Effect v3, Drizzle, PostgreSQL, BetterAuth. Frontend: React, Vite, TanStack Router + Query, shadcn/ui, Tailwind. Agent and CLI compiled via `bun build --compile`.
 
-Terraform only for deploy infrastructure — no Bicep. No Terraform for provisioning machines — direct ARM SDK calls and a reconciliation loop.
+Terraform only for deploy infrastructure — no Bicep. No Terraform for provisioning devices — direct ARM SDK calls and a reconciliation loop.
 
 ## Distribution
 
@@ -62,7 +62,7 @@ docs/
 
 ## Terminology
 
-`machine`, never "workspace". **Compliance checks**, never "tests".
+`device`, never "workspace". **Compliance checks**, never "tests".
 
 ## Docs
 
@@ -70,14 +70,14 @@ Read the relevant file before working in that area.
 
 | File                  | Covers                                                         |
 | :-------------------- | :------------------------------------------------------------- |
-| `docs/inheritance.md` | org → (base) profile → machine, profiles, package permission, overrides, locking |
+| `docs/inheritance.md` | org → (base) profile → device, profiles, package permission, overrides, locking |
 | `docs/agents.md`      | Control agent, tunnel daemon, wire protocol, attestation       |
 | `docs/cloud-auth.md`  | Self-hosted managed identity (the real path), RBAC scope, why BYOC federation was removed |
 | `docs/access.md`      | Roles (member, admin, approver), web terminal, SSH certificates, session tokens |
 | `docs/lifecycle.md`   | Stop and start, archive, snapshots, restore, offboarding, break-glass |
 | `docs/compliance.md`  | Events → checks → controls, the v1 checks, evidence export |
 | `docs/vulnerability-scanning.md` | The vulnerability scan: scanner delivery, schedule, findings, the check, evidence |
-| `docs/hardening.md`   | Machine security baseline, exceptions, malware protection, evidence table |
+| `docs/hardening.md`   | Device security baseline, exceptions, malware protection, evidence table |
 | `docs/events.md`      | Full event catalogue                                           |
 | `docs/frontend.md`    | Console structure, design tokens, LineageGutter                |
 | `docs/spec.md`        | Reasoning behind every decision. Read when you need *why*      |
@@ -86,9 +86,9 @@ Read the relevant file before working in that area.
 
 No Tailscale. No AWS or GCP. No billing. No idle suspend. No full command capture.
 
-Never build: SSH public key upload, per-machine passwords or 2FA codes, shared machines, auto-correcting drift beyond what an *Ensure* setting covers, code-server, application hosting.
+Never build: SSH public key upload, per-device passwords or 2FA codes, shared devices, auto-correcting drift beyond what an *Ensure* setting covers, code-server, application hosting.
 
-Each package in the manifest has a setting. *Allowed* means a machine may have it, and a person
+Each package in the manifest has a setting. *Allowed* means a device may have it, and a person
 installs it. *Ensure installed* means Cloudable installs it when missing, or, with a version pin,
 when the installed version is not one the pin allows. *Ensure latest version* also keeps it
-updated. Nothing else moves a machine towards its manifest.
+updated. Nothing else moves a device towards its manifest.

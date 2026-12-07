@@ -12,16 +12,16 @@ const LEVEL_LABEL: Record<Elevation["level"], string> = {
   shell: "interactive shell",
 };
 
-function buildMessage(machineName: string, elevation: Elevation): string {
+function buildMessage(deviceName: string, elevation: Elevation): string {
   const level = LEVEL_LABEL[elevation.level];
   const expiry = elevation.expiresAt ? elevation.expiresAt.toISOString() : "unknown";
-  return `An admin (person ${elevation.personId}) was granted ${level} access to your machine "${machineName}". Access expires ${expiry}.`;
+  return `An admin (person ${elevation.personId}) was granted ${level} access to your device "${deviceName}". Access expires ${expiry}.`;
 }
 
 /**
- * Notify a machine's owner that an admin was granted elevated access to
- * their machine. Only called when the machine
- * has a live owner — an elevation against a machine mid-offboarding
+ * Notify a device's owner that an admin was granted elevated access to
+ * their device. Only called when the device
+ * has a live owner — an elevation against a device mid-offboarding
  * (`ownerPersonId` cleared) has nobody to notify.
  *
  * In-app/console notification only — no email, no Slack, no new external
@@ -46,7 +46,7 @@ function buildMessage(machineName: string, elevation: Elevation): string {
 export function notifyOwnerOfElevation(
   insertNotification: ElevationRepo["insertNotification"],
   ownerPersonId: string,
-  machineName: string,
+  deviceName: string,
   elevation: Elevation,
 ): Effect.Effect<void, Error> {
   return Effect.asVoid(
@@ -54,7 +54,7 @@ export function notifyOwnerOfElevation(
       orgId: elevation.orgId,
       ownerPersonId,
       elevationId: elevation.id,
-      message: buildMessage(machineName, elevation),
+      message: buildMessage(deviceName, elevation),
       now: new Date(),
     }),
   );

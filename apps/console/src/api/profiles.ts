@@ -13,8 +13,8 @@ import { ApiError, apiGet, apiPatch, apiPost, apiPut, refusalReason } from "@/li
 import type { OrgPackageEdit, OrgPackageEntry } from "./organisation";
 
 /**
- * Profiles: named sets of settings machines link to (org → profile → machine). A profile may
- * extend one base profile: org → base → profile → machine.
+ * Profiles: named sets of settings devices link to (org → profile → device). A profile may
+ * extend one base profile: org → base → profile → device.
  * Wired to `apps/control-plane/src/http/routes/profiles.ts`. A profile's settings
  * are written through `PATCH /api/v1/config/settings` with `scopeType: "profile"`.
  */
@@ -121,11 +121,11 @@ export async function setProfileSetting(
   }
 }
 
-/** Moves a machine to another profile, or off one. */
-export async function setMachineProfile(machineId: string, profileId: string | null) {
+/** Moves a device to another profile, or off one. */
+export async function setDeviceProfile(deviceId: string, profileId: string | null) {
   try {
     return await apiPut<{ id: string; profileId: string | null }>(
-      `/api/v1/machines/${machineId}/profile`,
+      `/api/v1/devices/${deviceId}/profile`,
       { profileId },
     );
   } catch (error) {

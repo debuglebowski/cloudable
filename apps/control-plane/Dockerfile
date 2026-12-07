@@ -83,7 +83,7 @@ ENV VITE_API_URL=""
 
 # The commit this image is built from, passed by CI (.git is in .dockerignore,
 # so `git rev-parse` cannot run here). The agent reports it as its version, so
-# "is this machine's agent current?" is a comparison with the deployed commit.
+# "is this device's agent current?" is a comparison with the deployed commit.
 ARG GIT_COMMIT=""
 
 RUN GIT_COMMIT=$GIT_COMMIT bun run --cwd packages/contracts build \
@@ -104,8 +104,8 @@ RUN GIT_COMMIT=$GIT_COMMIT bun run --cwd packages/contracts build \
 RUN rm -rf node_modules && bun install --frozen-lockfile --production --ignore-scripts
 
 # ---- Scanner --------------------------------------------------------------
-# The vulnerability scanner (Trivy) that machines download from this control plane after an
-# admin turns scanning on. It rides in this image, next to the agent, so machines never reach
+# The vulnerability scanner (Trivy) that devices download from this control plane after an
+# admin turns scanning on. It rides in this image, next to the agent, so devices never reach
 # out to GitHub for it and an org controls which version they run.
 #
 # Pinned by version AND by the SHA-256 of each release tarball, and `ADD --checksum` fails the
@@ -203,7 +203,7 @@ COPY --from=builder --chown=bun:bun /app/apps/tunnel-daemon/dist/cloudable-tunne
 COPY --from=builder --chown=bun:bun /app/apps/tunnel-daemon/dist/cloudable-tunnel-daemon-linux-arm64 /app/binaries/cloudable-tunnel-daemon-linux-arm64
 
 # The vulnerability scanner for each CPU type and the manifest describing it, served by the same
-# route (a fixed allowlist in http/routes/binaries.ts). Machines fetch it only after an admin turns
+# route (a fixed allowlist in http/routes/binaries.ts). Devices fetch it only after an admin turns
 # scanning on. Trivy is Apache-2.0, so its licence text travels with it. cargo-auditable (MIT or
 # Apache-2.0) comes from the same stage, with its licences.
 COPY --from=scanner --chown=bun:bun /out/ /app/binaries/

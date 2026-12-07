@@ -6,11 +6,11 @@ import { gunzipSync } from "node:zlib";
 // The whole stack in one place: gate, session row, provider grant, ext4 reader.
 //
 // The fake provider is pointed at the real checked-in ext4 image, so this reads an
-// actual filesystem through the actual session machinery. Nothing here is stubbed except
+// actual filesystem through the actual session devicery. Nothing here is stubbed except
 // the cloud: no invented directory listings, which would only prove the plumbing agrees
 // with itself.
 import * as schema from "@cloudable/schema";
-import { machines, orgs, people, snapshots } from "@cloudable/schema";
+import { devices, orgs, people, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -85,8 +85,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
       .values({ orgId: org.id, email: `p-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         name: "m1",
@@ -98,12 +98,12 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
         state: "archived_restorable",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
+    if (!device) throw new Error("seed failed");
     const [snapshot] = await db
       .insert(snapshots)
       .values({
         orgId: org.id,
-        machineId: machine.id,
+        deviceId: device.id,
         trigger: "archive",
         retentionDays: 30,
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -111,7 +111,7 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
       })
       .returning();
     if (!snapshot) throw new Error("seed failed");
-    return { org, owner, machine, snapshot };
+    return { org, owner, device, snapshot };
   };
 
   test("open, list, read, close", async () => {
@@ -151,12 +151,12 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
     // A real production state, not a hypothetical: rows written before snapshots got
     // unique names point at objects that were later replaced or cleaned up. Before this
     // was handled, it surfaced as a 500, which tells whoever clicked nothing.
-    const { org, owner, machine } = await seedOwnedSnapshot();
+    const { org, owner, device } = await seedOwnedSnapshot();
     const [orphaned] = await db
       .insert(snapshots)
       .values({
         orgId: org.id,
-        machineId: machine.id,
+        deviceId: device.id,
         trigger: "archive",
         retentionDays: 30,
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -319,7 +319,7 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
   test("standing is re-checked on every operation, not just at open", async () => {
     // The property that makes a revoked elevation stop reads immediately rather than
     // within a minute, when the re-authorization sweep next runs.
-    const { org, owner, machine, snapshot } = await seedOwnedSnapshot();
+    const { org, owner, device, snapshot } = await seedOwnedSnapshot();
 
     const opened = await run(
       openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -327,8 +327,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
     const scope = { sessionId: opened.sessionId, orgId: org.id, personId: owner.id };
     await run(inspectionFilesystem(scope));
 
-    // Take the machine away from them, exactly as offboarding would.
-    await db.update(machines).set({ ownerPersonId: null }).where(eq(machines.id, machine.id));
+    // Take the device away from them, exactly as offboarding would.
+    await db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, device.id));
 
     const error = await Effect.runPromise(
       Effect.provide(Effect.flip(inspectionFilesystem(scope)), TestLayer),

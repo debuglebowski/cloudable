@@ -6,7 +6,7 @@ import { Schema } from "effect";
  * `HttpApiGroup` mounted at `/api/v1/tunnel`. Bearer-authenticated the same
  * way `/api/v1/agent/poll`/`/report` are (see `routes/agent-protocol.ts`),
  * NOT `CurrentUserAuthentication` — the tunnel daemon is "just another
- * attested machine identity" (the approved web-terminal plan's own framing),
+ * attested device identity" (the approved web-terminal plan's own framing),
  * not a browser session, so it reuses the exact same `POST /api/v1/agent/attest`
  * + `AgentSessionToken` bearer session, no new attestation method or
  * middleware needed.

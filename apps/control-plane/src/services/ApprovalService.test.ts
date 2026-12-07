@@ -95,7 +95,7 @@ describe("ApprovalService", () => {
   test("requestAutoApproved: ElevationService's 'always'-policy bypass produces the byte-identical row/event shape as mode 'none' — and ignores the org's configured approval_mode", async () => {
     const orgId = crypto.randomUUID();
     const personId = crypto.randomUUID();
-    const machineId = crypto.randomUUID();
+    const deviceId = crypto.randomUUID();
     // Configured strictly ("dual") — `requestAutoApproved` must still skip
     // straight to approved, since it never resolves mode from settings at
     // all (unlike `request`, which would stay "pending" against this mode).
@@ -108,7 +108,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           reason: "org policy is admin_access_policy: always",
         });
       }),

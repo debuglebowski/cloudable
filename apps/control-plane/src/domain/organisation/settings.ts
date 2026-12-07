@@ -1,4 +1,4 @@
-import { machines, orgs, settingValues } from "@cloudable/schema";
+import { devices, orgs, settingValues } from "@cloudable/schema";
 import { and, count, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { ulid } from "ulid";
@@ -76,7 +76,7 @@ export type ApprovalActionType =
   | "package_install"
   | "package_ensure"
   | "apt_repository"
-  | "machine_resize";
+  | "device_resize";
 export type ApprovalMode = "none" | "single" | "dual";
 
 export const APPROVAL_ACTION_TYPES: readonly ApprovalActionType[] = [
@@ -87,7 +87,7 @@ export const APPROVAL_ACTION_TYPES: readonly ApprovalActionType[] = [
   "package_install",
   "package_ensure",
   "apt_repository",
-  "machine_resize",
+  "device_resize",
 ];
 
 export interface OrgSettingsView {
@@ -95,7 +95,7 @@ export interface OrgSettingsView {
   name: string;
   approvalModes: Record<ApprovalActionType, ApprovalMode>;
   loggingTier: LoggingTier;
-  /** How many of this org's machines have their own machine-level logging-tier override. Purely informational — the org page has nothing to do about a machine's override besides know it exists; see the machine detail page for the actual override control. */
+  /** How many of this org's devices have their own device-level logging-tier override. Purely informational — the org page has nothing to do about a device's override besides know it exists; see the device detail page for the actual override control. */
   loggingTierOverrideCount: number;
   /** How long a snapshot's volume data lives (`archive.retentionDays`). */
   retentionDefaultDays: number;
@@ -158,23 +158,23 @@ export const getOrgSettings = (
     const loggingTier =
       (yield* readOrgScopedSetting<LoggingTier>(orgId, LOGGING_TIER_KEY)) ?? DEFAULT_LOGGING_TIER;
     // A SQL count, not the rows themselves — this page only needs to know
-    // that divergence exists (docs/frontend.md's LineageGutter "N machines
-    // override this"), not which machines, and an org with many machines
+    // that divergence exists (docs/frontend.md's LineageGutter "N devices
+    // override this"), not which devices, and an org with many devices
     // shouldn't pull one row per override over the wire just to count
-    // them. Joins through `machines` since a `settingValues` machine-scope
-    // row's `scopeId` is the machine id, not the org id — there's no other
+    // them. Joins through `devices` since a `settingValues` device-scope
+    // row's `scopeId` is the device id, not the org id — there's no other
     // way to constrain it to this org.
     const loggingTierOverrideRows = yield* dbTry(
       () =>
         db
           .select({ count: count() })
           .from(settingValues)
-          .innerJoin(machines, eq(machines.id, settingValues.scopeId))
+          .innerJoin(devices, eq(devices.id, settingValues.scopeId))
           .where(
             and(
-              eq(settingValues.scopeType, "machine"),
+              eq(settingValues.scopeType, "device"),
               eq(settingValues.key, LOGGING_TIER_KEY),
-              eq(machines.orgId, orgId),
+              eq(devices.orgId, orgId),
             ),
           ),
       "read_setting_failed",
@@ -238,7 +238,7 @@ export interface UpdateOrgSettingsInput {
  * unchanged. In practice only `SettingWriteError` (a DB/event-publish
  * failure) can occur here: `scopeType` is always `"org"` with `scopeId`
  * fixed to `orgId`, so `applySettingChange`'s `InvalidScopeError` and its
- * machine-only `MachineNotFoundError`/`LockedSettingError` paths never
+ * device-only `DeviceNotFoundError`/`LockedSettingError` paths never
  * trigger.
  */
 const writeOrgSetting = (

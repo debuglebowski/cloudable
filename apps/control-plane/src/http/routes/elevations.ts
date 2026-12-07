@@ -8,9 +8,9 @@ import {
   ElevationPolicyDeniedError,
   ElevationStateError,
   ElevationValidationError,
-  MachineNotFoundError,
+  DeviceNotFoundError,
   PersonNotFoundError,
-  SelfOwnedMachineError,
+  SelfOwnedDeviceError,
 } from "../../domain/elevation/types";
 import { CurrentUserAuthentication } from "../middleware/auth";
 
@@ -27,11 +27,11 @@ export const ElevationIdPath = Schema.Struct({ id: Schema.String });
 
 // `personId` is gone from the wire — derived from `CurrentUserTag.personId`
 // in the handler. This is the person REQUESTING elevated access (the admin
-// wanting to connect to a machine they don't own), not a client-supplied
+// wanting to connect to a device they don't own), not a client-supplied
 // identity — otherwise a caller could request elevation attributed to
 // someone else.
 export const RequestElevationPayload = Schema.Struct({
-  machineId: Schema.String,
+  deviceId: Schema.String,
   level: ElevationLevelSchema,
   reason: Schema.String,
 });
@@ -40,7 +40,7 @@ export const ElevationSchema = Schema.Struct({
   id: Schema.String,
   orgId: Schema.String,
   personId: Schema.String,
-  machineId: Schema.String,
+  deviceId: Schema.String,
   level: ElevationLevelSchema,
   reason: Schema.String,
   approvalId: Schema.NullOr(Schema.String),
@@ -52,8 +52,8 @@ export const ElevationSchema = Schema.Struct({
 export const ElevationListItemSchema = Schema.Struct({
   id: Schema.String,
   personId: Schema.String,
-  machineId: Schema.String,
-  machineName: Schema.String,
+  deviceId: Schema.String,
+  deviceName: Schema.String,
   level: ElevationLevelSchema,
   reason: Schema.String,
   status: ElevationStatusSchema,
@@ -68,7 +68,7 @@ export function toWire(elevation: Elevation): typeof ElevationSchema.Type {
     id: elevation.id,
     orgId: elevation.orgId,
     personId: elevation.personId,
-    machineId: elevation.machineId,
+    deviceId: elevation.deviceId,
     level: elevation.level,
     reason: elevation.reason,
     approvalId: elevation.approvalId,
@@ -90,9 +90,9 @@ export const ElevationsGroup = HttpApiGroup.make("elevations")
       .setPayload(RequestElevationPayload)
       .addSuccess(ElevationSchema, { status: 201 })
       .addError(ElevationValidationError, { status: 400 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(PersonNotFoundError, { status: 404 })
-      .addError(SelfOwnedMachineError, { status: 422 })
+      .addError(SelfOwnedDeviceError, { status: 422 })
       .addError(ElevationPolicyDeniedError, { status: 403 })
       .addError(ApprovalServiceCallError, { status: 502 })
       .addError(ElevationInfraError, { status: 500 }),
@@ -109,7 +109,7 @@ export const ElevationsGroup = HttpApiGroup.make("elevations")
       .setPath(ElevationIdPath)
       .addSuccess(ElevationSchema)
       .addError(ElevationNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(ApprovalServiceCallError, { status: 502 })
       .addError(ElevationInfraError, { status: 500 }),
   )

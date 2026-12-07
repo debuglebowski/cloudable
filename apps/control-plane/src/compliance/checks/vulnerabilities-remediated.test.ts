@@ -8,9 +8,9 @@ import type * as schema from "@cloudable/schema";
 import {
   events,
   complianceFindingState,
-  machineVulnerabilities,
-  machineVulnerabilityScans,
-  machines,
+  deviceVulnerabilities,
+  deviceVulnerabilityScans,
+  devices,
   orgs,
   settingValues,
 } from "@cloudable/schema";
@@ -46,21 +46,21 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       if (!close) return;
       if (orgIds.length > 0) {
         await db.delete(events).where(inArray(events.orgId, orgIds));
-        const orgMachines = db
-          .select({ id: machines.id })
-          .from(machines)
-          .where(inArray(machines.orgId, orgIds));
+        const orgDevices = db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(inArray(devices.orgId, orgIds));
         await db
-          .delete(machineVulnerabilities)
-          .where(inArray(machineVulnerabilities.machineId, orgMachines));
+          .delete(deviceVulnerabilities)
+          .where(inArray(deviceVulnerabilities.deviceId, orgDevices));
         await db
-          .delete(machineVulnerabilityScans)
-          .where(inArray(machineVulnerabilityScans.machineId, orgMachines));
+          .delete(deviceVulnerabilityScans)
+          .where(inArray(deviceVulnerabilityScans.deviceId, orgDevices));
         await db
           .delete(complianceFindingState)
           .where(inArray(complianceFindingState.orgId, orgIds));
         await db.delete(settingValues).where(inArray(settingValues.scopeId, orgIds));
-        await db.delete(machines).where(inArray(machines.orgId, orgIds));
+        await db.delete(devices).where(inArray(devices.orgId, orgIds));
         await db.delete(orgs).where(inArray(orgs.id, orgIds));
       }
       await close();
@@ -95,12 +95,12 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       return org.id;
     }
 
-    async function seedMachine(
+    async function seedDevice(
       orgId: string,
       options: { state?: "running" | "stopped" | "archived_restorable"; createdAt?: Date } = {},
     ) {
-      const [machine] = await db
-        .insert(machines)
+      const [device] = await db
+        .insert(devices)
         .values({
           orgId,
           name: `m-${crypto.randomUUID().slice(0, 8)}`,
@@ -112,17 +112,17 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
           createdAt: options.createdAt ?? ago(60 * DAY),
         })
         .returning();
-      if (!machine) throw new Error("seed failed");
-      return machine.id;
+      if (!device) throw new Error("seed failed");
+      return device.id;
     }
 
     const seedScan = (
-      machineId: string,
+      deviceId: string,
       options: { finishedAgo: number; dbAgeAtScan?: number | null } = { finishedAgo: 1 * DAY },
     ) => {
       const finishedAt = ago(options.finishedAgo);
-      return db.insert(machineVulnerabilityScans).values({
-        machineId,
+      return db.insert(deviceVulnerabilityScans).values({
+        deviceId,
         scanId: crypto.randomUUID(),
         scanner: "trivy",
         scannerVersion: "0.75.0",
@@ -138,7 +138,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
     };
 
     const seedFinding = (
-      machineId: string,
+      deviceId: string,
       options: {
         id?: string;
         severity: "critical" | "high" | "medium" | "low";
@@ -146,8 +146,8 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
         resolved?: boolean;
       },
     ) =>
-      db.insert(machineVulnerabilities).values({
-        machineId,
+      db.insert(deviceVulnerabilities).values({
+        deviceId,
         vulnerabilityId: options.id ?? `CVE-${crypto.randomUUID().slice(0, 8)}`,
         packageName: "openssl",
         installedVersion: "3.0.2",
@@ -175,11 +175,11 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId: on }))).toBe(true);
     });
 
-    test("passes for a running machine with a recent scan and nothing overdue", async () => {
+    test("passes for a running device with a recent scan and nothing overdue", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
-      await seedFinding(machineId, { severity: "critical", fixAvailableAgo: 2 * DAY });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
+      await seedFinding(deviceId, { severity: "critical", fixAvailableAgo: 2 * DAY });
       expect(await evaluate(orgId)).toEqual([]);
     });
 
@@ -195,7 +195,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
         ),
       ) as VulnerabilityScanReport;
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
+      const deviceId = await seedDevice(orgId);
       const receivedAt = new Date();
       const common = {
         scanner: captured.scanner,
@@ -207,7 +207,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       await Effect.runPromise(
         recordVulnerabilityScan(db, {
           orgId,
-          machineId,
+          deviceId,
           receivedAt,
           report: {
             ...common,
@@ -222,7 +222,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       await Effect.runPromise(
         recordVulnerabilityScan(db, {
           orgId,
-          machineId,
+          deviceId,
           receivedAt,
           report: {
             ...captured,
@@ -235,29 +235,29 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(await evaluate(orgId)).toEqual([]);
       const stored = await db
         .select()
-        .from(machineVulnerabilities)
-        .where(eq(machineVulnerabilities.machineId, machineId));
+        .from(deviceVulnerabilities)
+        .where(eq(deviceVulnerabilities.deviceId, deviceId));
       expect(stored).toHaveLength(4);
       expect(
         stored.every((finding) => finding.severity === "critical" && finding.fixedVersion === null),
       ).toBe(true);
       const scans = await db
         .select()
-        .from(machineVulnerabilityScans)
-        .where(eq(machineVulnerabilityScans.machineId, machineId));
+        .from(deviceVulnerabilityScans)
+        .where(eq(deviceVulnerabilityScans.deviceId, deviceId));
       expect(scans.find((scan) => scan.outcome === "completed")?.counts.critical).toBe(4);
-      const recorded = await db.select().from(events).where(eq(events.machineId, machineId));
+      const recorded = await db.select().from(events).where(eq(events.deviceId, deviceId));
       expect(recorded.map((event) => event.type).sort()).toEqual([
-        "machine.vulnerability_scan_completed",
-        "machine.vulnerability_scan_failed",
+        "device.vulnerability_scan_completed",
+        "device.vulnerability_scan_failed",
       ]);
     });
 
     test("fails for a Critical whose fix has been available longer than 7 days", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
-      await seedFinding(machineId, {
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
+      await seedFinding(deviceId, {
         id: "CVE-2026-9999",
         severity: "critical",
         fixAvailableAgo: 8 * DAY,
@@ -265,7 +265,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
 
       const findings = await evaluate(orgId);
       expect(findings).toHaveLength(1);
-      expect(findings[0]?.machineId).toBe(machineId);
+      expect(findings[0]?.deviceId).toBe(deviceId);
       expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
       expect(findings[0]?.detail.overdue).toEqual([
         expect.objectContaining({ vulnerabilityId: "CVE-2026-9999", severity: "critical" }),
@@ -274,39 +274,39 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
 
     test("uses 30 days for a High", async () => {
       const orgId = await seedOrg();
-      const fine = await seedMachine(orgId);
-      const late = await seedMachine(orgId);
+      const fine = await seedDevice(orgId);
+      const late = await seedDevice(orgId);
       for (const id of [fine, late]) await seedScan(id);
       await seedFinding(fine, { severity: "high", fixAvailableAgo: 29 * DAY });
       await seedFinding(late, { severity: "high", fixAvailableAgo: 31 * DAY });
 
       const findings = await evaluate(orgId);
-      expect(findings.map((f) => f.machineId)).toEqual([late]);
+      expect(findings.map((f) => f.deviceId)).toEqual([late]);
     });
 
     test("uses the org's own windows", async () => {
       const orgId = await seedOrg({ settings: { [KEYS.remediationDaysCritical]: 1 } });
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
-      await seedFinding(machineId, { severity: "critical", fixAvailableAgo: 2 * DAY });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
+      await seedFinding(deviceId, { severity: "critical", fixAvailableAgo: 2 * DAY });
       expect(await evaluate(orgId)).toHaveLength(1);
     });
 
     test("a vulnerability with no fix never fails the check, however old", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
-      await seedFinding(machineId, { severity: "critical", fixAvailableAgo: null });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
+      await seedFinding(deviceId, { severity: "critical", fixAvailableAgo: null });
       expect(await evaluate(orgId)).toEqual([]);
     });
 
     test("Medium and Low never fail it, and resolved findings do not count", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
-      await seedFinding(machineId, { severity: "medium", fixAvailableAgo: 400 * DAY });
-      await seedFinding(machineId, { severity: "low", fixAvailableAgo: 400 * DAY });
-      await seedFinding(machineId, {
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
+      await seedFinding(deviceId, { severity: "medium", fixAvailableAgo: 400 * DAY });
+      await seedFinding(deviceId, { severity: "low", fixAvailableAgo: 400 * DAY });
+      await seedFinding(deviceId, {
         severity: "critical",
         fixAvailableAgo: 400 * DAY,
         resolved: true,
@@ -314,15 +314,15 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(await evaluate(orgId)).toEqual([]);
     });
 
-    test("a running machine whose last scan is older than the schedule allows is overdue", async () => {
+    test("a running device whose last scan is older than the schedule allows is overdue", async () => {
       const orgId = await seedOrg();
-      const ok = await seedMachine(orgId);
-      const late = await seedMachine(orgId);
+      const ok = await seedDevice(orgId);
+      const late = await seedDevice(orgId);
       await seedScan(ok, { finishedAgo: 7 * DAY });
       await seedScan(late, { finishedAgo: 9 * DAY });
 
       const findings = await evaluate(orgId);
-      expect(findings.map((f) => f.machineId)).toEqual([late]);
+      expect(findings.map((f) => f.deviceId)).toEqual([late]);
       expect(reasonsOf(findings[0] as never)).toEqual(["scan_overdue"]);
     });
 
@@ -330,60 +330,60 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       const orgId = await seedOrg({
         settings: { [KEYS.scanDays]: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] },
       });
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId, { finishedAgo: 3 * DAY });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId, { finishedAgo: 3 * DAY });
       expect(reasonsOf((await evaluate(orgId))[0] as never)).toEqual(["scan_overdue"]);
     });
 
-    test("a machine never scanned gets a day from the later of its creation and the switch-on", async () => {
+    test("a device never scanned gets a day from the later of its creation and the switch-on", async () => {
       const orgId = await seedOrg({ enabledAt: ago(10 * DAY) });
-      const fresh = await seedMachine(orgId, { createdAt: ago(60 * 60 * 1000) });
-      const waiting = await seedMachine(orgId, { createdAt: ago(3 * DAY) });
+      const fresh = await seedDevice(orgId, { createdAt: ago(60 * 60 * 1000) });
+      const waiting = await seedDevice(orgId, { createdAt: ago(3 * DAY) });
       const findings = await evaluate(orgId);
-      expect(findings.map((f) => f.machineId)).toEqual([waiting]);
+      expect(findings.map((f) => f.deviceId)).toEqual([waiting]);
       expect(reasonsOf(findings[0] as never)).toEqual(["never_scanned"]);
       expect(fresh).toBeDefined();
     });
 
-    test("switching scanning on starts the clock for old machines too", async () => {
+    test("switching scanning on starts the clock for old devices too", async () => {
       const orgId = await seedOrg({ enabledAt: ago(60 * 60 * 1000) });
-      await seedMachine(orgId, { createdAt: ago(200 * DAY) });
+      await seedDevice(orgId, { createdAt: ago(200 * DAY) });
       expect(await evaluate(orgId)).toEqual([]);
     });
 
     test("a scan against a stale database does not count", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId, { finishedAgo: 1 * DAY, dbAgeAtScan: 10 * DAY });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId, { finishedAgo: 1 * DAY, dbAgeAtScan: 10 * DAY });
       expect(reasonsOf((await evaluate(orgId))[0] as never)).toEqual(["database_stale"]);
     });
 
-    test("a stopped machine is not failed for scans it cannot run, but is for an overdue fix", async () => {
+    test("a stopped device is not failed for scans it cannot run, but is for an overdue fix", async () => {
       const orgId = await seedOrg();
-      const idle = await seedMachine(orgId, { state: "stopped" });
-      const exposed = await seedMachine(orgId, { state: "stopped" });
+      const idle = await seedDevice(orgId, { state: "stopped" });
+      const exposed = await seedDevice(orgId, { state: "stopped" });
       await seedScan(idle, { finishedAgo: 40 * DAY });
       await seedScan(exposed, { finishedAgo: 40 * DAY });
       await seedFinding(exposed, { severity: "critical", fixAvailableAgo: 20 * DAY });
 
       const findings = await evaluate(orgId);
-      expect(findings.map((f) => f.machineId)).toEqual([exposed]);
+      expect(findings.map((f) => f.deviceId)).toEqual([exposed]);
       expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
     });
 
-    test("an archived machine is out of scope entirely", async () => {
+    test("an archived device is out of scope entirely", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId, { state: "archived_restorable" });
-      await seedFinding(machineId, { severity: "critical", fixAvailableAgo: 90 * DAY });
+      const deviceId = await seedDevice(orgId, { state: "archived_restorable" });
+      await seedFinding(deviceId, { severity: "critical", fixAvailableAgo: 90 * DAY });
       expect(await evaluate(orgId)).toEqual([]);
     });
 
-    test("one finding per machine, with every reason on it", async () => {
+    test("one finding per device, with every reason on it", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId, { finishedAgo: 12 * DAY });
-      await seedFinding(machineId, { severity: "critical", fixAvailableAgo: 30 * DAY });
-      await seedFinding(machineId, { severity: "high", fixAvailableAgo: 60 * DAY });
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId, { finishedAgo: 12 * DAY });
+      await seedFinding(deviceId, { severity: "critical", fixAvailableAgo: 30 * DAY });
+      await seedFinding(deviceId, { severity: "high", fixAvailableAgo: 60 * DAY });
 
       const findings = await evaluate(orgId);
       expect(findings).toHaveLength(1);
@@ -391,23 +391,23 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(findings[0]?.detail.overdueFixes).toBe(2);
     });
 
-    test("another org's machines never appear", async () => {
+    test("another org's devices never appear", async () => {
       const mine = await seedOrg();
       const theirs = await seedOrg();
-      const theirMachine = await seedMachine(theirs);
-      await seedFinding(theirMachine, { severity: "critical", fixAvailableAgo: 90 * DAY });
+      const theirDevice = await seedDevice(theirs);
+      await seedFinding(theirDevice, { severity: "critical", fixAvailableAgo: 90 * DAY });
       expect(await evaluate(mine)).toEqual([]);
       expect(await evaluate(theirs)).toHaveLength(1);
     });
 
     test("a finding keeps its first-seen time across evaluations, and closes when fixed", async () => {
       const orgId = await seedOrg();
-      const machineId = await seedMachine(orgId);
-      await seedScan(machineId);
+      const deviceId = await seedDevice(orgId);
+      await seedScan(deviceId);
       const [row] = await db
-        .insert(machineVulnerabilities)
+        .insert(deviceVulnerabilities)
         .values({
-          machineId,
+          deviceId,
           vulnerabilityId: "CVE-2026-1111",
           packageName: "openssl",
           installedVersion: "3.0.2",
@@ -424,9 +424,9 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(second[0]?.firstSeenAt.getTime()).toBe(first[0]?.firstSeenAt.getTime() ?? -1);
 
       await db
-        .update(machineVulnerabilities)
+        .update(deviceVulnerabilities)
         .set({ resolvedAt: new Date() })
-        .where(eq(machineVulnerabilities.id, row?.id ?? ""));
+        .where(eq(deviceVulnerabilities.id, row?.id ?? ""));
       expect(await evaluate(orgId)).toEqual([]);
       const state = await db
         .select()

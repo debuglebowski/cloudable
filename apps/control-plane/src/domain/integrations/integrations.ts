@@ -11,7 +11,7 @@ import { Db } from "../../db/layer";
  * `idp`/`secret_store` stay single-slot per org: connecting a new one
  * soft-removes any prior one of that kind. `cloud` is multi-slot, keyed by
  * `provider` — azure/docker/fake can all be connected simultaneously (a
- * per-machine choice needs real alternatives to choose between), so
+ * per-device choice needs real alternatives to choose between), so
  * connecting one only replaces a prior row for that *same* provider, never
  * a different one.
  */
@@ -44,8 +44,8 @@ export const listActiveIntegrations = (
   });
 
 /** Whether `provider` is one of this org's enabled `kind: "cloud"` rows —
- * the real enforcement behind the machine-creation Provider dropdown,
- * called from `MachineService.create` so a raw API call can't pick a
+ * the real enforcement behind the device-creation Provider dropdown,
+ * called from `DeviceService.create` so a raw API call can't pick a
  * provider the org never enabled just because the UI only ever offers
  * enabled ones (same posture as the region/image catalog check). */
 export const isProviderEnabled = (

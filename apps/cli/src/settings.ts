@@ -5,7 +5,7 @@
 // `import` is the GitOps path: the same `applySettingChange` the console's
 // dialogs call, applied entry by entry, so a file in a repo and a click in the
 // UI leave the same events behind. Both are inert — they write desired state
-// and never touch a machine (invariant 10); `cloudable machines reconcile`
+// and never touch a device (invariant 10); `cloudable devices reconcile`
 // is what asks the agent to apply it.
 // ---------------------------------------------------------------------------
 import * as fs from "node:fs";
@@ -15,10 +15,10 @@ import { authenticatedApiRequest, patchJson, postJson } from "./http-client";
 import { currentIdentity } from "./identity";
 import { printJson, printTable } from "./output";
 import { usageFor } from "./program";
-import { machineId } from "./resolve";
+import { deviceId } from "./resolve";
 
 interface SettingChange {
-  scopeType: "org" | "machine";
+  scopeType: "org" | "device";
   scopeId: string;
   key: string;
   previous: unknown;
@@ -52,21 +52,21 @@ function printChanges(changes: ReadonlyArray<SettingChange>): void {
 
 export async function runConfigSetCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    "config set <key> <value> [--machine <machine> | --profile <profile>] [--locked]",
+    "config set <key> <value> [--device <device> | --profile <profile>] [--locked]",
   );
-  const args = parseArgs(argv, readSpec({ values: ["machine", "profile"], booleans: ["locked"] }));
+  const args = parseArgs(argv, readSpec({ values: ["device", "profile"], booleans: ["locked"] }));
   const key = required(args, 0, "a key", usage);
   const rawValue = args.positionals[1];
   if (rawValue === undefined) throw new UsageError(`a value is required\n\n${usage}`);
-  if (args.flags.machine && args.flags.profile) {
-    throw new UsageError(`give --machine or --profile, not both\n\n${usage}`);
+  if (args.flags.device && args.flags.profile) {
+    throw new UsageError(`give --device or --profile, not both\n\n${usage}`);
   }
 
-  let scopeType: "org" | "profile" | "machine" = "org";
+  let scopeType: "org" | "profile" | "device" = "org";
   let scopeId: string;
-  if (args.flags.machine) {
-    scopeType = "machine";
-    scopeId = await machineId(args.flags.machine);
+  if (args.flags.device) {
+    scopeType = "device";
+    scopeId = await deviceId(args.flags.device);
   } else if (args.flags.profile) {
     scopeType = "profile";
     const { profileId } = await import("./profiles");

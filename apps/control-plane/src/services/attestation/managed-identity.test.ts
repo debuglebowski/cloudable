@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type * as schema from "@cloudable/schema";
-import { machines, orgs } from "@cloudable/schema";
+import { devices, orgs } from "@cloudable/schema";
 import { inArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { connectAndMigrate } from "../../test-support/db";
-import { AttestationError, type MachineIdentity } from "./AttestationMethod";
-import { makeManagedIdentityAttestation, resolveMachineByResourceId } from "./managed-identity";
+import { AttestationError, type DeviceIdentity } from "./AttestationMethod";
+import { makeManagedIdentityAttestation, resolveDeviceByResourceId } from "./managed-identity";
 
 const AUDIENCE = "https://management.azure.com/";
 const RESOURCE_ID =
@@ -36,16 +36,16 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        resolveMachine: (claims) =>
+        resolveDevice: (claims) =>
           Effect.succeed({
-            machineId: "m-1",
+            deviceId: "m-1",
             orgId: claims.xms_mirid === RESOURCE_ID ? "org-1" : "org-wrong",
-          } satisfies MachineIdentity),
+          } satisfies DeviceIdentity),
         resolveExpectedTenantId: Effect.succeed(TENANT_ID),
       });
 
       const identity = await Effect.runPromise(method.verifyCredential(token));
-      expect(identity).toEqual({ machineId: "m-1", orgId: "org-1" });
+      expect(identity).toEqual({ deviceId: "m-1", orgId: "org-1" });
     } finally {
       server.stop(true);
     }
@@ -67,19 +67,19 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        resolveMachine: () => Effect.succeed({ machineId: "m-1", orgId: "org-1" }),
+        resolveDevice: () => Effect.succeed({ deviceId: "m-1", orgId: "org-1" }),
         // Incidental leading/trailing whitespace on the resolved value.
         resolveExpectedTenantId: Effect.succeed(`  ${TENANT_ID}  `),
       });
 
       const identity = await Effect.runPromise(method.verifyCredential(token));
-      expect(identity).toEqual({ machineId: "m-1", orgId: "org-1" });
+      expect(identity).toEqual({ deviceId: "m-1", orgId: "org-1" });
     } finally {
       server.stop(true);
     }
   });
 
-  test("rejects a token signed correctly, with a resolvable machine, but carrying the wrong tid — tenant pinning catches it here, not just via an unrelated downstream lookup", async () => {
+  test("rejects a token signed correctly, with a resolvable device, but carrying the wrong tid — tenant pinning catches it here, not just via an unrelated downstream lookup", async () => {
     const { privateKey, publicKey } = await generateKeyPair("RS256");
     const publicJwk = await exportJWK(publicKey);
     const server = serveJwks({ keys: [{ ...publicJwk, kid: "key-1", alg: "RS256", use: "sig" }] });
@@ -96,9 +96,9 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        // Resolves to a real machine/org — signature, audience, and
+        // Resolves to a real device/org — signature, audience, and
         // `xms_mirid` lookup all succeed. Only the tenant is wrong.
-        resolveMachine: () => Effect.succeed({ machineId: "m-1", orgId: "org-1" }),
+        resolveDevice: () => Effect.succeed({ deviceId: "m-1", orgId: "org-1" }),
         // This deployment's own resolved tenant does not match the token's `tid`.
         resolveExpectedTenantId: Effect.succeed(TENANT_ID),
       });
@@ -107,11 +107,11 @@ describe("managed-identity attestation", () => {
 
       expect(error).toBeInstanceOf(AttestationError);
       expect(error.reason).toBe("tenant_mismatch");
-      // Still attributable to the real, resolved org/machine (unlike a
+      // Still attributable to the real, resolved org/device (unlike a
       // pre-signature-check rejection, this one has a trustworthy identity
       // to attribute to) — see `AttestationError.claimedOrgId`'s doc comment.
       expect(error.claimedOrgId).toBe("org-1");
-      expect(error.claimedMachineId).toBe("m-1");
+      expect(error.claimedDeviceId).toBe("m-1");
     } finally {
       server.stop(true);
     }
@@ -133,7 +133,7 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        resolveMachine: () => Effect.succeed({ machineId: "m-1", orgId: "org-1" }),
+        resolveDevice: () => Effect.succeed({ deviceId: "m-1", orgId: "org-1" }),
         resolveExpectedTenantId: Effect.succeed(TENANT_ID),
       });
 
@@ -165,7 +165,7 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        resolveMachine: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
+        resolveDevice: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
         // Never reached in this test — verification fails before the tenant
         // check runs, so the value here is inert either way.
         resolveExpectedTenantId: Effect.succeed(null),
@@ -201,7 +201,7 @@ describe("managed-identity attestation", () => {
       const method = makeManagedIdentityAttestation({
         jwksUrl: `http://localhost:${server.port}/keys`,
         audience: AUDIENCE,
-        resolveMachine: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
+        resolveDevice: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
         // Never reached in this test — verification fails before the tenant
         // check runs, so the value here is inert either way.
         resolveExpectedTenantId: Effect.succeed(null),
@@ -223,22 +223,22 @@ describe("managed-identity attestation", () => {
     const method = makeManagedIdentityAttestation({
       jwksUrl: "http://localhost:1/keys",
       audience: AUDIENCE,
-      resolveMachine: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
+      resolveDevice: () => Effect.fail(new AttestationError({ reason: "should_not_be_called" })),
       // Never reached in this test — verification fails before the tenant
       // check runs, so the value here is inert either way.
       resolveExpectedTenantId: Effect.succeed(null),
     });
     const error = await Effect.runPromise(
-      Effect.flip(method.issueCredential({ orgId: "org-1", machineId: "machine-1" })),
+      Effect.flip(method.issueCredential({ orgId: "org-1", deviceId: "device-1" })),
     );
     expect(error.reason).toBe("not_supported");
   });
 });
 
-// Real Postgres, not a fake — `resolveMachineByResourceId`'s whole job is a real
+// Real Postgres, not a fake — `resolveDeviceByResourceId`'s whole job is a real
 // SQL comparison; only a real round trip can confirm it actually matches
 // case-insensitively.
-describe("resolveMachineByResourceId (requires Postgres)", () => {
+describe("resolveDeviceByResourceId (requires Postgres)", () => {
   let close: () => Promise<void>;
   let db: PostgresJsDatabase<typeof schema>;
   const createdOrgIds: string[] = [];
@@ -253,13 +253,13 @@ describe("resolveMachineByResourceId (requires Postgres)", () => {
 
   afterAll(async () => {
     if (createdOrgIds.length > 0) {
-      await db.delete(machines).where(inArray(machines.orgId, createdOrgIds));
+      await db.delete(devices).where(inArray(devices.orgId, createdOrgIds));
       await db.delete(orgs).where(inArray(orgs.id, createdOrgIds));
     }
     await close();
   });
 
-  async function seedMachine(externalResourceId: string) {
+  async function seedDevice(externalResourceId: string) {
     const [org] = await db
       .insert(orgs)
       .values({ name: `org-${crypto.randomUUID()}` })
@@ -267,8 +267,8 @@ describe("resolveMachineByResourceId (requires Postgres)", () => {
     if (!org) throw new Error("seed failed");
     createdOrgIds.push(org.id);
 
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         name: "m1",
@@ -278,35 +278,35 @@ describe("resolveMachineByResourceId (requires Postgres)", () => {
         externalResourceId,
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
   // Regression: this is the exact real-world mismatch that made every fresh
-  // Azure machine's attestation fail with "unknown_machine" — confirmed live
-  // against a real stuck machine (an IMDS token's `xms_mirid` claim reads
+  // Azure device's attestation fail with "unknown_device" — confirmed live
+  // against a real stuck device (an IMDS token's `xms_mirid` claim reads
   // "resourcegroups" lowercase; ARM's own get/list responses, which is what
   // populated `externalResourceId` here, read "resourceGroups").
   test("matches regardless of casing differences in the resourceGroups segment", async () => {
-    const machine = await seedMachine(
+    const device = await seedDevice(
       "/subscriptions/x/resourceGroups/rg-cloudable-managed/providers/Microsoft.Compute/virtualMachines/vm-1",
     );
 
     const identity = await Effect.runPromise(
-      resolveMachineByResourceId(
+      resolveDeviceByResourceId(
         db,
         "/subscriptions/x/resourcegroups/rg-cloudable-managed/providers/Microsoft.Compute/virtualMachines/vm-1",
       ),
     );
 
-    expect(identity).toEqual({ machineId: machine.id, orgId: machine.orgId });
+    expect(identity).toEqual({ deviceId: device.id, orgId: device.orgId });
   });
 
-  test("fails with unknown_machine when genuinely no row matches", async () => {
+  test("fails with unknown_device when genuinely no row matches", async () => {
     const error = await Effect.runPromise(
-      Effect.flip(resolveMachineByResourceId(db, "/subscriptions/x/.../virtualMachines/nope")),
+      Effect.flip(resolveDeviceByResourceId(db, "/subscriptions/x/.../virtualMachines/nope")),
     );
-    expect(error.reason).toBe("unknown_machine");
+    expect(error.reason).toBe("unknown_device");
   });
 });
 

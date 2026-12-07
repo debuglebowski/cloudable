@@ -3,8 +3,8 @@
 // Used by local development, testing, and bare metal (bare metal is
 // another provider implementation, not a special case — it has no IMDS to
 // hand it a managed-identity token, so it authenticates the same way a dev
-// machine does). A join token is a pre-shared secret an org admin
-// generates and gives to a machine at boot.
+// device does). A join token is a pre-shared secret an org admin
+// generates and gives to a device at boot.
 //
 // Implemented as a self-contained HMAC-signed opaque string
 // (`jt.<payload>.<signature>`, all base64url) rather than a row in a new
@@ -23,7 +23,7 @@ import {
   type AttestationMethod,
   AttestationMethodTag,
   type CredentialClaim,
-  type MachineIdentity,
+  type DeviceIdentity,
 } from "./AttestationMethod";
 
 const PURPOSE = "jt";
@@ -36,6 +36,7 @@ const sign = (data: string): string =>
 interface JoinTokenPayload {
   readonly purpose: typeof PURPOSE;
   readonly orgId: string;
+  /** Wire name, kept: join tokens already issued to devices encode this key. */
   readonly machineId: string;
   readonly iat: number;
 }
@@ -51,11 +52,11 @@ const isJoinTokenPayload = (value: unknown): value is JoinTokenPayload => {
 };
 
 /** Best-effort decode for attributing a *rejected* credential in an audit event. Never trusted for authorization. */
-const peekClaim = (body: string): { claimedOrgId?: string; claimedMachineId?: string } => {
+const peekClaim = (body: string): { claimedOrgId?: string; claimedDeviceId?: string } => {
   try {
     const decoded: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (isJoinTokenPayload(decoded)) {
-      return { claimedOrgId: decoded.orgId, claimedMachineId: decoded.machineId };
+      return { claimedOrgId: decoded.orgId, claimedDeviceId: decoded.machineId };
     }
   } catch {
     // Malformed base64 or JSON — nothing decodable to attribute this to.
@@ -76,7 +77,7 @@ export const joinTokenAttestation = {
       const payload: JoinTokenPayload = {
         purpose: PURPOSE,
         orgId: claim.orgId,
-        machineId: claim.machineId,
+        machineId: claim.deviceId,
         iat: Date.now(),
       };
       const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -112,7 +113,7 @@ export const joinTokenAttestation = {
         );
       }
 
-      return { orgId: decoded.orgId, machineId: decoded.machineId } satisfies MachineIdentity;
+      return { orgId: decoded.orgId, deviceId: decoded.machineId } satisfies DeviceIdentity;
     }),
 } satisfies AttestationMethod;
 

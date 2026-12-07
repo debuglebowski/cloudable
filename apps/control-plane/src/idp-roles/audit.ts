@@ -24,7 +24,7 @@ export const toDomainEvent = (
     orgId: envelope.orgId,
     actorType: envelope.actorType,
     actorId: envelope.actorId,
-    machineId: null,
+    deviceId: null,
     correlationId: envelope.correlationId,
     schemaVersion: 1,
     type: event,

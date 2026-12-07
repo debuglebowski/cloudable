@@ -28,5 +28,5 @@ test("config loads from env without throwing", () => {
   expect(result.exitCode).toBe(0);
   const config = JSON.parse(result.stdout.toString().trim());
   expect(config.controlPlaneUrl).toBe("https://control-plane.example.test");
-  expect(config.machineToken).toBe("");
+  expect(config.deviceToken).toBe("");
 });

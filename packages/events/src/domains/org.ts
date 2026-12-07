@@ -15,7 +15,7 @@ export type OrgEvent =
         key: string;
         previous: unknown;
         current: unknown;
-        level: "org" | "machine";
+        level: "org" | "device";
       };
     })
   | (EventEnvelope & {

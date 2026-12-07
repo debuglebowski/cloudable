@@ -9,19 +9,19 @@ import posix from "node:path/posix";
 // a fixed historical copy, and the one thing nobody should be able to do to it
 // is change it.
 //
-// TWO THINGS THAT ARE NOT LIKE A LIVE MACHINE, both deliberate:
+// TWO THINGS THAT ARE NOT LIKE A LIVE DEVICE, both deliberate:
 //
-// 1. Permissions are reported, never enforced. On a machine, file operations
+// 1. Permissions are reported, never enforced. On a device, file operations
 //    run as an unprivileged OS user and the kernel decides what they may
 //    touch (`apps/tunnel-daemon/src/fs-helper.ts`). Here there is no process
 //    and no uid — just bytes and a parser — so every byte on the disk is
 //    readable to anyone who gets this far. `FsEntry.mode` is shown because it
-//    is useful evidence about the live machine, not because it is applied.
+//    is useful evidence about the live device, not because it is applied.
 //    The access gate in `domain/archive/inspect-authorization.ts` is therefore
 //    the whole of the security story, which is why it is the part with the
 //    tests.
 //
-// 2. Paths are the MACHINE's paths, not the image's. This image is the
+// 2. Paths are the DEVICE's paths, not the image's. This image is the
 //    persistent disk, which is mounted at /home (see `homeVolumeSection()`),
 //    so the image's root directory is /home. Presenting image-relative paths
 //    would show someone `/cloudable/notes.txt` for a file they know as
@@ -42,7 +42,7 @@ import { readExtents, readFileRange } from "./extents";
 import { type Inode, ROOT_INODE, formatPermissions, readInode } from "./inode";
 import { type Superblock, readSuperblock } from "./superblock";
 
-/** Where this disk is mounted on the machine it came from. */
+/** Where this disk is mounted on the device it came from. */
 export const DISK_MOUNT_PATH = "/home";
 
 /** How many symlinks one lookup will follow before giving up. */
@@ -62,7 +62,7 @@ class FsFailure extends Error {
 
 /**
  * Absolute, NUL-free, normalised — the same rules `fs-helper.ts` applies on a live
- * machine, for the same reasons. Returns the path relative to the image root, so
+ * device, for the same reasons. Returns the path relative to the image root, so
  * `/home/cloudable/x` becomes `cloudable/x` and `/home` becomes `""`.
  */
 const toImagePath = (input: string): string => {
@@ -73,14 +73,14 @@ const toImagePath = (input: string): string => {
   const normalised = posix.normalize(input).replace(/(.)\/+$/, "$1");
   if (normalised === DISK_MOUNT_PATH) return "";
   if (!normalised.startsWith(`${DISK_MOUNT_PATH}/`)) {
-    // A real path on the machine, just not one on this disk. `/etc/nginx` lives on
+    // A real path on the device, just not one on this disk. `/etc/nginx` lives on
     // the OS disk, which this snapshot does not contain and v1 does not read.
     throw new FsFailure("not_found");
   }
   return normalised.slice(DISK_MOUNT_PATH.length + 1);
 };
 
-const toMachinePath = (imagePath: string): string =>
+const toDevicePath = (imagePath: string): string =>
   imagePath === "" ? DISK_MOUNT_PATH : `${DISK_MOUNT_PATH}/${imagePath}`;
 
 /** The parent of an image path, or null at the image root. `posix.dirname` answers "."
@@ -121,7 +121,7 @@ export const openExt4Filesystem = async (reader: RangeReader): Promise<SnapshotF
     if (length === 0) return new Uint8Array(0);
     if (!inode.usesExtents) {
       // Legacy block-mapped inodes. `mkfs.ext4` has produced extent-mapped inodes by
-      // default for over a decade and every machine this reads is provisioned by
+      // default for over a decade and every device this reads is provisioned by
       // `homeVolumeSection()`, so this would mean an image built elsewhere. Refusing
       // is honest; half-reading it via the wrong interpretation of `i_block` is not.
       throw new FsFailure("io_error");
@@ -165,7 +165,7 @@ export const openExt4Filesystem = async (reader: RangeReader): Promise<SnapshotF
   const followLink = async (inode: Inode, parentParts: string[]): Promise<string> => {
     const target = await symlinkTarget(inode);
     if (target.startsWith("/")) {
-      // Absolute targets are machine paths. One into /home lands back on this disk;
+      // Absolute targets are device paths. One into /home lands back on this disk;
       // anything else points at a disk this snapshot does not contain.
       return toImagePath(target);
     }
@@ -228,10 +228,10 @@ export const openExt4Filesystem = async (reader: RangeReader): Promise<SnapshotF
         return {
           ok: true,
           op: "list",
-          path: toMachinePath(imagePath),
+          path: toDevicePath(imagePath),
           parent: (() => {
             const parent = parentImagePath(imagePath);
-            return parent === null ? null : toMachinePath(parent);
+            return parent === null ? null : toDevicePath(parent);
           })(),
           entries: resolved,
           truncated: truncated || named.length > limit,
@@ -255,7 +255,7 @@ export const openExt4Filesystem = async (reader: RangeReader): Promise<SnapshotF
         return {
           ok: true,
           op: "read",
-          path: toMachinePath(imagePath),
+          path: toDevicePath(imagePath),
           contentBase64: Buffer.from(bytes).toString("base64"),
           modifiedAt: new Date(inode.modifiedAtSeconds * 1000).toISOString(),
           sizeBytes: inode.size,
@@ -278,7 +278,7 @@ export const openExt4Filesystem = async (reader: RangeReader): Promise<SnapshotF
         return {
           ok: true,
           op: "download",
-          path: toMachinePath(imagePath),
+          path: toDevicePath(imagePath),
           sizeBytes: inode.size,
         };
       });

@@ -19,14 +19,14 @@ export type ElevationLevel = "file_recovery" | "shell";
  */
 export type ElevationStatus = "requested" | "granted" | "expired" | "denied";
 
-/** Org policy for an admin connecting to a machine they do not own. */
+/** Org policy for an admin connecting to a device they do not own. */
 export type AdminAccessPolicy = "never" | "always" | "with_approval";
 
 export interface ElevationDto {
   id: string;
   orgId: string;
   personId: string;
-  machineId: string;
+  deviceId: string;
   level: ElevationLevel;
   reason: string;
   approvalId: string | null;
@@ -40,7 +40,7 @@ export interface ElevationDto {
 // `personId` is gone from the wire — the server derives the requesting
 // person from the caller's session (`CurrentUserTag`), not the body.
 export interface RequestElevationBody {
-  machineId: string;
+  deviceId: string;
   level: ElevationLevel;
   /** Required free text — never optional. */
   reason: string;

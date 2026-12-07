@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseArgs } from "./args";
-import { describeEnsureApprovals, packageEdits, parsePackageArg } from "./machines";
+import { describeEnsureApprovals, packageEdits, parsePackageArg } from "./devices";
 
 test("a package argument carries its pin with it", () => {
   expect(parsePackageArg("curl", false)).toEqual({
@@ -42,7 +42,7 @@ test("--exclude and --include are upserts, not removals", () => {
   });
   const { upserts, removals } = packageEdits(args);
   // Neither carries a version or pin: an omitted field keeps whatever the
-  // machine's own row already had, so excluding never wipes a pin.
+  // device's own row already had, so excluding never wipes a pin.
   expect(upserts).toEqual([
     { packageName: "docker", excluded: true },
     { packageName: "nodejs", excluded: false },

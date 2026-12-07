@@ -17,7 +17,7 @@ import { integer, pgTable, real, text, timestamp, uniqueIndex, uuid } from "driz
  * checking whether a chosen *combination* actually works produced a string
  * of real production failures (region without a matching vnet, a size that
  * can't boot the chosen image's hypervisor generation, ...). The Add
- * Machine form now reads this table directly and computes compatibility
+ * Device form now reads this table directly and computes compatibility
  * live from the fields below, instead of trusting an admin-maintained list
  * that could silently drift out of sync with reality.
  */
@@ -44,7 +44,7 @@ export const providerCatalogEntries = pgTable(
     // Dual meaning, like vcpus/memoryGb above but for kind === "sku" *or*
     // "image": for a sku, what it runs on (Azure's CpuArchitectureType
     // capability, e.g. "x64"/"Arm64"); for an image, what it requires (from
-    // UBUNTU_IMAGES in ProvisioningService.azure.ts). The Add Machine form
+    // UBUNTU_IMAGES in ProvisioningService.azure.ts). The Add Device form
     // compares the two live to decide which image/size combinations are
     // actually valid. Null for kind === "region".
     architecture: text("architecture"),

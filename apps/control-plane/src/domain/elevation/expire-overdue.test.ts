@@ -40,14 +40,14 @@ describe("expireOverdueElevations", () => {
     status: "requested" | "granted" | "expired" | "denied";
     expiresAt: Date | null;
     orgId?: string;
-    machineId?: string;
+    deviceId?: string;
   }) =>
     db
       .insert(elevations)
       .values({
         orgId: overrides.orgId ?? crypto.randomUUID(),
         personId: crypto.randomUUID(),
-        machineId: overrides.machineId ?? crypto.randomUUID(),
+        deviceId: overrides.deviceId ?? crypto.randomUUID(),
         level: "shell",
         reason: "expiry sweep test",
         approvalId: null,
@@ -59,9 +59,9 @@ describe("expireOverdueElevations", () => {
 
   test("flips a granted-but-overdue elevation to expired and emits access.elevation_expired", async () => {
     const orgId = crypto.randomUUID();
-    const machineId = crypto.randomUUID();
+    const deviceId = crypto.randomUUID();
     const past = new Date(Date.now() - 1_000);
-    const [row] = await insertElevation({ status: "granted", expiresAt: past, orgId, machineId });
+    const [row] = await insertElevation({ status: "granted", expiresAt: past, orgId, deviceId });
     if (!row) throw new Error("insert returned no row");
 
     const count = await run();
@@ -76,7 +76,7 @@ describe("expireOverdueElevations", () => {
       .where(and(eq(events.orgId, orgId), eq(events.type, "access.elevation_expired")));
     expect(emitted).toHaveLength(1);
     expect(emitted[0]?.actorType).toBe("system");
-    expect(emitted[0]?.machineId).toBe(machineId);
+    expect(emitted[0]?.deviceId).toBe(deviceId);
     expect(emitted[0]?.correlationId).toBe(row.id);
   });
 

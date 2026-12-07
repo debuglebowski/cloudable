@@ -1,4 +1,4 @@
-import { certificates, idpRoleMode, machines, people, sessions } from "@cloudable/schema";
+import { certificates, idpRoleMode, devices, people, sessions } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -43,8 +43,8 @@ const toAccessError = (reason: string, message: string): AccessErrorBody => {
  * `access.session_denied`; only the message a person reads changes.
  */
 const DENIAL_MESSAGE: Record<string, string> = {
-  machine_stopped: "The machine is stopped. Start it first.",
-  machine_stopping: "The machine is stopping. Start it again once it has stopped.",
+  device_stopped: "The device is stopped. Start it first.",
+  device_stopping: "The device is stopping. Start it again once it has stopped.",
 };
 
 /** Maps a tagged domain error (`SshCaError` | `TunnelError` | `SignerError`, all shaped `{ reason, cause? }`) onto the shared `AccessApiError` union. */
@@ -59,9 +59,9 @@ const asAccessError = <E extends { reason: string; cause?: unknown; detail?: str
   );
 
 /**
- * The machines a certificate may name: only the person's own. An admin has no live access to
- * anyone else's machine either, so the rule is the same for everyone. `"all"` is narrowed to
- * the person's own machines at issue time, so the stored scope says what it really covers.
+ * The devices a certificate may name: only the person's own. An admin has no live access to
+ * anyone else's device either, so the rule is the same for everyone. `"all"` is narrowed to
+ * the person's own devices at issue time, so the stored scope says what it really covers.
  */
 const resolveCertificateScope = (
   personId: string,
@@ -72,9 +72,9 @@ const resolveCertificateScope = (
     const db = yield* Db;
     const owned = yield* Effect.tryPromise(() =>
       db
-        .select({ id: machines.id })
-        .from(machines)
-        .where(and(eq(machines.ownerPersonId, personId), eq(machines.orgId, orgId))),
+        .select({ id: devices.id })
+        .from(devices)
+        .where(and(eq(devices.ownerPersonId, personId), eq(devices.orgId, orgId))),
     ).pipe(Effect.orDie);
     const ownedIds = owned.map((row) => row.id);
     if (requested === "all") return ownedIds;
@@ -82,7 +82,7 @@ const resolveCertificateScope = (
     if (notOwned.length > 0) {
       return yield* Effect.fail({
         code: "denied" as const,
-        message: `A certificate can only name your own machines. Not yours: ${notOwned.join(", ")}.`,
+        message: `A certificate can only name your own devices. Not yours: ${notOwned.join(", ")}.`,
       });
     }
     return requested;
@@ -221,10 +221,10 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
         }
 
         const roleEvidenceEnds = yield* requirePersonStanding(verified.personId, verified.issuedAt);
-        const machineScope = yield* resolveCertificateScope(
+        const deviceScope = yield* resolveCertificateScope(
           verified.personId,
           verified.orgId,
-          payload.machineScope,
+          payload.deviceScope,
         );
 
         const sshCa = yield* SshCaService;
@@ -233,7 +233,7 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
           orgId: verified.orgId,
           personId: verified.personId,
           osUser: payload.osUser,
-          machineScope,
+          deviceScope,
           subjectPublicKeyRaw,
           notAfter: roleEvidenceEnds ?? undefined,
         });
@@ -244,7 +244,7 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
         yield* confirmStandingAtIssue(verified.personId, verified.issuedAt, issued.certificateId);
 
         // One sign-in, both credentials. The certificate is for sshd on the
-        // machine, which verifies it offline; the token is for this API,
+        // device, which verifies it offline; the token is for this API,
         // which re-checks the person on every call. See `CliToken.ts` for
         // why the CLI no longer signs in with a password of its own.
         return {
@@ -270,7 +270,7 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
           certificates: rows.map((row) => ({
             id: row.id,
             personId: row.personId,
-            machineScope: row.machineScope,
+            deviceScope: row.deviceScope,
             fingerprint: row.fingerprint,
             issuedAt: row.issuedAt.toISOString(),
             expiresAt: row.expiresAt.toISOString(),
@@ -369,8 +369,8 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
         Effect.map((rows) => ({
           sessions: rows.map((row) => ({
             id: row.id,
-            machineId: row.machineId,
-            machineName: row.machineName,
+            deviceId: row.deviceId,
+            deviceName: row.deviceName,
             personId: row.personId,
             method: row.method,
             osUser: row.osUser,

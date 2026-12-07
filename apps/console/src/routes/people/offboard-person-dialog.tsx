@@ -29,7 +29,7 @@ const STATUS_LABEL: Record<OffboardPersonResult["status"], string> = {
 };
 
 /**
- * Approval-gated: revokes live certificates, stops every machine this
+ * Approval-gated: revokes live certificates, stops every device this
  * person owns, clears ownership, archives each one and starts
  * its retention clock. Distinct from "Deactivate" (which only flips
  * `people.active`) — offboarding doesn't itself deactivate the person, so
@@ -62,7 +62,7 @@ export function OffboardPersonDialog({ person, onOpenChange }: OffboardPersonDia
         <DialogHeader>
           <DialogTitle>Offboard {person?.email}?</DialogTitle>
           <DialogDescription>
-            Revokes every live SSH certificate, stops and archives every machine this person owns
+            Revokes every live SSH certificate, stops and archives every device this person owns
             (starting its retention clock), and clears ownership. This does not deactivate them — do
             that separately if they should also lose People-page access.
           </DialogDescription>
@@ -101,8 +101,8 @@ export function OffboardPersonDialog({ person, onOpenChange }: OffboardPersonDia
             </div>
             {result.status === "approved" && (
               <p>
-                {result.machinesOffboarded.length} machine
-                {result.machinesOffboarded.length === 1 ? "" : "s"} stopped and archived.
+                {result.devicesOffboarded.length} device
+                {result.devicesOffboarded.length === 1 ? "" : "s"} stopped and archived.
               </p>
             )}
             {result.status === "pending" && (
@@ -111,16 +111,16 @@ export function OffboardPersonDialog({ person, onOpenChange }: OffboardPersonDia
                 its own.
               </p>
             )}
-            {result.machineFailures.length > 0 && (
+            {result.deviceFailures.length > 0 && (
               <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2">
                 <p className="font-medium text-destructive">
-                  {result.machineFailures.length} machine
-                  {result.machineFailures.length === 1 ? "" : "s"} failed partway through:
+                  {result.deviceFailures.length} device
+                  {result.deviceFailures.length === 1 ? "" : "s"} failed partway through:
                 </p>
                 <ul className="list-inside list-disc text-xs text-destructive">
-                  {result.machineFailures.map((f) => (
-                    <li key={f.machineId}>
-                      {f.machineId}: {f.reason}
+                  {result.deviceFailures.map((f) => (
+                    <li key={f.deviceId}>
+                      {f.deviceId}: {f.reason}
                     </li>
                   ))}
                 </ul>

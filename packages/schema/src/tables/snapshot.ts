@@ -25,13 +25,13 @@ export interface CapturedDisk {
   sizeBytes: number;
 }
 
-/** A point-in-time snapshot of a machine, taken on archive, upgrade, or manual request. */
+/** A point-in-time snapshot of a device, taken on archive, upgrade, or manual request. */
 export const snapshots = pgTable("snapshots", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id").notNull(),
-  machineId: uuid("machine_id").notNull(),
+  deviceId: uuid("device_id").notNull(),
   trigger: text("trigger", { enum: ["archive", "upgrade", "manual"] }).notNull(),
-  // Nullable: inherited from the machine's own region, which is itself
+  // Nullable: inherited from the device's own region, which is itself
   // nullable for providers with no region concept (docker/fake).
   region: text("region"),
   // The real total across `capturedDisks`, read back from the provider. Rows written
@@ -39,7 +39,7 @@ export const snapshots = pgTable("snapshots", {
   // one of them reports the same size, which is where the console's identical "34.4 GB"
   // on every snapshot came from.
   sizeBytes: bigint("size_bytes", { mode: "number" }),
-  // "full" captures the OS disk AND the persistent disk, so the machine can be put back
+  // "full" captures the OS disk AND the persistent disk, so the device can be put back
   // exactly as it was. "shallow" captures only the persistent disk — smaller and faster,
   // with the OS rebuilt from its image instead.
   //
@@ -47,11 +47,11 @@ export const snapshots = pgTable("snapshots", {
   // what a RESTORE writes back. This is what the snapshot CAPTURED. The two vocabularies
   // share the word "full" and mean different things: a "shallow" snapshot can never
   // serve a "full"-mode restore, because there is no OS disk in it.
-  // What the snapshot actually stores, as the machine measured its own filesystem just
+  // What the snapshot actually stores, as the device measured its own filesystem just
   // before the copy was taken. This is the number a person means by "how big is it":
   // a provider bills a full snapshot on used data, so this is also what it costs.
   //
-  // Null when the machine never reported a measurement — an older agent, or a machine
+  // Null when the device never reported a measurement — an older agent, or a device
   // whose infrastructure was already gone. Null means "not measured", never "empty";
   // `sizeBytes` (provisioned) is the fallback to display, clearly labelled as such.
   usedBytes: bigint("used_bytes", { mode: "number" }),
@@ -69,7 +69,7 @@ export const snapshots = pgTable("snapshots", {
     .notNull()
     .default(sql`'[]'::jsonb`),
   containsData: boolean("contains_data").notNull().default(true),
-  // Whether the snapshot holds the machine's desired state and configuration. Defaults
+  // Whether the snapshot holds the device's desired state and configuration. Defaults
   // FALSE because nothing captures it: the column was hardcoded `true` on every row while
   // no configuration was ever recorded, so the console and CLI labelled all thirteen
   // production snapshots "data+config". `mode: "config"` restores refuse for the same

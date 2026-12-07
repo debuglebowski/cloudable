@@ -8,7 +8,7 @@ import {
 /**
  * What Cloudable does about a declared package: only allow it, or install it
  * when missing, or also keep it on the newest version. See `PackageSetting` in
- * the contracts package. Shared by the machine packages table, the machine's
+ * the contracts package. Shared by the device packages table, the device's
  * add form, and the org package card.
  */
 export { PACKAGE_SETTINGS, type PackageSetting };

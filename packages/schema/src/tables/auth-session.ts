@@ -4,7 +4,7 @@ import { authUser } from "./auth-user";
 /**
  * BetterAuth's own `session` table (a login session, i.e. a signed-in
  * browser) — deliberately distinct from `sessions` (`session.ts`), which is
- * an interactive terminal/SSH session against a *machine*. Field set from
+ * an interactive terminal/SSH session against a *device*. Field set from
  * `getSchema()`, same as `auth-user.ts`.
  */
 export const authSession = pgTable("auth_session", {

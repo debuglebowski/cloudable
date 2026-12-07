@@ -129,7 +129,7 @@ export function IntegrationsPage() {
 
           <CategorySection
             title="Cloud providers"
-            description="Every enabled provider becomes a choice on the Add machine dialog — a machine picks exactly one, at creation, from whatever this org has enabled here."
+            description="Every enabled provider becomes a choice on the Add device dialog — a device picks exactly one, at creation, from whatever this org has enabled here."
           >
             <div className="grid gap-4 md:grid-cols-3">
               <IntegrationCard

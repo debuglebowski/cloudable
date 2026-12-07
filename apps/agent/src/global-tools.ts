@@ -1,4 +1,4 @@
-import { MACHINE_OS_USER, isValidDeclaredPackageName } from "@cloudable/contracts";
+import { DEVICE_OS_USER, isValidDeclaredPackageName } from "@cloudable/contracts";
 import { type CommandResult, type CommandRunner, bunCommandRunner } from "./installed-packages";
 
 /**
@@ -8,11 +8,11 @@ import { type CommandResult, type CommandRunner, bunCommandRunner } from "./inst
  * See `PACKAGE_MANAGERS` in the contracts package for the naming rule.
  *
  * Only what each manager itself calls global: npm's global folder, pipx's
- * apps, `cargo install`ed crates, and the machine user's Nix profile. Project
+ * apps, `cargo install`ed crates, and the device user's Nix profile. Project
  * dependencies (`node_modules`, a virtualenv) are not reported, and nothing
  * scans folders.
  *
- * Every command runs as the machine's own user, not as root: that user's tools
+ * Every command runs as the device's own user, not as root: that user's tools
  * live under its own prefix (`~/.local`, `~/.nix-profile`), and asking as root
  * would answer for a different install. It runs through the user's own shell
  * setup so their PATH finds them. `timeout` bounds a slow or hanging manager.
@@ -47,7 +47,7 @@ export const NIX_FEATURES = ["--extra-experimental-features", "nix-command flake
  * Printed on its own line just before the command runs. A login, interactive shell can
  * print things of its own first: Ubuntu's `/etc/bash.bashrc` prints a sudo tip on stdout
  * until the user has used sudo once. Everything up to the marker is the shell's, not the
- * command's. Without this, `npm ls --json` on every new machine did not parse, the
+ * command's. Without this, `npm ls --json` on every new device did not parse, the
  * packages read as missing, and *Ensure installed* reinstalled them every few minutes.
  */
 export const OUTPUT_MARKER = "__cloudable_command_output__";
@@ -64,7 +64,7 @@ export async function runAsUser(
   runner: CommandRunner,
   argv: readonly string[],
   timeoutSeconds: number,
-  user: string = MACHINE_OS_USER,
+  user: string = DEVICE_OS_USER,
 ): Promise<CommandResult | null> {
   const result = await runner.run("timeout", [
     String(timeoutSeconds),
@@ -132,7 +132,7 @@ export function parseCargoList(stdout: string): UserPackage[] {
     .filter((pkg) => pkg.name.length > 0);
 }
 
-/** One element of the machine user's Nix profile that came from a nixpkgs attribute. */
+/** One element of the device user's Nix profile that came from a nixpkgs attribute. */
 export interface NixProfileElement extends UserPackage {
   /** What `nix profile remove` takes for it: the element's index (Nix 2.18) or name (2.20+). */
   readonly handle: string;
@@ -241,7 +241,7 @@ const LIST_COMMANDS: readonly ListCommand[] = [
 /** Every other-manager package installed for `user`, keyed by declared name, with versions. */
 export async function listUserPackages(
   runner: CommandRunner = bunCommandRunner,
-  user: string = MACHINE_OS_USER,
+  user: string = DEVICE_OS_USER,
 ): Promise<Map<string, string | undefined>> {
   const results = await Promise.all(
     LIST_COMMANDS.map(async (command) => {
@@ -263,7 +263,7 @@ export async function listUserPackages(
 /** The names only, sorted, as the report's `installedPackages` takes them. */
 export async function listGlobalTools(
   runner: CommandRunner = bunCommandRunner,
-  user: string = MACHINE_OS_USER,
+  user: string = DEVICE_OS_USER,
 ): Promise<string[]> {
   return [...(await listUserPackages(runner, user)).keys()].sort();
 }

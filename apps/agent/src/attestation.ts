@@ -8,7 +8,7 @@ async function acquireCredential(): Promise<string> {
   if (config.attestationMethod === "managed_identity") {
     return acquireManagedIdentityCredential();
   }
-  return config.machineToken;
+  return config.deviceToken;
 }
 
 /**
@@ -29,7 +29,7 @@ export interface CachedSession {
   readonly bearerToken: string;
   readonly expiresAt: Date;
   readonly orgId: string;
-  readonly machineId: string;
+  readonly deviceId: string;
 }
 
 let cached: CachedSession | undefined;
@@ -89,7 +89,7 @@ export async function attest(): Promise<CachedSession> {
       bearerToken: response.bearerToken,
       expiresAt: new Date(response.expiresAt),
       orgId: response.orgId,
-      machineId: response.machineId,
+      deviceId: response.machineId,
     };
     return cached;
   };

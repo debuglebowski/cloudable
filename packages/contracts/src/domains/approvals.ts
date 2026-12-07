@@ -3,7 +3,7 @@ import type { PageInfo, PaginatedRequest } from "../common";
 /**
  * Wire types for the generic approval object. One approval gates
  * one sensitive action — snapshot restore, break-glass, admin access to an
- * unowned machine, or offboarding.
+ * unowned device, or offboarding.
  */
 export type ApprovalActionType =
   | "snapshot_restore"
@@ -29,7 +29,7 @@ export type ApprovalDecisionValue = "approved" | "rejected";
 /** Request body for `POST /api/v1/approvals`. */
 export interface CreateApprovalRequest {
   actionType: ApprovalActionType;
-  /** Null for actions that do not target a specific machine. */
+  /** Null for actions that do not target a specific device. */
   targetMachineId: string | null;
   /** Required free text — never optional. */
   reason: string;

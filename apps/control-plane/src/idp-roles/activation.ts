@@ -36,7 +36,7 @@ export type ActivationOutcome =
  *   ends: `people.credentials_revoked_at` moves to now (refuses every console session, CLI
  *   token and CLI sign-in code issued before), `idp_roles_verified_at` is cleared (every person
  *   needs a verified SSO sign-in under the new rules), console sessions are deleted, and live SSH
- *   certificates are marked revoked, and pending SAML AuthnRequests are dropped. Machine agent
+ *   certificates are marked revoked, and pending SAML AuthnRequests are dropped. Device agent
  *   tokens are untouched: they are not human
  *   credentials. Open terminal, files and SSH tunnels close on the next sweep, because their
  *   owners' role evidence is gone (`tunnel/relay.ts`).

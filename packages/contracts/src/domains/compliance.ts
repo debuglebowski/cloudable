@@ -18,7 +18,7 @@ export type ComplianceCheckStatus = "pass" | "fail" | "not_applicable";
 export type ComplianceFindingSeverity = "low" | "medium" | "high";
 
 export interface ComplianceFindingDto {
-  machineId: string | null;
+  deviceId: string | null;
   /** ISO 8601 — when this finding was first observed as open. */
   firstSeenAt: string;
   ageDays: number;

@@ -24,11 +24,11 @@ export const config = {
   get controlPlaneUrl(): string {
     return required("CONTROL_PLANE_URL");
   },
-  get machineToken(): string {
+  get deviceToken(): string {
     return process.env.MACHINE_TOKEN ?? "";
   },
   /** Which `AttestationMethod` this daemon authenticates with — the tunnel
-   * daemon is "just another attested machine identity", so it reuses the exact same
+   * daemon is "just another attested device identity", so it reuses the exact same
    * attestation methods and endpoint the control agent uses, no new method needed. */
   get attestationMethod(): "join_token" | "managed_identity" {
     return (process.env.ATTESTATION_METHOD ?? "join_token") as "join_token" | "managed_identity";

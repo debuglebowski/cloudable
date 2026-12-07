@@ -5,8 +5,8 @@ import { Db } from "../../db/layer";
 import { dbTry } from "./queries";
 
 /**
- * Org-configurable archive policy, resolved through `resolveSetting()` (org → machine). A
- * profile cannot set it (`domain/profile/setting-keys.ts`), and no per-machine override is
+ * Org-configurable archive policy, resolved through `resolveSetting()` (org → device). A
+ * profile cannot set it (`domain/profile/setting-keys.ts`), and no per-device override is
  * written by any feature unit yet, but the chain supports one for free the day it's needed.
  *
  * Restore-approval policy is NOT resolved here — despite once having its own dead
@@ -22,7 +22,7 @@ export const DEFAULT_RETENTION_DAYS = 30;
 
 const loadSettingRows = <T>(
   orgId: string,
-  machineId: string,
+  deviceId: string,
   key: string,
 ): Effect.Effect<SettingRow<T>[], never, Db> =>
   Effect.gen(function* () {
@@ -36,7 +36,7 @@ const loadSettingRows = <T>(
           .select()
           .from(settingValues)
           .where(
-            and(eq(settingValues.key, key), inArray(settingValues.scopeId, [orgId, machineId])),
+            and(eq(settingValues.key, key), inArray(settingValues.scopeId, [orgId, deviceId])),
           ),
       "load_setting_rows",
     ).pipe(Effect.orElseSucceed(() => [] as (typeof settingValues.$inferSelect)[]));
@@ -54,10 +54,10 @@ const loadSettingRows = <T>(
 
 export const resolveRetentionDays = (
   orgId: string,
-  machineId: string,
+  deviceId: string,
 ): Effect.Effect<number, never, Db> =>
   Effect.gen(function* () {
-    const rows = yield* loadSettingRows<number>(orgId, machineId, RETENTION_DAYS_KEY);
-    const resolved = resolveSetting<number>(RETENTION_DAYS_KEY, rows, { orgId, machineId });
+    const rows = yield* loadSettingRows<number>(orgId, deviceId, RETENTION_DAYS_KEY);
+    const resolved = resolveSetting<number>(RETENTION_DAYS_KEY, rows, { orgId, deviceId });
     return resolved?.value ?? DEFAULT_RETENTION_DAYS;
   });

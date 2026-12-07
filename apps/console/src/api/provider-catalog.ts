@@ -4,15 +4,15 @@ import { toast } from "sonner";
 import { apiGet, apiPost } from "@/lib/api-client";
 
 /**
- * The real, fully-synced region/image/size catalog for machine creation —
+ * The real, fully-synced region/image/size catalog for device creation —
  * see `apps/control-plane/src/services/CloudCatalogService.ts` and
  * `packages/schema/src/tables/provider-catalog.ts`'s doc comment. No
  * per-org curation (retired — an admin-maintained allow-list could drift
  * out of sync with what actually works, which is exactly what kept
- * happening): the Add Machine form reads this directly and computes
+ * happening): the Add Device form reads this directly and computes
  * compatibility itself from `vcpus`/`memoryGb`/`architecture`. Azure only
  * today (docker/fake are regionless and freeform-image/size, per
- * `add-machine-dialog.tsx`'s own `supportsRegion`/`hasImageCatalog`/
+ * `add-device-dialog.tsx`'s own `supportsRegion`/`hasImageCatalog`/
  * `hasSizeCatalog`), but the path is provider-generic.
  */
 

@@ -1,4 +1,4 @@
-import { certificates, machines, people } from "@cloudable/schema";
+import { certificates, devices, people } from "@cloudable/schema";
 import { and, eq, isNull, notInArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db } from "../../db/layer";
@@ -19,24 +19,24 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       });
 
-    const findOwnedMachines: OffboardingRepo["findOwnedMachines"] = (personId) =>
+    const findOwnedDevices: OffboardingRepo["findOwnedDevices"] = (personId) =>
       Effect.tryPromise({
         try: async () => {
           const rows = await db
             .select({
-              id: machines.id,
-              name: machines.name,
-              provider: machines.provider,
-              externalResourceId: machines.externalResourceId,
+              id: devices.id,
+              name: devices.name,
+              provider: devices.provider,
+              externalResourceId: devices.externalResourceId,
             })
-            .from(machines)
+            .from(devices)
             .where(
               and(
-                eq(machines.ownerPersonId, personId),
-                // Defensive: a machine already archived (by any path) but whose
+                eq(devices.ownerPersonId, personId),
+                // Defensive: a device already archived (by any path) but whose
                 // owner was never cleared should not be re-stopped/re-archived
                 // by a subsequent offboarding call for the same person.
-                notInArray(machines.state, ["archived_restorable", "archived_expired"]),
+                notInArray(devices.state, ["archived_restorable", "archived_expired"]),
               ),
             );
           return rows;
@@ -56,25 +56,25 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       });
 
-    const markMachineStopped: OffboardingRepo["markMachineStopped"] = (machineId) =>
+    const markDeviceStopped: OffboardingRepo["markDeviceStopped"] = (deviceId) =>
       Effect.tryPromise({
-        try: () => db.update(machines).set({ state: "stopped" }).where(eq(machines.id, machineId)),
+        try: () => db.update(devices).set({ state: "stopped" }).where(eq(devices.id, deviceId)),
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       }).pipe(Effect.asVoid);
 
-    const clearMachineOwner: OffboardingRepo["clearMachineOwner"] = (machineId) =>
+    const clearDeviceOwner: OffboardingRepo["clearDeviceOwner"] = (deviceId) =>
       Effect.tryPromise({
         try: () =>
-          db.update(machines).set({ ownerPersonId: null }).where(eq(machines.id, machineId)),
+          db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, deviceId)),
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       }).pipe(Effect.asVoid);
 
     return {
       findPerson,
-      findOwnedMachines,
+      findOwnedDevices,
       findLiveCertificateIds,
-      markMachineStopped,
-      clearMachineOwner,
+      markDeviceStopped,
+      clearDeviceOwner,
     } satisfies OffboardingRepo;
   }),
 );

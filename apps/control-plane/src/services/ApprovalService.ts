@@ -4,7 +4,7 @@ import {
   type SettingRow,
   approvalDecisions,
   approvals,
-  machines,
+  devices,
   resolveSetting,
   settingValues,
 } from "@cloudable/schema";
@@ -23,7 +23,7 @@ export type ApprovalActionType =
   | "package_ensure"
   | "approval_settings_change"
   | "apt_repository"
-  | "machine_resize";
+  | "device_resize";
 export type ApprovalMode = "none" | "single" | "dual";
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";
 export type ApprovalDecisionValue = "approved" | "rejected";
@@ -79,7 +79,7 @@ export class ApprovalError extends Data.TaggedError("ApprovalError")<{
     | "already_decided"
     | "duplicate_decision"
     | "self_approval"
-    // The decider is the person the request is about, or owns the machine it is about.
+    // The decider is the person the request is about, or owns the device it is about.
     | "conflict_of_interest"
     | "reason_required"
     | "query_failed"
@@ -114,10 +114,10 @@ const applyModeFloor = (configured: ApprovalMode, floor: ApprovalMode | undefine
 // forever (see `expireOverdueApprovals`).
 const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 
-// `resolveSetting`'s chain requires a `machineId`; org-scoped actions (no
-// target machine) pass this nil id so they can never accidentally match a
-// real machine-scoped override.
-const NIL_MACHINE_ID = "00000000-0000-0000-0000-000000000000";
+// `resolveSetting`'s chain requires a `deviceId`; org-scoped actions (no
+// target device) pass this nil id so they can never accidentally match a
+// real device-scoped override.
+const NIL_DEVICE_ID = "00000000-0000-0000-0000-000000000000";
 
 // `actorId` is NOT NULL on the events table — this is the well-known sentinel
 // for `actorType: "system"`. The conceptual model treats a null actor_id as
@@ -158,7 +158,7 @@ const resolveApprovalMode = (
     const resolved = resolveSetting(key, settingRows, {
       orgId,
       profileId: null,
-      machineId: targetMachineId ?? NIL_MACHINE_ID,
+      deviceId: targetMachineId ?? NIL_DEVICE_ID,
     });
 
     return resolved?.value ?? DEFAULT_APPROVAL_MODE;
@@ -197,7 +197,7 @@ const baseEnvelope = (
   orgId: row.orgId,
   actorType,
   actorId,
-  machineId: row.targetMachineId,
+  deviceId: row.targetMachineId,
   correlationId,
   schemaVersion: 1,
 });
@@ -245,7 +245,7 @@ const decodeCursor = (cursor: string): Cursor | null => {
  * The generic approval object: single/dual-control gate for
  * sensitive actions (snapshot restore, break-glass, admin access,
  * offboarding). Approval mode is policy, resolved per action type through
- * the org -> machine chain (`resolveSetting`; a profile cannot set it), then
+ * the org -> device chain (`resolveSetting`; a profile cannot set it), then
  * clamped up to `ApprovalRequest.requiredModeFloor` when the caller passes
  * one — a caller-side escalation (see `domain/archive/approval-escalation.ts`)
  * always wins over a weaker org configuration; the org's own mode can never
@@ -262,7 +262,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
 
     // `orgId` is the caller's own org — an approval belonging to a
     // DIFFERENT org resolves to the same `not_found` as one that doesn't
-    // exist, same reasoning as `MachineService.fetchMachine`.
+    // exist, same reasoning as `DeviceService.fetchDevice`.
     const getRow = (approvalId: string, orgId: string): Effect.Effect<ApprovalRow, ApprovalError> =>
       Effect.gen(function* () {
         const rows = yield* Effect.tryPromise({
@@ -462,7 +462,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
       });
 
     /**
-     * The org-policy `"always"` bypass for admin access to a machine the
+     * The org-policy `"always"` bypass for admin access to a device the
      * requester doesn't own (`ElevationService`'s `adminAccessPolicy
      * === "always"` branch) — a deliberate skip of approval entirely,
      * independent of whatever `approval_mode:admin_access` happens to be
@@ -521,7 +521,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
               // `docs/spec.md` §13 already says it — "A confirmation dialog is
               // self-approval and is not an approval" — and until this, nothing enforced
               // it. In `single` mode that made every approval-gated action self-serve:
-              // request an `admin_access` elevation against a machine you do not own,
+              // request an `admin_access` elevation against a device you do not own,
               // approve it yourself, and the elevation is granted. Snapshot inspection
               // rests on exactly that elevation, so without this its gate would have been
               // a formality.
@@ -531,16 +531,16 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
               // that forgot would be the hole.
               if (existing.requestedByPersonId === personId) return { kind: "self_approval" };
 
-              // Nor a request about themselves (an offboarding of them), or about a machine
+              // Nor a request about themselves (an offboarding of them), or about a device
               // they own (an install on it, a restore onto it, access to it). Whether the
               // decider may decide at all (approver or admin) is the handler's check; this one
               // needs the target, so it lives here with the locked row.
               if (existing.targetPersonId === personId) return { kind: "conflict_of_interest" };
               if (existing.targetMachineId !== null) {
                 const [target] = await tx
-                  .select({ ownerPersonId: machines.ownerPersonId })
-                  .from(machines)
-                  .where(eq(machines.id, existing.targetMachineId))
+                  .select({ ownerPersonId: devices.ownerPersonId })
+                  .from(devices)
+                  .where(eq(devices.id, existing.targetMachineId))
                   .limit(1);
                 if (target?.ownerPersonId === personId) return { kind: "conflict_of_interest" };
               }

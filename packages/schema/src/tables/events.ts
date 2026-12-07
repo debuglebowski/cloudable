@@ -26,18 +26,18 @@ export const events = pgTable(
     orgId: uuid("org_id").notNull(),
     actorType: actorTypeEnum("actor_type").notNull(),
     actorId: text("actor_id").notNull(),
-    machineId: uuid("machine_id"),
+    deviceId: uuid("device_id"),
     correlationId: text("correlation_id").notNull(),
     schemaVersion: integer("schema_version").notNull(),
     payload: jsonb("payload").notNull(),
   },
   (table) => [
     index("events_org_type_occurred_idx").on(table.orgId, table.type, table.occurredAt),
-    // A machine's own activity feed: filter on (org, machine), order by id desc
+    // A device's own activity feed: filter on (org, device), order by id desc
     // (see `evidence/service.ts`). The type index above can't serve that — it
     // leads with `type`, which that query doesn't constrain. `id` trails so the
     // ordering comes off the index instead of a sort.
-    index("events_org_machine_id_idx").on(table.orgId, table.machineId, table.id),
+    index("events_org_device_id_idx").on(table.orgId, table.deviceId, table.id),
     // The retention sweep: "this org's events older than the cutoff, oldest first".
     // Neither index above leads with a bare time range.
     index("events_org_occurred_idx").on(table.orgId, table.occurredAt),

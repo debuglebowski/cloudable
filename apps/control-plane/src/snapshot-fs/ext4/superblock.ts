@@ -6,7 +6,7 @@
 // public format and has only ever grown into reserved space — so the constants
 // below are named rather than explained one by one.
 //
-// A machine's persistent disk is `mkfs.ext4` run on the RAW DEVICE, with no
+// A device's persistent disk is `mkfs.ext4` run on the RAW DEVICE, with no
 // partition table (see `homeVolumeSection()` in
 // `services/ProvisioningService.azure.ts`). So the superblock is at byte 1024
 // of the image, with nothing to parse ahead of it. An OS disk WOULD have a GPT

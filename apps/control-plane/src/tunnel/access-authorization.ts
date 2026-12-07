@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
-// Owner/elevation gate for interactive machine access. Admin
-// connecting to a machine they do not own needs the elevation/break-glass
+// Owner/elevation gate for interactive device access. Admin
+// connecting to a device they do not own needs the elevation/break-glass
 // primitive built in `domain/elevation/ElevationService.ts`. Until this
-// module, `TunnelServer.mintSession` checked machine existence/state/tenancy
+// module, `TunnelServer.mintSession` checked device existence/state/tenancy
 // and the access-method policy, but never who the requester actually is
-// relative to the machine's owner — any org member could open a terminal
-// against any machine in their org, owned by someone else or not, with zero
+// relative to the device's owner — any org member could open a terminal
+// against any device in their org, owned by someone else or not, with zero
 // elevation check, completely bypassing this whole model.
 //
 // Plain function taking a `db` handle directly — same convention
@@ -34,11 +34,11 @@ type DbHandle = PostgresJsDatabase<typeof schema>;
 /**
  * Which elevation levels satisfy a request for each session method.
  *
- * `shell` dominates: a person trusted with an interactive shell on a machine is already
+ * `shell` dominates: a person trusted with an interactive shell on a device is already
  * trusted with its files, so listing it for `"files"` is not a widening. The reverse is
  * NOT true, and that asymmetry is the whole point of having two levels —
  * `docs/spec.md` §15 puts file recovery below interactive shell precisely because a shell
- * can read injected secrets on a live machine, and `domain/elevation/policy.ts` charges a
+ * can read injected secrets on a live device, and `domain/elevation/policy.ts` charges a
  * higher approval floor for it. A `file_recovery` grant opening a terminal would collapse
  * those back into one level and make the cheaper approval a route to the dearer one.
  */
@@ -49,18 +49,18 @@ const ACCEPTED_ELEVATION_LEVELS: Record<SessionMethod, ReadonlyArray<ElevationLe
 };
 
 /**
- * `personId` may open a session of `method` against a machine whose current
- * `ownerPersonId` is `ownerPersonId`, and whose id is `machineId`, when:
+ * `personId` may open a session of `method` against a device whose current
+ * `ownerPersonId` is `ownerPersonId`, and whose id is `deviceId`, when:
  *
  *  - `personId` IS that owner; or
  *  - the deployment allows admin access at all (`config.adminAccessPolicy` is not
  *    `never`, which is the default and what production pins), and `personId` holds a
- *    currently `granted`, non-expired elevation for exactly this machine at a level
+ *    currently `granted`, non-expired elevation for exactly this device at a level
  *    `ACCEPTED_ELEVATION_LEVELS[method]` accepts (see `domain/elevation/ElevationService.ts`).
  *
- * A machine with no owner (mid-offboarding, or archived) is open to nobody on the first
- * path. It used to be open to anyone in the org, on the reasoning that a machine waiting
- * for an owner should not be locked to everyone; but that is exactly the machine of a
+ * A device with no owner (mid-offboarding, or archived) is open to nobody on the first
+ * path. It used to be open to anyone in the org, on the reasoning that a device waiting
+ * for an owner should not be locked to everyone; but that is exactly the device of a
  * person who just left, and its data is theirs.
  *
  * The policy is read here too, not only when an elevation is requested, so a grant made
@@ -75,7 +75,7 @@ export const isAuthorizedForInteractiveAccess = (
   db: DbHandle,
   input: {
     personId: string;
-    machineId: string;
+    deviceId: string;
     ownerPersonId: string | null;
     method: SessionMethod;
   },
@@ -94,7 +94,7 @@ export const isAuthorizedForInteractiveAccess = (
         .where(
           and(
             eq(elevations.personId, input.personId),
-            eq(elevations.machineId, input.machineId),
+            eq(elevations.deviceId, input.deviceId),
             inArray(elevations.level, [...ACCEPTED_ELEVATION_LEVELS[input.method]]),
             eq(elevations.status, "granted"),
             gt(elevations.expiresAt, now),

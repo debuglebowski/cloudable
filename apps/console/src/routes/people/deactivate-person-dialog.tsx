@@ -16,10 +16,10 @@ export interface DeactivatePersonDialogProps {
 }
 
 /**
- * Deactivation has compliance implications (check "Machine has an active owner" fails once the
+ * Deactivation has compliance implications (check "Device has an active owner" fails once the
  * owner is deactivated), so it's a real confirmed action rather than a bare toggle. Live
- * machine-ownership data isn't wired into the console yet, so this is a client-side notice only —
- * it doesn't (and can't yet) check whether `person` actually owns any machines.
+ * device-ownership data isn't wired into the console yet, so this is a client-side notice only —
+ * it doesn't (and can't yet) check whether `person` actually owns any devices.
  */
 export function DeactivatePersonDialog({
   person,
@@ -32,10 +32,10 @@ export function DeactivatePersonDialog({
         <DialogHeader>
           <DialogTitle>Deactivate {person?.email}?</DialogTitle>
           <DialogDescription>
-            Deactivating a person disqualifies them as a machine owner. The compliance check
-            &quot;Machine has an active owner&quot; will fail for any machine still assigned to this
+            Deactivating a person disqualifies them as a device owner. The compliance check
+            &quot;Device has an active owner&quot; will fail for any device still assigned to this
             person once deactivated — reassign ownership first if they currently own any live
-            machines. This page doesn&apos;t have machine-ownership data wired in yet, so verify
+            devices. This page doesn&apos;t have device-ownership data wired in yet, so verify
             that separately before confirming.
           </DialogDescription>
         </DialogHeader>

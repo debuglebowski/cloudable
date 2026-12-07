@@ -35,7 +35,7 @@ export function invokedAsAlias(argv0: string | undefined = process.argv0): boole
   return programName(argv0) !== CANONICAL_NAME;
 }
 
-/** `usage: cloudable machines get <machine>`, in whichever name was typed. */
+/** `usage: cloudable devices get <device>`, in whichever name was typed. */
 export function usageFor(rest: string): string {
   return `usage: ${programName()} ${rest}`;
 }

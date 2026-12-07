@@ -1,19 +1,19 @@
 import * as crypto from "node:crypto";
 import type { DomainEvent } from "@cloudable/events";
-import { events, machines } from "@cloudable/schema";
+import { events, devices } from "@cloudable/schema";
 import { HttpApiBuilder, HttpServerResponse } from "@effect/platform";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { ulid } from "ulid";
 import { Db } from "../../db/layer";
 import { getAgentRelease } from "../../domain/agent-update/release";
-import { MachineService } from "../../domain/machine/MachineService";
-import { recordHardeningBaseline } from "../../domain/machine/hardening-baseline";
+import { DeviceService } from "../../domain/device/DeviceService";
+import { recordHardeningBaseline } from "../../domain/device/hardening-baseline";
 import {
   applyActionResults,
   collectPendingActions,
   expireStaleActions,
-} from "../../domain/machine/package-actions";
+} from "../../domain/device/package-actions";
 import { recordReportedAptState } from "../../domain/organisation/apt-repositories";
 import { nixpkgsCommitFor, readNixSnapshot } from "../../domain/organisation/nix-snapshot";
 import {
@@ -27,7 +27,7 @@ import { scannerEtagSuffix } from "../../domain/vulnerability-scan/scanner-relea
 import { EventBus } from "../../services/EventBus";
 import { AgentSessionToken } from "../../services/attestation/AgentSessionToken";
 import { AttestationRegistryTag } from "../../services/attestation/AttestationMethod";
-import { MachineDirectory } from "../../services/attestation/MachineDirectory";
+import { DeviceDirectory } from "../../services/attestation/DeviceDirectory";
 import { Api } from "../api";
 import { bearerToken } from "../bearer-token";
 import { AgentUnauthorized, AttestRejected } from "../routes/agent-protocol";
@@ -49,7 +49,7 @@ const UNATTRIBUTED_ORG_ID = "00000000-0000-0000-0000-000000000000";
  */
 const makeEvent = <T extends DomainEvent["type"]>(
   type: T,
-  fields: { orgId: string; actorId: string; machineId: string | null },
+  fields: { orgId: string; actorId: string; deviceId: string | null },
   payload: Extract<DomainEvent, { type: T }>["payload"],
 ): DomainEvent =>
   ({
@@ -59,7 +59,7 @@ const makeEvent = <T extends DomainEvent["type"]>(
     orgId: fields.orgId,
     actorType: "agent",
     actorId: fields.actorId,
-    machineId: fields.machineId,
+    deviceId: fields.deviceId,
     correlationId: crypto.randomUUID(),
     schemaVersion: 1,
     type,
@@ -67,11 +67,11 @@ const makeEvent = <T extends DomainEvent["type"]>(
   }) as DomainEvent;
 
 /**
- * Best-effort, in-memory diff of consecutive `/report` bodies per machine,
+ * Best-effort, in-memory diff of consecutive `/report` bodies per device,
  * standing in for real diffing against *persisted* last-observed state.
  * Deliberately not durable: it resets on every control-plane restart (so a
- * machine that was already reporting unchanged state re-emits one
- * `machine.state_reported` after a deploy — an acceptable, documented
+ * device that was already reporting unchanged state re-emits one
+ * `device.state_reported` after a deploy — an acceptable, documented
  * false positive), and it lives in this process only (multiple control-
  * plane replicas would each keep their own). Storing last-observed state
  * durably needs a `packages/schema` column this unit doesn't own; unit 6
@@ -91,15 +91,15 @@ const arraysEqual = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
 const detectChange = (
-  machineId: string,
+  deviceId: string,
   report: {
     installedPackages: readonly string[];
     openPorts: readonly number[];
     runningAccessMethods: readonly string[];
   },
 ): Record<string, unknown> | null => {
-  const previous = lastObserved.get(machineId);
-  lastObserved.set(machineId, {
+  const previous = lastObserved.get(deviceId);
+  lastObserved.set(deviceId, {
     installedPackages: report.installedPackages,
     openPorts: report.openPorts,
     runningAccessMethods: report.runningAccessMethods,
@@ -115,7 +115,7 @@ const detectChange = (
   }
   // `configState.runningAccessMethods` — diffed the
   // same way as `installedPackages`/`openPorts` above: report-over-report equality,
-  // surfaced as part of one `machine.state_reported`, never on a no-op report.
+  // surfaced as part of one `device.state_reported`, never on a no-op report.
   if (!arraysEqual(previous.runningAccessMethods, report.runningAccessMethods)) {
     changes.runningAccessMethods = {
       from: previous.runningAccessMethods,
@@ -132,7 +132,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         const registry = yield* AttestationRegistryTag;
         const sessions = yield* AgentSessionToken;
         const eventBus = yield* EventBus;
-        const directory = yield* MachineDirectory;
+        const directory = yield* DeviceDirectory;
 
         const attestation = registry.get(payload.method);
         if (!attestation) {
@@ -148,8 +148,8 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
                     "agent.attestation_failed",
                     {
                       orgId: error.claimedOrgId ?? UNATTRIBUTED_ORG_ID,
-                      actorId: error.claimedMachineId ?? "unknown",
-                      machineId: error.claimedMachineId ?? null,
+                      actorId: error.claimedDeviceId ?? "unknown",
+                      deviceId: error.claimedDeviceId ?? null,
                     },
                     { method: attestation.method, reason: error.reason },
                   ),
@@ -160,14 +160,14 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           ),
         );
 
-        const machine = yield* directory.findById(claim.machineId);
+        const device = yield* directory.findById(claim.deviceId);
 
-        const rejectionReason = !machine
-          ? "machine_not_found"
-          : machine.orgId !== claim.orgId
+        const rejectionReason = !device
+          ? "device_not_found"
+          : device.orgId !== claim.orgId
             ? "org_mismatch"
-            : machine.state.startsWith("archived")
-              ? "machine_archived"
+            : device.state.startsWith("archived")
+              ? "device_archived"
               : null;
 
         if (rejectionReason !== null) {
@@ -175,7 +175,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
             .publish([
               makeEvent(
                 "agent.attestation_failed",
-                { orgId: claim.orgId, actorId: claim.machineId, machineId: claim.machineId },
+                { orgId: claim.orgId, actorId: claim.deviceId, deviceId: claim.deviceId },
                 { method: attestation.method, reason: rejectionReason },
               ),
             ])
@@ -189,7 +189,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           .publish([
             makeEvent(
               "agent.attested",
-              { orgId: claim.orgId, actorId: claim.machineId, machineId: claim.machineId },
+              { orgId: claim.orgId, actorId: claim.deviceId, deviceId: claim.deviceId },
               { method: attestation.method },
             ),
           ])
@@ -199,7 +199,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           bearerToken: token,
           expiresAt: expiresAt.toISOString(),
           orgId: claim.orgId,
-          machineId: claim.machineId,
+          machineId: claim.deviceId,
         };
       }),
     )
@@ -215,18 +215,18 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           .verify(token)
           .pipe(Effect.mapError((error) => new AgentUnauthorized({ reason: error.reason })));
 
-        const machineService = yield* MachineService;
+        const deviceService = yield* DeviceService;
         const db = yield* Db;
 
-        const desired = yield* machineService
-          .desiredStateFor(identity.machineId, identity.orgId)
+        const desired = yield* deviceService
+          .desiredStateFor(identity.deviceId, identity.orgId)
           .pipe(Effect.catchAll(() => Effect.succeed(null)));
         if (!desired) {
-          return yield* Effect.fail(new AgentUnauthorized({ reason: "machine_not_found" }));
+          return yield* Effect.fail(new AgentUnauthorized({ reason: "device_not_found" }));
         }
 
         // The bundled scanner's version rides along, so a control plane that ships a different
-        // scanner gives every machine one fresh answer carrying the new release.
+        // scanner gives every device one fresh answer carrying the new release.
         const agentRelease = getAgentRelease();
         const etag = `"${desired.version}${scannerEtagSuffix()}${scanToolsEtagSuffix()}${agentRelease ? `+agent-${agentRelease.releaseId}` : ""}"`;
 
@@ -238,7 +238,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           return HttpServerResponse.empty({ status: 304, headers: { etag } });
         }
 
-        const collected = yield* collectPendingActions(db, identity.machineId, new Date()).pipe(
+        const collected = yield* collectPendingActions(db, identity.deviceId, new Date()).pipe(
           Effect.catchAll(() => Effect.succeed([])),
         );
 
@@ -272,7 +272,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
       Effect.gen(function* () {
         const sessions = yield* AgentSessionToken;
         const eventBus = yield* EventBus;
-        const directory = yield* MachineDirectory;
+        const directory = yield* DeviceDirectory;
 
         const token = bearerToken(request.headers.authorization);
         if (!token) {
@@ -282,38 +282,38 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           .verify(token)
           .pipe(Effect.mapError((error) => new AgentUnauthorized({ reason: error.reason })));
 
-        const machine = yield* directory.findById(identity.machineId);
-        if (!machine || machine.orgId !== identity.orgId) {
-          return yield* Effect.fail(new AgentUnauthorized({ reason: "machine_not_found" }));
+        const device = yield* directory.findById(identity.deviceId);
+        if (!device || device.orgId !== identity.orgId) {
+          return yield* Effect.fail(new AgentUnauthorized({ reason: "device_not_found" }));
         }
 
-        // Sleeping machines: never fake liveness. `lastVerifiedAt` records the
-        // moment the control plane actually heard from this machine, not when it wakes up
+        // Sleeping devices: never fake liveness. `lastVerifiedAt` records the
+        // moment the control plane actually heard from this device, not when it wakes up
         // claiming to.
-        const wasFirstSeen = machine.lastVerifiedAt === null;
+        const wasFirstSeen = device.lastVerifiedAt === null;
         const now = new Date();
 
-        yield* directory.markVerified(machine.id, now);
+        yield* directory.markVerified(device.id, now);
 
-        // Only when the machine actually measured it. An absent field means the agent
+        // Only when the device actually measured it. An absent field means the agent
         // could not look, which must not be recorded as a measurement of zero.
         if (payload.volumeUsage) {
-          yield* directory.recordVolumeUsage(machine.id, payload.volumeUsage, now);
+          yield* directory.recordVolumeUsage(device.id, payload.volumeUsage, now);
         }
 
         const identityFields = {
           orgId: identity.orgId,
-          actorId: identity.machineId,
-          machineId: identity.machineId,
+          actorId: identity.deviceId,
+          deviceId: identity.deviceId,
         };
 
         const db = yield* Db;
-        const machineService = yield* MachineService;
+        const deviceService = yield* DeviceService;
 
         // Durable, idempotent evidence: retries after a lost report response cannot duplicate it.
-        // Tier 1 is mandatory. Scope the observation identity to the authenticated machine.
+        // Tier 1 is mandatory. Scope the observation identity to the authenticated device.
         for (const observation of payload.agentUpdate?.observations ?? []) {
-          const event = makeEvent("machine.agent_update", identityFields, {
+          const event = makeEvent("device.agent_update", identityFields, {
             releaseId: observation.releaseId,
             oldVersion: observation.oldVersion,
             newVersion: observation.newVersion,
@@ -325,7 +325,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           const occurredAt = new Date(observation.observedAt);
           const hash = crypto
             .createHash("sha256")
-            .update(`${identity.orgId}:${machine.id}:${observation.id}`)
+            .update(`${identity.orgId}:${device.id}:${observation.id}`)
             .digest();
           let offset = 0;
           const eventTime = Number.isNaN(occurredAt.getTime())
@@ -346,7 +346,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
 
         yield* Effect.tryPromise(() =>
           db
-            .update(machines)
+            .update(devices)
             .set({
               agentUpdate: {
                 installedVersion: payload.agentVersion,
@@ -355,18 +355,18 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
                 status: payload.agentUpdate?.status ?? "bootstrap_required",
               },
             })
-            .where(eq(machines.id, machine.id)),
+            .where(eq(devices.id, device.id)),
         ).pipe(Effect.orDie);
 
-        yield* recordHardeningBaseline(db, machine.id, payload.hardeningBaseline);
+        yield* recordHardeningBaseline(db, device.id, payload.hardeningBaseline);
 
         // Persist the inventory. The baseline — what the image shipped with —
         // fills itself on the first report that arrives and is never rewritten;
         // see `recordReportedPackages` for why this is not keyed off
         // `wasFirstSeen`.
-        yield* machineService
+        yield* deviceService
           .recordReportedPackages({
-            machineId: machine.id,
+            deviceId: device.id,
             installedPackages: payload.installedPackages,
             manuallyInstalledPackages: payload.manuallyInstalledPackages,
             declaredPackageVersions: payload.declaredPackageVersions,
@@ -375,11 +375,11 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           })
           .pipe(
             // Logged, not swallowed. A report that silently fails to store
-            // anything leaves the packages table looking like a machine that
+            // anything leaves the packages table looking like a device that
             // never spoke, which is indistinguishable from a real problem.
             Effect.catchAll((error) =>
               Effect.logWarning(
-                `report: failed to store reported packages for ${machine.id}: ${String(error.cause ?? error)}`,
+                `report: failed to store reported packages for ${device.id}: ${String(error.cause ?? error)}`,
               ),
             ),
           );
@@ -389,7 +389,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         // the events below are ours to write (invariant 12).
         const finished = yield* applyActionResults(
           db,
-          machine.id,
+          device.id,
           (payload.actionResults ?? []).map((result) => ({
             id: result.id,
             outcome: result.outcome,
@@ -398,7 +398,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           now,
         ).pipe(Effect.catchAll(() => Effect.succeed([])));
 
-        const expired = yield* expireStaleActions(db, machine.id, now).pipe(
+        const expired = yield* expireStaleActions(db, device.id, now).pipe(
           Effect.catchAll(() => Effect.succeed([])),
         );
 
@@ -409,13 +409,13 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         const actionEvents: DomainEvent[] = [
           ...finished.map((row) =>
             row.status === "succeeded"
-              ? makeEvent("machine.package_action_completed", identityFields, {
+              ? makeEvent("device.package_action_completed", identityFields, {
                   actionId: row.id,
                   packageName: row.packageName,
                   op: row.op,
                   installedVersion: versionByAction.get(row.id) ?? null,
                 })
-              : makeEvent("machine.package_action_failed", identityFields, {
+              : makeEvent("device.package_action_failed", identityFields, {
                   actionId: row.id,
                   packageName: row.packageName,
                   op: row.op,
@@ -424,7 +424,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
                 }),
           ),
           ...expired.map((row) =>
-            makeEvent("machine.package_action_failed", identityFields, {
+            makeEvent("device.package_action_failed", identityFields, {
               actionId: row.id,
               packageName: row.packageName,
               op: row.op,
@@ -437,16 +437,16 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           yield* eventBus.publish(actionEvents).pipe(Effect.orDie);
         }
 
-        // Queue the installs this machine's Ensure packages need, now that its inventory and
+        // Queue the installs this device's Ensure packages need, now that its inventory and
         // its finished actions are stored. The agent reports state; deciding what that state
         // calls for is the control plane's (invariant 12). Logged, not fatal: the next report
         // decides again.
-        yield* machineService
-          .ensurePackages({ machineId: machine.id, orgId: identity.orgId, now })
+        yield* deviceService
+          .ensurePackages({ deviceId: device.id, orgId: identity.orgId, now })
           .pipe(
             Effect.catchAll((error) =>
               Effect.logWarning(
-                `report: ensure packages failed for ${machine.id}: ${String(
+                `report: ensure packages failed for ${device.id}: ${String(
                   "cause" in error ? (error.cause ?? error) : error,
                 )}`,
               ),
@@ -456,55 +456,55 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         if (wasFirstSeen) {
           yield* eventBus
             .publish([
-              makeEvent("machine.first_seen", identityFields, {
+              makeEvent("device.first_seen", identityFields, {
                 agentVersion: payload.agentVersion,
               }),
             ])
             .pipe(Effect.orDie);
         } else {
-          const changes = detectChange(identity.machineId, {
+          const changes = detectChange(identity.deviceId, {
             installedPackages: payload.installedPackages,
             openPorts: payload.openPorts,
             runningAccessMethods: payload.configState.runningAccessMethods,
           });
           if (changes) {
             yield* eventBus
-              .publish([makeEvent("machine.state_reported", identityFields, { changes })])
+              .publish([makeEvent("device.state_reported", identityFields, { changes })])
               .pipe(Effect.orDie);
           }
         }
 
-        // The scanner the machine says it has. Compared with what was last stored, and a change
-        // is recorded as `machine.scanner_installed`. A failure is logged, not fatal: the next
+        // The scanner the device says it has. Compared with what was last stored, and a change
+        // is recorded as `device.scanner_installed`. A failure is logged, not fatal: the next
         // report compares again, so nothing is lost by trying later.
         yield* recordReportedScanner(db, {
           orgId: identity.orgId,
-          machineId: machine.id,
+          deviceId: device.id,
           previous: {
-            scanner: machine.scanner ?? null,
-            scannerVersion: machine.scannerVersion ?? null,
+            scanner: device.scanner ?? null,
+            scannerVersion: device.scannerVersion ?? null,
           },
           reported: payload.scanner,
         }).pipe(
           Effect.catchAll((error) =>
             Effect.logWarning(
-              `report: failed to record scanner for ${machine.id}: ${error.message}`,
+              `report: failed to record scanner for ${device.id}: ${error.message}`,
             ),
           ),
         );
 
-        // Apt sources and the org's approved repositories, as the machine has them. Drift and
+        // Apt sources and the org's approved repositories, as the device has them. Drift and
         // each repository put in place or gone are recorded here, not by the agent. Logged,
         // not fatal: the next report compares again.
         yield* recordReportedAptState(db, {
           orgId: identity.orgId,
-          machineId: machine.id,
+          deviceId: device.id,
           aptSources: payload.aptSources,
           aptRepositoryIds: payload.aptRepositories,
         }).pipe(
           Effect.catchAll((error) =>
             Effect.logWarning(
-              `report: failed to record apt state for ${machine.id}: ${error.message}`,
+              `report: failed to record apt state for ${device.id}: ${error.message}`,
             ),
           ),
         );
@@ -512,13 +512,13 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         // cargo-auditable and vulnix, the same way.
         yield* recordReportedScanTools(db, {
           orgId: identity.orgId,
-          machineId: machine.id,
-          previous: machine.scanTools ?? null,
+          deviceId: device.id,
+          previous: device.scanTools ?? null,
           reported: payload.scanTools,
         }).pipe(
           Effect.catchAll((error) =>
             Effect.logWarning(
-              `report: failed to record scan tools for ${machine.id}: ${error.message}`,
+              `report: failed to record scan tools for ${device.id}: ${error.message}`,
             ),
           ),
         );
@@ -529,7 +529,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         if (payload.vulnerabilityScan) {
           yield* recordVulnerabilityScan(db, {
             orgId: identity.orgId,
-            machineId: machine.id,
+            deviceId: device.id,
             report: payload.vulnerabilityScan,
             receivedAt: now,
           }).pipe(Effect.orDie);

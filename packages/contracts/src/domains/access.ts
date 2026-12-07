@@ -12,15 +12,15 @@
  * access.ts`).
  */
 
-/** Which machines a certificate or session grant is scoped to. */
-export type MachineScope = "all" | ReadonlyArray<string>;
+/** Which devices a certificate or session grant is scoped to. */
+export type DeviceScope = "all" | ReadonlyArray<string>;
 
 export interface IssueCertificateRequest {
   /** From `POST /api/v1/cli-auth/code` — carries `{ personId, orgId }`, verified server-side, never trusted from the client directly. */
   code: string;
   /** OS username the certificate is valid for — the certificate's sole principal. */
   osUser: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
   /**
    * Base64 of the raw 32-byte Ed25519 public key point of the ephemeral
    * keypair `cloudable login` generated locally. The control plane never
@@ -40,7 +40,7 @@ export interface IssueCertificateResponse {
    * The CLI's API credential, sent as `Authorization: Bearer` on every other
    * `cloudable` command (see `apps/control-plane/src/services/CliToken.ts`).
    * Returned here so one browser sign-in yields both credentials: the
-   * certificate gets you onto a machine over SSH, this gets you into the API.
+   * certificate gets you onto a device over SSH, this gets you into the API.
    */
   token: string;
   /** When `token` stops being accepted. Much longer than `expiresAt` — a bearer token is re-checked against the live `people` row on every call, an SSH certificate is checked by nothing once issued. */
@@ -50,7 +50,7 @@ export interface IssueCertificateResponse {
 export interface CertificateSummary {
   id: string;
   personId: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
   fingerprint: string;
   issuedAt: string;
   expiresAt: string;
@@ -72,8 +72,8 @@ export interface RevokeCertificateRequest {
  *
  * `"files"` is deliberately its own method rather than a mode of `"terminal"`: it is
  * separately disablable (`AccessMethodsEnabled`), it is satisfied by a lower elevation
- * level for a machine you don't own (`file_recovery` as well as `shell`), and the signed
- * session token carries it as a claim the machine enforces — a token minted for files
+ * level for a device you don't own (`file_recovery` as well as `shell`), and the signed
+ * session token carries it as a claim the device enforces — a token minted for files
  * cannot open a shell. Folding it into `"terminal"` would erase all three.
  *
  * Mirrored by `@cloudable/session-token`'s own `SessionMethod` (the daemon can't depend on
@@ -86,7 +86,7 @@ export type SessionMethod = "terminal" | "ssh" | "files";
 
 /**
  * Every value `sessions.method` can hold — `SessionMethod` plus `"snapshot_files"`, the
- * read-only inspection of an archived machine's snapshot (`docs/lifecycle.md`).
+ * read-only inspection of an archived device's snapshot (`docs/lifecycle.md`).
  *
  * A SEPARATE type, and the separation is the point. `SessionMethod` is what a signed
  * session token may claim and therefore what a tunnel daemon may be asked to spawn.

@@ -6,7 +6,7 @@ import {
   ManifestOverrideError,
   type PackageEnsureApprovalView,
   type PackageSetting,
-} from "@/api/machines";
+} from "@/api/devices";
 import { PackageSettingSelect } from "@/components/package-setting-select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -50,12 +50,12 @@ export interface PackageEntrySave {
 
 export type PackageEntryDialogMode =
   | { kind: "add" }
-  /** `inherited`: the values come from the org or profile, and saving writes this machine's own entry. */
+  /** `inherited`: the values come from the org or profile, and saving writes this device's own entry. */
   | { kind: "edit"; values: PackageEntryValues; inherited: boolean };
 
 /**
  * Adds a package to a manifest, or changes an entry already there, for one
- * machine or for the whole org. Every field is sent on save, so what the
+ * device or for the whole org. Every field is sent on save, so what the
  * dialog shows is exactly what is written. Moving to an Ensure setting waits
  * for an approval, like everywhere else.
  */
@@ -69,16 +69,16 @@ export function PackageEntryDialog({
   onSaved,
 }: {
   /**
-   * The org's entries apply to every machine, a profile's to every machine on it; both can be
-   * locked. A machine's apply to it alone.
+   * The org's entries apply to every device, a profile's to every device on it; both can be
+   * locked. A device's apply to it alone.
    */
-  scope: "machine" | "profile" | "org";
+  scope: "device" | "profile" | "org";
   /** Writes the entry. Returns the approvals any Ensure setting asked for. */
   save: (entry: PackageEntrySave) => Promise<{ ensureApprovals?: PackageEnsureApprovalView[] }>;
   /** Null closes the dialog. */
   mode: PackageEntryDialogMode | null;
   onOpenChange: (open: boolean) => void;
-  /** Names this machine already has its own entry for. Adding one of them is refused. */
+  /** Names this device already has its own entry for. Adding one of them is refused. */
   takenNames: ReadonlySet<string>;
   /** Declared packages a new entry can be part of. */
   partOfOptions: readonly string[];
@@ -127,10 +127,10 @@ export function PackageEntryDialog({
       }
       const where =
         scope === "org"
-          ? "for every machine"
+          ? "for every device"
           : scope === "profile"
-            ? "for every machine on this profile"
-            : "on this machine";
+            ? "for every device on this profile"
+            : "on this device";
       toast.success(
         mode?.kind === "edit"
           ? `"${entry.packageName}" updated ${where}`
@@ -168,7 +168,7 @@ export function PackageEntryDialog({
       partOf: trimmedParent === "" ? null : trimmedParent,
       description: trimmedDescription === "" ? null : trimmedDescription,
       setting,
-      ...(scope !== "machine" ? { locked } : {}),
+      ...(scope !== "device" ? { locked } : {}),
     });
   }
 
@@ -178,12 +178,12 @@ export function PackageEntryDialog({
 
   const title = !isEdit
     ? scope === "org"
-      ? "Add a package for every machine"
+      ? "Add a package for every device"
       : scope === "profile"
         ? "Add a package to this profile"
-        : "Add a package to this machine"
+        : "Add a package to this device"
     : mode.inherited
-      ? `Override "${trimmedName}" on this machine`
+      ? `Override "${trimmedName}" on this device`
       : `Edit "${trimmedName}"`;
 
   return (
@@ -199,13 +199,13 @@ export function PackageEntryDialog({
                 commit), <code>home:</code> for software in the home folder.
               </>
             ) : mode.inherited ? (
-              "This package comes from the org or the machine's profile. Saving gives this machine its own entry, which it uses instead. Reset to the inherited entry any time from the row's menu."
+              "This package comes from the org or the device's profile. Saving gives this device its own entry, which it uses instead. Reset to the inherited entry any time from the row's menu."
             ) : scope === "org" ? (
-              "Every machine without its own entry for this package uses this one."
+              "Every device without its own entry for this package uses this one."
             ) : scope === "profile" ? (
-              "Every machine on this profile without its own entry for this package uses this one."
+              "Every device on this profile without its own entry for this package uses this one."
             ) : (
-              "This entry belongs to this machine."
+              "This entry belongs to this device."
             )}
           </DialogDescription>
         </DialogHeader>
@@ -277,7 +277,7 @@ export function PackageEntryDialog({
               className="h-10 w-full"
             />
           </Field>
-          {scope !== "machine" && (
+          {scope !== "device" && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
                 <Checkbox
@@ -291,8 +291,8 @@ export function PackageEntryDialog({
               </div>
               <span className="text-xs text-muted-foreground">
                 {scope === "org"
-                  ? "A profile or machine cannot override or exclude a locked package."
-                  : "A machine on this profile cannot override or exclude a locked package."}
+                  ? "A profile or device cannot override or exclude a locked package."
+                  : "A device on this profile cannot override or exclude a locked package."}
               </span>
             </div>
           )}
@@ -303,7 +303,7 @@ export function PackageEntryDialog({
                 ? "on the org list"
                 : scope === "profile"
                   ? "on this profile"
-                  : "on this machine"}
+                  : "on this device"}
               . Use Edit in its row instead.
             </p>
           )}

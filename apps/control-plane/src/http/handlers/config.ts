@@ -36,7 +36,7 @@ const authorizeSettingWrite = (currentUser: CurrentUser, key: string) =>
       return yield* Effect.fail(
         new NotPermittedError({
           reason:
-            "Admin access to someone else's machine is set when Cloudable is deployed (ADMIN_ACCESS_POLICY) and cannot be changed here.",
+            "Admin access to someone else's device is set when Cloudable is deployed (ADMIN_ACCESS_POLICY) and cannot be changed here.",
         }),
       );
     }

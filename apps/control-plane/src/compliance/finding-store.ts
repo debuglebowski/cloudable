@@ -1,4 +1,4 @@
-import { NO_MACHINE_SENTINEL, complianceFindingState } from "@cloudable/schema";
+import { NO_DEVICE_SENTINEL, complianceFindingState } from "@cloudable/schema";
 import { and, eq, notInArray } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { Db } from "../db/layer";
@@ -12,7 +12,7 @@ export class FindingStoreError extends Data.TaggedError("FindingStoreError")<{
 export interface FindingKey {
   checkId: string;
   orgId: string;
-  machineId: string | null;
+  deviceId: string | null;
   /** Stable identifier derived from the finding's own detail (e.g. a certificate id). */
   detailKey: string;
 }
@@ -25,7 +25,7 @@ export interface FindingKey {
  * and `now` is returned.
  *
  * Implemented as a single atomic `INSERT ... ON CONFLICT DO UPDATE`
- * (`machineId: null` maps to `NO_MACHINE_SENTINEL` so the row's identity
+ * (`deviceId: null` maps to `NO_DEVICE_SENTINEL` so the row's identity
  * columns are all real, non-null values and can back a genuine unique
  * index) rather than a select-then-insert, so two overlapping evaluations
  * of the same finding can't race each other into creating duplicate rows
@@ -37,7 +37,7 @@ export const upsertFindingFirstSeen = (
   Effect.gen(function* () {
     const db = yield* Db;
     const now = new Date();
-    const machineId = key.machineId ?? NO_MACHINE_SENTINEL;
+    const deviceId = key.deviceId ?? NO_DEVICE_SENTINEL;
 
     const [row] = yield* Effect.tryPromise({
       try: () =>
@@ -46,7 +46,7 @@ export const upsertFindingFirstSeen = (
           .values({
             checkId: key.checkId,
             orgId: key.orgId,
-            machineId,
+            deviceId,
             detailKey: key.detailKey,
             firstSeenAt: now,
             lastSeenAt: now,
@@ -55,7 +55,7 @@ export const upsertFindingFirstSeen = (
             target: [
               complianceFindingState.checkId,
               complianceFindingState.orgId,
-              complianceFindingState.machineId,
+              complianceFindingState.deviceId,
               complianceFindingState.detailKey,
             ],
             // firstSeenAt is deliberately absent from `set` — only

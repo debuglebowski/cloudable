@@ -1,10 +1,10 @@
-import { MACHINE_OS_USER } from "@cloudable/contracts";
+import { DEVICE_OS_USER } from "@cloudable/contracts";
 import { parseArgs, required } from "./args";
 import { config } from "./config";
 import { CliError, EXIT } from "./errors";
 import { authenticatedApiRequest, postJson } from "./http-client";
 import { usageFor } from "./program";
-import { machineId } from "./resolve";
+import { deviceId } from "./resolve";
 import { requireSession } from "./session";
 
 interface MintSessionResponse {
@@ -50,11 +50,11 @@ function parseFrame(data: unknown): Frame | undefined {
 }
 
 export async function runConnectCommand(argv: ReadonlyArray<string>): Promise<void> {
-  const usage = usageFor("connect <machine>");
+  const usage = usageFor("connect <device>");
   const args = parseArgs(argv, {});
-  const target = required(args, 0, "a machine", usage);
+  const target = required(args, 0, "a device", usage);
 
-  const id = await machineId(target);
+  const id = await deviceId(target);
   const session = requireSession();
 
   const minted = await authenticatedApiRequest<MintSessionResponse>(
@@ -77,7 +77,7 @@ export async function runConnectCommand(argv: ReadonlyArray<string>): Promise<vo
       if (!attached) {
         fail(
           new CliError(
-            `the machine did not answer within ${ATTACH_TIMEOUT_MS / 1000}s.\n\nIts tunnel daemon may not be connected. Check \`cloudable machines get ${target}\`.`,
+            `the device did not answer within ${ATTACH_TIMEOUT_MS / 1000}s.\n\nIts tunnel daemon may not be connected. Check \`cloudable devices get ${target}\`.`,
             EXIT.unreachable,
           ),
         );
@@ -173,11 +173,11 @@ export async function runConnectCommand(argv: ReadonlyArray<string>): Promise<vo
         process.stdin.resume();
         process.stdin.on("data", onStdin);
         process.stdout.on("resize", onResize);
-        process.stderr.write(`Connected to ${target} as ${MACHINE_OS_USER}. Ctrl-] to detach.\r\n`);
+        process.stderr.write(`Connected to ${target} as ${DEVICE_OS_USER}. Ctrl-] to detach.\r\n`);
         return;
       }
       if (frame.kind === "attach_rejected") {
-        fail(new CliError(`the machine refused the session: ${frame.reason}`, EXIT.denied));
+        fail(new CliError(`the device refused the session: ${frame.reason}`, EXIT.denied));
         return;
       }
       if (frame.kind === "data") {
@@ -194,7 +194,7 @@ export async function runConnectCommand(argv: ReadonlyArray<string>): Promise<vo
     socket.onerror = () => {
       fail(
         new CliError(
-          `could not attach to session ${minted.sessionId}.\n\nThe machine must be running and its tunnel daemon connected.`,
+          `could not attach to session ${minted.sessionId}.\n\nThe device must be running and its tunnel daemon connected.`,
           EXIT.unreachable,
         ),
       );

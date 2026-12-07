@@ -7,7 +7,7 @@ import * as schema from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { config } from "../src/config";
-import { SETTLE_MS } from "../src/domain/machine/ensure";
+import { SETTLE_MS } from "../src/domain/device/ensure";
 import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
 import { type IsolatedDb, createIsolatedDb } from "../src/test-support/isolated-db";
 import { isDbReachable } from "../src/testing/db-reachable";
@@ -16,19 +16,19 @@ import { isDockerReachable } from "../src/testing/docker-reachable";
 /**
  * An *Ensure installed* npm package installs once and then stays quiet.
  *
- * On 2026-11-26 every new production machine reinstalled Claude Code and gws every five
+ * On 2026-11-26 every new production device reinstalled Claude Code and gws every five
  * minutes, forever. The agent's `npm ls --json` ran through the user's login shell, which on
- * a fresh Ubuntu machine prints a sudo tip on stdout first. The JSON did not parse, the
+ * a fresh Ubuntu device prints a sudo tip on stdout first. The JSON did not parse, the
  * report said the packages were missing, and Ensure queued them again each time
  * `SETTLE_MS` ran out. Every piece had unit tests; none ran the pieces together on a real
- * machine.
+ * device.
  *
  * Here they run together: the real control plane (`src/server.ts`, as a process, on its own
  * migrated database), the real compiled agent, and a fresh Ubuntu 24.04 container
- * (`apps/agent/docker/fresh-user-machine`) whose user is in `sudo` and has never used it.
+ * (`apps/agent/docker/fresh-user-device`) whose user is in `sudo` and has never used it.
  * The only shortcut is time: instead of waiting out `SETTLE_MS`, the finished install's
  * `finished_at` is moved back past it, which is all `decideEnsureActions` reads. The org,
- * machine and Ensure setting are written straight to the database rather than through an
+ * device and Ensure setting are written straight to the database rather than through an
  * approval.
  *
  * Takes about 100 seconds: the agent reports every 30 seconds and this needs four reports.
@@ -51,10 +51,10 @@ const VERSION = "7.0.0";
 const JOIN_TOKEN_SECRET = "ensure-settles-check";
 
 const AGENT_DIR = join(import.meta.dir, "../../agent");
-const FIXTURE_DIR = join(AGENT_DIR, "docker/fresh-user-machine");
-// The same tag `apps/agent/src/testing/fresh-user-machine.ts` uses, so either check reuses the
+const FIXTURE_DIR = join(AGENT_DIR, "docker/fresh-user-device");
+// The same tag `apps/agent/src/testing/fresh-user-device.ts` uses, so either check reuses the
 // other's image. Repeated here because this package cannot import the agent's source.
-const IMAGE = `cloudable-fresh-user-machine:${createHash("sha256")
+const IMAGE = `cloudable-fresh-user-device:${createHash("sha256")
   .update(readFileSync(join(FIXTURE_DIR, "Dockerfile")))
   .digest("hex")
   .slice(0, 12)}`;
@@ -87,7 +87,7 @@ async function waitFor<T>(
 }
 
 describe.skipIf(!dockerReachable || !dbReachable)(
-  "Ensure installed npm package on a fresh machine (control plane + agent + Docker)",
+  "Ensure installed npm package on a fresh device (control plane + agent + Docker)",
   () => {
     const container = `cloudable-ensure-settles-${crypto.randomUUID().slice(0, 8)}`;
     const workDir = mkdtempSync(join(tmpdir(), "ensure-settles-"));
@@ -95,7 +95,7 @@ describe.skipIf(!dockerReachable || !dbReachable)(
     const serverLogPath = join(workDir, "control-plane.log");
     let server: ReturnType<typeof Bun.spawn> | undefined;
     let orgId: string;
-    let machineId: string;
+    let deviceId: string;
 
     const serverLog = async () =>
       (
@@ -114,16 +114,16 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         .from(schema.events)
         .where(
           and(
-            eq(schema.events.machineId, machineId),
-            eq(schema.events.type, "machine.package_action_requested"),
+            eq(schema.events.deviceId, deviceId),
+            eq(schema.events.type, "device.package_action_requested"),
           ),
         );
 
     const lastReportAt = async () => {
       const [row] = await isolated.db
-        .select({ at: schema.machines.lastVerifiedAt })
-        .from(schema.machines)
-        .where(eq(schema.machines.id, machineId));
+        .select({ at: schema.devices.lastVerifiedAt })
+        .from(schema.devices)
+        .where(eq(schema.devices.id, deviceId));
       return row?.at ?? null;
     };
 
@@ -176,23 +176,23 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         .returning();
       if (!org) throw new Error("no org");
       orgId = org.id;
-      const [machine] = await isolated.db
-        .insert(schema.machines)
+      const [device] = await isolated.db
+        .insert(schema.devices)
         .values({ orgId, name: "fresh", provider: "fake", sizeSku: "dev", image: "ubuntu-24.04" })
         .returning();
-      if (!machine) throw new Error("no machine");
-      machineId = machine.id;
-      await isolated.db.insert(schema.machinePackages).values({
-        scopeType: "machine",
-        scopeId: machineId,
+      if (!device) throw new Error("no device");
+      deviceId = device.id;
+      await isolated.db.insert(schema.devicePackages).values({
+        scopeType: "device",
+        scopeId: deviceId,
         packageName: PACKAGE,
         versionPin: VERSION,
-        source: "machine",
+        source: "device",
         setting: "ensure_installed",
       });
 
       process.env.JOIN_TOKEN_SECRET = JOIN_TOKEN_SECRET;
-      const token = Effect.runSync(joinTokenAttestation.issueCredential({ orgId, machineId }));
+      const token = Effect.runSync(joinTokenAttestation.issueCredential({ orgId, deviceId }));
 
       const probe = Bun.serve({ port: 0, fetch: () => new Response() });
       const port = probe.port;
@@ -253,11 +253,11 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         async () => {
           const [row] = await isolated.db
             .select()
-            .from(schema.machinePackageActions)
+            .from(schema.devicePackageActions)
             .where(
               and(
-                eq(schema.machinePackageActions.machineId, machineId),
-                eq(schema.machinePackageActions.packageName, PACKAGE),
+                eq(schema.devicePackageActions.deviceId, deviceId),
+                eq(schema.devicePackageActions.packageName, PACKAGE),
               ),
             );
           if (row?.status === "failed" || row?.status === "expired") {
@@ -271,9 +271,9 @@ describe.skipIf(!dockerReachable || !dbReachable)(
 
       // As if the settle window had passed: the next report decides afresh.
       await isolated.db
-        .update(schema.machinePackageActions)
+        .update(schema.devicePackageActions)
         .set({ finishedAt: new Date(Date.now() - SETTLE_MS - 60_000) })
-        .where(eq(schema.machinePackageActions.id, action.id));
+        .where(eq(schema.devicePackageActions.id, action.id));
       await twoReportsOrRequeued();
 
       // The bug: each report said "missing", so every settle window queued it again.
@@ -282,15 +282,15 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         queued.map((event) => (event.payload as { packageName?: string }).packageName),
       ).toEqual([PACKAGE]);
 
-      const [machine] = await isolated.db
+      const [device] = await isolated.db
         .select({
-          installed: schema.machines.installedPackages,
-          versions: schema.machines.declaredPackageVersions,
+          installed: schema.devices.installedPackages,
+          versions: schema.devices.declaredPackageVersions,
         })
-        .from(schema.machines)
-        .where(eq(schema.machines.id, machineId));
-      expect(machine?.installed).toContain(PACKAGE);
-      expect((machine?.versions as Record<string, string> | null)?.[PACKAGE]).toBe(VERSION);
+        .from(schema.devices)
+        .where(eq(schema.devices.id, deviceId));
+      expect(device?.installed).toContain(PACKAGE);
+      expect((device?.versions as Record<string, string> | null)?.[PACKAGE]).toBe(VERSION);
     }, 420_000);
   },
 );

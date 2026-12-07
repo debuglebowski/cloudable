@@ -20,9 +20,9 @@ const AzureCapability = Schema.Struct({
   /** Mirrors `AZURE_MACHINES_LOCATION` (`config.ts`) — `null` means this
    * deployment has no fixed region (the org's catalog choice governs, same
    * as before this field existed). When set, this is the *only* region a
-   * machine can ever land in on this deployment (the machines vnet/subnet
+   * device can ever land in on this deployment (the devices vnet/subnet
    * live nowhere else) — the console uses it to stop offering a region
-   * choice that doesn't actually exist, and `MachineService.create` enforces
+   * choice that doesn't actually exist, and `DeviceService.create` enforces
    * it server-side regardless of what the client sends or what an org's
    * catalog selections say. */
   lockedRegion: Schema.NullOr(Schema.String),

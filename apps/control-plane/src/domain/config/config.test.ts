@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import net from "node:net";
 import { VULNERABILITY_SCAN_SETTING_KEYS } from "@cloudable/contracts";
 import type * as schema from "@cloudable/schema";
-import { events, machines, orgs, people, sessions, settingValues } from "@cloudable/schema";
+import { events, devices, orgs, people, sessions, settingValues } from "@cloudable/schema";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -14,8 +14,8 @@ import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.
 import { connectAndMigrate } from "../../test-support/db";
 import { TunnelServer } from "../../tunnel/server";
 import { TunnelSignal } from "../../tunnel/signal";
-import { MachineService } from "../machine/MachineService";
-import { ACCESS_METHODS_ENABLED_KEY } from "../machine/settings";
+import { DeviceService } from "../device/DeviceService";
+import { ACCESS_METHODS_ENABLED_KEY } from "../device/settings";
 import { getOrgSettings, updateOrgSettings } from "../organisation/settings";
 import { AdminRoleRequiredError } from "../people/authorization";
 import { EVENTS_RETENTION_DAYS_KEY, EVENTS_RETENTION_INVALID_REASON } from "../retention/policy";
@@ -23,7 +23,7 @@ import { applySettingChange } from "./apply-setting-change";
 import { InvalidScopeError, InvalidSettingValueError, LockedSettingError } from "./errors";
 
 // This suite runs against a real Postgres — the behaviour under test is the
-// interaction between `settingValues`, `machines.desiredStateVersion`, and
+// interaction between `settingValues`, `devices.desiredStateVersion`, and
 // the append-only `events` table, which a fake/in-memory store would paper
 // over. It deliberately does NOT use `@testcontainers/postgresql` (see
 // `../../../test/testcontainers.ts`): `.start()` hangs indefinitely under
@@ -69,7 +69,7 @@ async function hasDesiredStateVersionColumn(url: string): Promise<boolean> {
   try {
     const rows = await probeSql`
       select 1 from information_schema.columns
-      where table_name = 'machines' and column_name = 'desired_state_version'
+      where table_name = 'devices' and column_name = 'desired_state_version'
     `;
     return rows.length > 0;
   } catch {
@@ -88,9 +88,9 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
   let close: () => Promise<void>;
   let db: PostgresJsDatabase<typeof schema>;
   let envLayer: Layer.Layer<Db | EventBus | TunnelServer>;
-  let machineLayer: Layer.Layer<MachineService>;
+  let deviceLayer: Layer.Layer<DeviceService>;
   const createdOrgIds: string[] = [];
-  const createdMachineIds: string[] = [];
+  const createdDeviceIds: string[] = [];
 
   beforeAll(async () => {
     const conn = await connectAndMigrate(databaseUrl);
@@ -104,27 +104,27 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       Layer.provide(Layer.mergeAll(dbLayer, eventBusLayer, tunnelSignalLayer)),
     );
     envLayer = Layer.mergeAll(dbLayer, eventBusLayer, tunnelLayer);
-    machineLayer = Layer.provide(
-      MachineService.Default,
+    deviceLayer = Layer.provide(
+      DeviceService.Default,
       Layer.mergeAll(dbLayer, FakeProvisioningServiceLive),
     );
   });
 
   afterAll(async () => {
-    // See the identical comment in `MachineService.test.ts`'s own `afterAll`
+    // See the identical comment in `DeviceService.test.ts`'s own `afterAll`
     // — `close`/`db` are unset if `connectAndMigrate` in `beforeAll` threw.
     if (!close) return;
-    if (createdOrgIds.length > 0 || createdMachineIds.length > 0) {
+    if (createdOrgIds.length > 0 || createdDeviceIds.length > 0) {
       await db.delete(sessions).where(inArray(sessions.orgId, createdOrgIds));
       await db
         .delete(settingValues)
         .where(
           or(
             inArray(settingValues.scopeId, createdOrgIds),
-            inArray(settingValues.scopeId, createdMachineIds),
+            inArray(settingValues.scopeId, createdDeviceIds),
           ),
         );
-      await db.delete(machines).where(inArray(machines.orgId, createdOrgIds));
+      await db.delete(devices).where(inArray(devices.orgId, createdOrgIds));
       await db.delete(people).where(inArray(people.orgId, createdOrgIds));
       await db.delete(orgs).where(inArray(orgs.id, createdOrgIds));
     }
@@ -134,8 +134,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
   const run = <A, E>(effect: Effect.Effect<A, E, Db | EventBus | TunnelServer>) =>
     Effect.runPromise(Effect.provide(effect, envLayer));
 
-  const runMachineService = <A, E>(effect: Effect.Effect<A, E, MachineService>) =>
-    Effect.runPromise(Effect.provide(effect, machineLayer));
+  const runDeviceService = <A, E>(effect: Effect.Effect<A, E, DeviceService>) =>
+    Effect.runPromise(Effect.provide(effect, deviceLayer));
 
   async function seedOrg() {
     const [org] = await db
@@ -147,9 +147,9 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
     return org;
   }
 
-  async function seedMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -160,18 +160,18 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    createdMachineIds.push(machine.id);
-    return machine;
+    if (!device) throw new Error("seed failed");
+    createdDeviceIds.push(device.id);
+    return device;
   }
 
   /** An open (not-yet-ended) `sessions` row, as if a live web-terminal session were attached. */
-  async function seedOpenSession(orgId: string, machineId: string) {
+  async function seedOpenSession(orgId: string, deviceId: string) {
     const [session] = await db
       .insert(sessions)
       .values({
         orgId,
-        machineId,
+        deviceId,
         personId: crypto.randomUUID(),
         method: "terminal",
         osUser: "ubuntu",
@@ -182,13 +182,13 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
   }
 
   describe("applySettingChange", () => {
-    test("rejects logging tier 3 (it does not exist) at org and machine scope, writing nothing", async () => {
+    test("rejects logging tier 3 (it does not exist) at org and device scope, writing nothing", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
 
       for (const [scopeType, scopeId] of [
         ["org", org.id],
-        ["machine", machine.id],
+        ["device", device.id],
       ] as const) {
         const result = await run(
           Effect.either(
@@ -214,7 +214,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         .where(
           and(
             eq(settingValues.key, "logging_tier"),
-            inArray(settingValues.scopeId, [org.id, machine.id]),
+            inArray(settingValues.scopeId, [org.id, device.id]),
           ),
         );
       expect(rows).toHaveLength(0);
@@ -224,8 +224,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
 
     test("event retention takes a whole number of days at or above the floor, at org scope only, and writes nothing otherwise", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
-      const attempt = (scopeType: "org" | "machine", scopeId: string, value: unknown) =>
+      const device = await seedDevice(org.id);
+      const attempt = (scopeType: "org" | "device", scopeId: string, value: unknown) =>
         run(
           Effect.either(
             applySettingChange({
@@ -246,10 +246,10 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         expect(result._tag).toBe("Left");
         if (result._tag === "Left") expect(result.left).toBeInstanceOf(InvalidSettingValueError);
       }
-      // The sweep reads the org row only, so a machine row would look active and do nothing.
-      const onMachine = await attempt("machine", machine.id, 365);
-      expect(onMachine._tag).toBe("Left");
-      if (onMachine._tag === "Left") expect(onMachine.left).toBeInstanceOf(InvalidScopeError);
+      // The sweep reads the org row only, so a device row would look active and do nothing.
+      const onDevice = await attempt("device", device.id, 365);
+      expect(onDevice._tag).toBe("Left");
+      if (onDevice._tag === "Left") expect(onDevice.left).toBeInstanceOf(InvalidScopeError);
 
       const keyRows = () =>
         db
@@ -258,7 +258,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
           .where(
             and(
               eq(settingValues.key, EVENTS_RETENTION_DAYS_KEY),
-              inArray(settingValues.scopeId, [org.id, machine.id]),
+              inArray(settingValues.scopeId, [org.id, device.id]),
             ),
           );
       expect(await keyRows()).toHaveLength(0);
@@ -270,9 +270,9 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       expect(row?.value).toBe(90);
     });
 
-    test("editing an org-scope setting is inert: no machine or reconcile side-effects", async () => {
+    test("editing an org-scope setting is inert: no device or reconcile side-effects", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
       const correlationId = crypto.randomUUID();
 
       const result = await run(
@@ -294,12 +294,12 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       const [row] = await db.select().from(settingValues).where(eq(settingValues.key, "log_tier"));
       expect(row?.value).toBe(2);
 
-      // Inert: the machine in the same org is untouched.
-      const [refetchedMachine] = await db
+      // Inert: the device in the same org is untouched.
+      const [refetchedDevice] = await db
         .select()
-        .from(machines)
-        .where(eq(machines.id, machine.id));
-      expect(refetchedMachine?.desiredStateVersion).toBe(0);
+        .from(devices)
+        .where(eq(devices.id, device.id));
+      expect(refetchedDevice?.desiredStateVersion).toBe(0);
 
       // Exactly one event, org.setting_changed, with the right payload shape.
       const orgEvents = await db
@@ -316,16 +316,16 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       });
     });
 
-    test("editing a machine-scope setting is inert and reports what it overrides", async () => {
+    test("editing a device-scope setting is inert and reports what it overrides", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
       const correlationId = crypto.randomUUID();
 
       const result = await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: "log_tier",
           value: 3,
           actorType: "person",
@@ -337,20 +337,20 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       expect(result.previous).toBeNull();
       expect(result.current).toBe(3);
 
-      const [refetchedMachine] = await db
+      const [refetchedDevice] = await db
         .select()
-        .from(machines)
-        .where(eq(machines.id, machine.id));
-      expect(refetchedMachine?.desiredStateVersion).toBe(0);
+        .from(devices)
+        .where(eq(devices.id, device.id));
+      expect(refetchedDevice?.desiredStateVersion).toBe(0);
 
-      const machineEvents = await db
+      const deviceEvents = await db
         .select()
         .from(events)
         .where(eq(events.correlationId, correlationId));
-      expect(machineEvents).toHaveLength(1);
-      expect(machineEvents[0]?.type).toBe("machine.setting_changed");
-      expect(machineEvents[0]?.machineId).toBe(machine.id);
-      expect(machineEvents[0]?.payload).toEqual({
+      expect(deviceEvents).toHaveLength(1);
+      expect(deviceEvents[0]?.type).toBe("device.setting_changed");
+      expect(deviceEvents[0]?.deviceId).toBe(device.id);
+      expect(deviceEvents[0]?.payload).toEqual({
         key: "log_tier",
         previous: null,
         current: 3,
@@ -360,7 +360,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
 
     test("overriding a locked org-level package manifest entry is rejected", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
 
       await run(
         applySettingChange({
@@ -379,8 +379,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       const error = await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: "packages",
           value: [{ package: "docker", version: "24" }],
           actorType: "person",
@@ -396,23 +396,23 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         lockedAtScopeId: org.id,
       });
 
-      // No machine-scope row was written.
-      const machineRows = await db
+      // No device-scope row was written.
+      const deviceRows = await db
         .select()
         .from(settingValues)
-        .where(eq(settingValues.scopeType, "machine"));
-      expect(machineRows.find((r) => r.key === "packages")).toBeUndefined();
+        .where(eq(settingValues.scopeType, "device"));
+      expect(deviceRows.find((r) => r.key === "packages")).toBeUndefined();
     });
 
-    test("the locked flag is a machine-scope no-op — it's an org-scope-only concept", async () => {
+    test("the locked flag is a device-scope no-op — it's an org-scope-only concept", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
 
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: "log_tier",
           value: 1,
           locked: true,
@@ -425,26 +425,26 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       const [row] = await db
         .select()
         .from(settingValues)
-        .where(and(eq(settingValues.scopeType, "machine"), eq(settingValues.scopeId, machine.id)));
+        .where(and(eq(settingValues.scopeType, "device"), eq(settingValues.scopeId, device.id)));
       expect(row?.locked).toBe(false);
     });
 
     // Disabling terminates live sessions — not merely refuses
     // new ones. This is the gap this test closes: `applySettingChange` (the one
     // shared write path behind both the PATCH endpoint and Git import) must
-    // itself call `TunnelServer.terminateSessionsForMachine`, not leave it
+    // itself call `TunnelServer.terminateSessionsForDevice`, not leave it
     // wired to nothing but its own test.
-    test("disabling web terminal at machine scope ends that machine's open sessions", async () => {
+    test("disabling web terminal at device scope ends that device's open sessions", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
-      const session = await seedOpenSession(org.id, machine.id);
+      const device = await seedDevice(org.id);
+      const session = await seedOpenSession(org.id, device.id);
       const correlationId = crypto.randomUUID();
 
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: ACCESS_METHODS_ENABLED_KEY,
           value: { webTerminal: false, ssh: true },
           actorType: "person",
@@ -462,20 +462,20 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       const sessionEndedEvents = await db
         .select()
         .from(events)
-        .where(and(eq(events.type, "access.session_ended"), eq(events.machineId, machine.id)));
+        .where(and(eq(events.type, "access.session_ended"), eq(events.deviceId, device.id)));
       expect(sessionEndedEvents).toHaveLength(1);
     });
 
     test("re-enabling web terminal never terminates anything", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
-      const session = await seedOpenSession(org.id, machine.id);
+      const device = await seedDevice(org.id);
+      const session = await seedOpenSession(org.id, device.id);
 
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: ACCESS_METHODS_ENABLED_KEY,
           value: { webTerminal: true, ssh: true },
           actorType: "person",
@@ -491,19 +491,19 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       expect(refetchedSession?.endedAt).toBeNull();
     });
 
-    test("disabling web terminal at org scope ends sessions on every machine without its own override, but spares one that overrides it back on", async () => {
+    test("disabling web terminal at org scope ends sessions on every device without its own override, but spares one that overrides it back on", async () => {
       const org = await seedOrg();
-      const inheritingMachine = await seedMachine(org.id);
-      const overriddenMachine = await seedMachine(org.id);
+      const inheritingDevice = await seedDevice(org.id);
+      const overriddenDevice = await seedDevice(org.id);
 
-      // `overriddenMachine` explicitly keeps web terminal on, overriding
+      // `overriddenDevice` explicitly keeps web terminal on, overriding
       // whatever the org is about to set — its own row always wins
       // resolution, so the org-level change below must not touch it.
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: overriddenMachine.id,
+          scopeType: "device",
+          scopeId: overriddenDevice.id,
           key: ACCESS_METHODS_ENABLED_KEY,
           value: { webTerminal: true, ssh: true },
           actorType: "person",
@@ -512,8 +512,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         }),
       );
 
-      const inheritingSession = await seedOpenSession(org.id, inheritingMachine.id);
-      const overriddenSession = await seedOpenSession(org.id, overriddenMachine.id);
+      const inheritingSession = await seedOpenSession(org.id, inheritingDevice.id);
+      const overriddenSession = await seedOpenSession(org.id, overriddenDevice.id);
 
       await run(
         applySettingChange({
@@ -543,13 +543,13 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
 
     test("re-saving an already-disabled access setting does not re-terminate", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
 
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: ACCESS_METHODS_ENABLED_KEY,
           value: { webTerminal: false, ssh: true },
           actorType: "person",
@@ -561,13 +561,13 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       // A session that starts only *after* the disable — as if minted through
       // some other, buggier path — must be untouched by a second, redundant
       // "disable" write; only a true enabled→disabled transition terminates.
-      const session = await seedOpenSession(org.id, machine.id);
+      const session = await seedOpenSession(org.id, device.id);
 
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machine.id,
+          scopeType: "device",
+          scopeId: device.id,
           key: ACCESS_METHODS_ENABLED_KEY,
           value: { webTerminal: false, ssh: true },
           actorType: "person",
@@ -587,8 +587,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
   describe("PATCH and import parity", () => {
     test("handlePatchSetting and handleImportConfig produce byte-identical *.setting_changed payloads for an equivalent change", async () => {
       const org = await seedOrg();
-      const machineA = await seedMachine(org.id);
-      const machineB = await seedMachine(org.id);
+      const deviceA = await seedDevice(org.id);
+      const deviceB = await seedDevice(org.id);
       const currentUser = {
         orgId: org.id,
         personId: "person-1",
@@ -600,8 +600,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       await run(
         handlePatchSetting(
           {
-            scopeType: "machine",
-            scopeId: machineA.id,
+            scopeType: "device",
+            scopeId: deviceA.id,
             key: "example_key",
             value: { foo: "bar" },
           },
@@ -614,8 +614,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
           {
             entries: [
               {
-                scopeType: "machine",
-                scopeId: machineB.id,
+                scopeType: "device",
+                scopeId: deviceB.id,
                 key: "example_key",
                 value: { foo: "bar" },
               },
@@ -625,11 +625,11 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         ),
       );
 
-      const [eventA] = await db.select().from(events).where(eq(events.machineId, machineA.id));
-      const [eventB] = await db.select().from(events).where(eq(events.machineId, machineB.id));
+      const [eventA] = await db.select().from(events).where(eq(events.deviceId, deviceA.id));
+      const [eventB] = await db.select().from(events).where(eq(events.deviceId, deviceB.id));
 
-      expect(eventA?.type).toBe("machine.setting_changed");
-      expect(eventB?.type).toBe("machine.setting_changed");
+      expect(eventA?.type).toBe("device.setting_changed");
+      expect(eventB?.type).toBe("device.setting_changed");
       // Same logical change, same resulting payload — both entry points call
       // the exact same `applySettingChange` function.
       expect(eventA?.payload).toEqual(eventB?.payload);
@@ -795,15 +795,15 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
     });
   });
 
-  describe("MachineService.updatePackages", () => {
-    test("emits machine.setting_changed built from the exact same shape applySettingChange uses for a machine-scope change", async () => {
+  describe("DeviceService.updatePackages", () => {
+    test("emits device.setting_changed built from the exact same shape applySettingChange uses for a device-scope change", async () => {
       const org = await seedOrg();
-      const machineA = await seedMachine(org.id);
-      const machineB = await seedMachine(org.id);
+      const deviceA = await seedDevice(org.id);
+      const deviceB = await seedDevice(org.id);
 
-      // The real machine package-manifest write path (PATCH
-      // /api/v1/machines/:id/packages) — package-manifest entries live in
-      // their own `machinePackages` table, not `settingValues` (see
+      // The real device package-manifest write path (PATCH
+      // /api/v1/devices/:id/packages) — package-manifest entries live in
+      // their own `devicePackages` table, not `settingValues` (see
       // docs/inheritance.md: "packageName IS the setting key" but the
       // storage is scope-generic and set-shaped, deliberately not a row
       // inside settingValues), so this cannot literally call
@@ -811,15 +811,15 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       // as the single source of truth for `resolveManifest`/reconcile/
       // compliance, or writing a second, drifting settingValues row nothing
       // reads. What IS shared, and asserted here, is the event: both this
-      // and `applySettingChange`'s machine branch build their
-      // `machine.setting_changed` event via the one `machineSettingChangedEvent`
-      // helper (`domain/machine/events.ts`), so the audit trail shape can
+      // and `applySettingChange`'s device branch build their
+      // `device.setting_changed` event via the one `deviceSettingChangedEvent`
+      // helper (`domain/device/events.ts`), so the audit trail shape can
       // never drift apart between the two.
-      await runMachineService(
+      await runDeviceService(
         Effect.gen(function* () {
-          const machineService = yield* MachineService;
-          yield* machineService.updatePackages({
-            machineId: machineA.id,
+          const deviceService = yield* DeviceService;
+          yield* deviceService.updatePackages({
+            deviceId: deviceA.id,
             orgId: org.id,
             upserts: [{ packageName: "docker", versionPin: "24", locked: false }],
             actorPersonId: null,
@@ -830,8 +830,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       await run(
         applySettingChange({
           orgId: org.id,
-          scopeType: "machine",
-          scopeId: machineB.id,
+          scopeType: "device",
+          scopeId: deviceB.id,
           key: "docker",
           value: { versionPin: "24", locked: false },
           actorType: "system",
@@ -840,13 +840,13 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         }),
       );
 
-      const [eventA] = await db.select().from(events).where(eq(events.machineId, machineA.id));
-      const [eventB] = await db.select().from(events).where(eq(events.machineId, machineB.id));
+      const [eventA] = await db.select().from(events).where(eq(events.deviceId, deviceA.id));
+      const [eventB] = await db.select().from(events).where(eq(events.deviceId, deviceB.id));
 
-      expect(eventA?.type).toBe("machine.setting_changed");
-      expect(eventB?.type).toBe("machine.setting_changed");
+      expect(eventA?.type).toBe("device.setting_changed");
+      expect(eventB?.type).toBe("device.setting_changed");
       // Same fields. `overridesLevel` differs by one pre-existing convention
-      // (MachineService reports "none" when no prior resolved value exists
+      // (DeviceService reports "none" when no prior resolved value exists
       // anywhere in the chain; applySettingChange defaults to "org").
       expect(Object.keys(eventA?.payload as object).sort()).toEqual(
         Object.keys(eventB?.payload as object).sort(),
@@ -917,7 +917,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       key: string,
       value: unknown,
       scopeId = orgId,
-      scopeType: "org" | "machine" = "org",
+      scopeType: "org" | "device" = "org",
     ) =>
       run(
         Effect.either(
@@ -939,27 +939,27 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       key: string,
       value: unknown,
       scopeId = orgId,
-      scopeType: "org" | "machine" = "org",
+      scopeType: "org" | "device" = "org",
     ) =>
       writeAs({ type: "person", id: await ownerOf(orgId) }, orgId, key, value, scopeId, scopeType);
 
-    const versionOf = async (machineId: string) => {
-      const [row] = await db.select().from(machines).where(eq(machines.id, machineId));
+    const versionOf = async (deviceId: string) => {
+      const [row] = await db.select().from(devices).where(eq(devices.id, deviceId));
       return row?.desiredStateVersion;
     };
 
-    test("every key refuses a machine-scope write, writing nothing", async () => {
+    test("every key refuses a device-scope write, writing nothing", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
       for (const key of Object.values(KEYS)) {
-        const result = await write(org.id, key, true, machine.id, "machine");
+        const result = await write(org.id, key, true, device.id, "device");
         expect(result._tag).toBe("Left");
         if (result._tag === "Left") expect(result.left).toBeInstanceOf(InvalidScopeError);
       }
       const rows = await db
         .select()
         .from(settingValues)
-        .where(eq(settingValues.scopeId, machine.id));
+        .where(eq(settingValues.scopeId, device.id));
       expect(rows).toHaveLength(0);
     });
 
@@ -1013,7 +1013,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
 
       test("a member is refused, and nothing is written, versioned or recorded", async () => {
         const org = await seedOrg();
-        const machine = await seedMachine(org.id);
+        const device = await seedDevice(org.id);
         const member = await seedPerson(org.id, "member");
 
         for (const key of Object.values(KEYS)) {
@@ -1025,7 +1025,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
           await db.select().from(settingValues).where(eq(settingValues.scopeId, org.id)),
         ).toHaveLength(0);
         expect(await db.select().from(events).where(eq(events.orgId, org.id))).toHaveLength(0);
-        expect(await versionOf(machine.id)).toBe(0);
+        expect(await versionOf(device.id)).toBe(0);
       });
 
       test("an owner and an admin may", async () => {
@@ -1085,12 +1085,12 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       });
     });
 
-    test("a changed value bumps every live machine in the org, and nobody else's", async () => {
+    test("a changed value bumps every live device in the org, and nobody else's", async () => {
       const org = await seedOrg();
       const other = await seedOrg();
-      const live = await seedMachine(org.id);
+      const live = await seedDevice(org.id);
       const [archived] = await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId: org.id,
           name: "gone",
@@ -1102,8 +1102,8 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
         })
         .returning();
       if (!archived) throw new Error("seed failed");
-      createdMachineIds.push(archived.id);
-      const elsewhere = await seedMachine(other.id);
+      createdDeviceIds.push(archived.id);
+      const elsewhere = await seedDevice(other.id);
 
       await write(org.id, KEYS.enabled, true);
       expect(await versionOf(live.id)).toBe(1);
@@ -1116,17 +1116,17 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
 
     test("saving the same value again does not make the fleet re-read its settings", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
       await write(org.id, KEYS.enabled, true);
       await write(org.id, KEYS.enabled, true);
-      expect(await versionOf(machine.id)).toBe(1);
+      expect(await versionOf(device.id)).toBe(1);
     });
 
     test("other settings still leave desired state alone", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id);
+      const device = await seedDevice(org.id);
       await write(org.id, "logging_tier", 2);
-      expect(await versionOf(machine.id)).toBe(0);
+      expect(await versionOf(device.id)).toBe(0);
     });
   });
 });

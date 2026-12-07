@@ -6,7 +6,7 @@
  *
  * Expansion is lazy: a node's children are fetched the first time it opens, then cached in
  * `use-directory-cache.ts`. Each expansion is a real round trip to a process on the
- * machine, so nothing is prefetched and nothing is auto-expanded beyond the initial path.
+ * device, so nothing is prefetched and nothing is auto-expanded beyond the initial path.
  */
 import type { FsEntry } from "@cloudable/contracts";
 import { ChevronRight, File as FileIcon, Folder as FolderIcon, Link2, Loader2 } from "lucide-react";

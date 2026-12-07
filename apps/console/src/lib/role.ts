@@ -1,7 +1,7 @@
 import {
-  type MachineAction,
+  type DeviceAction,
   type RoleSubject,
-  canActOnMachine,
+  canActOnDevice,
   canAdminister,
   canDecideApprovals,
 } from "@cloudable/contracts";
@@ -34,14 +34,14 @@ export function canSeePage(subject: RoleSubject, access: PageAccess): boolean {
   }
 }
 
-/** `canActOnMachine`, false while the caller is still loading. */
-export function useCanActOnMachine(
-  machine: { ownerPersonId: string | null } | undefined,
-  action: MachineAction,
+/** `canActOnDevice`, false while the caller is still loading. */
+export function useCanActOnDevice(
+  device: { ownerPersonId: string | null } | undefined,
+  action: DeviceAction,
 ): boolean {
   const subject = useRoleSubject();
   return (
-    subject !== undefined && machine !== undefined && canActOnMachine(subject, machine, action)
+    subject !== undefined && device !== undefined && canActOnDevice(subject, device, action)
   );
 }
 

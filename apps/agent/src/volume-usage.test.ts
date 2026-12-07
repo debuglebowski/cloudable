@@ -16,8 +16,8 @@ describe("readVolumeUsage", () => {
   });
 
   test("reports nothing rather than throwing when the path does not exist", () => {
-    // A machine that cannot measure must still be able to report everything else —
+    // A device that cannot measure must still be able to report everything else —
     // and "could not look" must never be recorded as a measurement of zero.
-    expect(readVolumeUsage("/no/such/path/on/any/machine")).toBeUndefined();
+    expect(readVolumeUsage("/no/such/path/on/any/device")).toBeUndefined();
   });
 });

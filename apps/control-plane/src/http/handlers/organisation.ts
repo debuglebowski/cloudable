@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "@effect/platform";
 import { Effect } from "effect";
 import { requireAdminUser } from "../../domain/authz";
-import { requestOrgManifestEdit } from "../../domain/machine/package-ensure";
+import { requestOrgManifestEdit } from "../../domain/device/package-ensure";
 import { requestApprovalSettingsChange } from "../../domain/organisation/approval-settings-change";
 import {
   listAptRepositories,
@@ -112,7 +112,7 @@ export const OrganisationLive = HttpApiBuilder.group(Api, "organisation", (handl
     .handle("addAptRepository", ({ payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // Which sources a machine may install from is configuration: admin, then an approver.
+        // Which sources a device may install from is configuration: admin, then an approver.
         yield* requireAdminUser(currentUser, "Only an admin can add an apt repository.");
         return yield* requestAptRepositoryAdd({
           orgId: currentUser.orgId,
@@ -142,7 +142,7 @@ export const OrganisationLive = HttpApiBuilder.group(Api, "organisation", (handl
     .handle("updatePackages", ({ payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // The org manifest says which packages any machine may have: configuration, so admin.
+        // The org manifest says which packages any device may have: configuration, so admin.
         yield* requireAdminUser(currentUser, "Only an admin can change the org's packages.");
         // An edit that sets a package to Ensure waits for its approval; everything else applies now.
         return yield* requestOrgManifestEdit({

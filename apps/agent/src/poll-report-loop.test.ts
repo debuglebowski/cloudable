@@ -18,7 +18,7 @@ beforeAll(async () => {
   port = probe.port;
   probe.stop(true);
   process.env.CONTROL_PLANE_URL = `http://localhost:${port}`;
-  process.env.MACHINE_TOKEN = "fake-machine-token";
+  process.env.MACHINE_TOKEN = "fake-device-token";
   loop = await import("./poll-report-loop");
   attestation = await import("./attestation");
 });
@@ -41,7 +41,7 @@ function startMockControlPlane(onPoll: () => void) {
           bearerToken: "fake-bearer-token",
           expiresAt: new Date(Date.now() + 900_000).toISOString(),
           orgId: "org-1",
-          machineId: "machine-1",
+          deviceId: "device-1",
         });
       }
       if (url.pathname === "/api/v1/agent/poll" && req.method === "GET") {
@@ -171,7 +171,7 @@ describe("runAgentLoop", () => {
             bearerToken: "fake-bearer-token",
             expiresAt: new Date(Date.now() + 900_000).toISOString(),
             orgId: "org-1",
-            machineId: "machine-1",
+            deviceId: "device-1",
           });
         }
         if (url.pathname === "/api/v1/agent/poll" && req.method === "GET") {
@@ -305,7 +305,7 @@ function startScanMock(script: {
           bearerToken: "fake-bearer-token",
           expiresAt: new Date(Date.now() + 900_000).toISOString(),
           orgId: "org-1",
-          machineId: "machine-1",
+          deviceId: "device-1",
         });
       }
       if (url.pathname === "/api/v1/agent/poll" && req.method === "GET") {
@@ -428,7 +428,7 @@ describe("runAgentLoop: vulnerability scanning", () => {
       await run(manager, () => (mock?.reports.length ?? 0) > 0);
 
       expect(calls.cargoPrepared).toBe(expected);
-      // The action ran and was reported either way. Here it fails: no runuser on this machine.
+      // The action ran and was reported either way. Here it fails: no runuser on this device.
       const results = mock.reports[0]?.actionResults as Array<{ id: string }> | undefined;
       expect(results?.[0]?.id).toBe("a1");
     }, 15_000);
@@ -560,7 +560,7 @@ for (const acknowledged of [true, false]) {
             bearerToken: "checkin-token",
             expiresAt: new Date(Date.now() + 900000).toISOString(),
             orgId: "org",
-            machineId: "machine",
+            deviceId: "device",
           });
         if (path.endsWith("/poll"))
           return Response.json({ version: "v1", packages: [], settings: {}, pendingActions: [] });

@@ -21,7 +21,7 @@ import { CurrentUserAuthentication } from "../middleware/auth";
 // had anything to say about whose ids they were.
 
 const ComplianceFindingDto = Schema.Struct({
-  machineId: Schema.NullOr(Schema.String),
+  deviceId: Schema.NullOr(Schema.String),
   firstSeenAt: Schema.String,
   ageDays: Schema.Number,
   detail: Schema.Record({ key: Schema.String, value: Schema.Unknown }),

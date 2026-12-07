@@ -7,7 +7,7 @@ describe("safeRedirectTarget", () => {
   });
 
   it("keeps a query string on the target", () => {
-    expect(safeRedirectTarget("?redirect=%2Fmachines%3Ftab%3Ddrift")).toBe("/machines?tab=drift");
+    expect(safeRedirectTarget("?redirect=%2Fdevices%3Ftab%3Ddrift")).toBe("/devices?tab=drift");
   });
 
   it("falls back to / when the param is absent", () => {

@@ -12,15 +12,15 @@
 // with this codebase's existing "prefer stdlib/CLI over a new npm
 // dependency" precedent (see the tunnel transport unit's PTY client).
 //
-// Docker itself is the source of truth for machine state — deliberately no
+// Docker itself is the source of truth for device state — deliberately no
 // in-memory map like `.fake.ts` has, so state survives control-plane
 // restarts. Container identity is a deterministic name,
-// `cloudable-machine-<machineId>`.
+// `cloudable-machine-<deviceId>`.
 import path from "node:path";
 import { Effect, Layer } from "effect";
 import {
-  type MachineDescriptor,
-  type MachineStatus,
+  type DeviceDescriptor,
+  type DeviceStatus,
   ProvisioningError,
   type ProvisioningService,
   ProvisioningServiceTag,
@@ -43,7 +43,7 @@ const IMAGE_NAME = "cloudable-local-machine-v2";
 const DEFAULT_UBUNTU_VERSION = "22.04";
 const PACKAGES_LABEL = "cloudable.packages";
 
-const containerName = (machineId: string): string => `${CONTAINER_NAME_PREFIX}${machineId}`;
+const containerName = (deviceId: string): string => `${CONTAINER_NAME_PREFIX}${deviceId}`;
 
 /** "ubuntu-22.04" -> "22.04". No other OS families are supported — an honest rejection rather than guessing at an unrelated base image. */
 function ubuntuVersionFor(image: string | undefined): string | undefined {
@@ -93,7 +93,7 @@ interface ContainerObservation {
 
 /** `null` when the container doesn't exist at all (never created, or removed outside Cloudable's control). */
 const inspectContainer = (
-  machineId: string,
+  deviceId: string,
 ): Effect.Effect<ContainerObservation | null, ProvisioningError> =>
   Effect.gen(function* () {
     const result = yield* Effect.tryPromise({
@@ -102,7 +102,7 @@ const inspectContainer = (
           "inspect",
           "--format",
           `{{.State.Status}}|{{index .Config.Labels "${PACKAGES_LABEL}"}}`,
-          containerName(machineId),
+          containerName(deviceId),
         ]),
       catch: (cause) => new ProvisioningError({ reason: "provider_error", cause }),
     });
@@ -118,8 +118,8 @@ const inspectContainer = (
   });
 
 /** An `exited` container is off, the way a deallocated Azure VM is: `docker stop` leaves it
- * there. Reporting it as `error` made a stopped local machine look broken. */
-const statusToMachineState = (dockerStatus: string): MachineStatus["state"] =>
+ * there. Reporting it as `error` made a stopped local device look broken. */
+const statusToDeviceState = (dockerStatus: string): DeviceStatus["state"] =>
   dockerStatus === "running" ? "running" : dockerStatus === "exited" ? "stopped" : "error";
 
 /** Builds the per-Ubuntu-version image the first time it's needed; a no-op once it exists. Can
@@ -153,7 +153,7 @@ const ensureImageBuilt = (ubuntuVersion: string): Effect.Effect<string, Provisio
             "-t",
             tag,
             "-f",
-            "docker/local-machine/Dockerfile",
+            "docker/local-device/Dockerfile",
             ".",
           ],
           AGENT_DIR,
@@ -271,7 +271,7 @@ export const makeDockerProvisioningServiceLive = (options: {
   controlPlaneUrl: string;
 }): Layer.Layer<ProvisioningServiceTag> =>
   Layer.succeed(ProvisioningServiceTag, {
-    create: (desc: MachineDescriptor) =>
+    create: (desc: DeviceDescriptor) =>
       Effect.gen(function* () {
         const ubuntuVersion = ubuntuVersionFor(desc.image);
         if (!ubuntuVersion) {
@@ -289,11 +289,11 @@ export const makeDockerProvisioningServiceLive = (options: {
 
         const token = yield* joinTokenAttestation.issueCredential({
           orgId: desc.orgId,
-          machineId: desc.machineId,
+          deviceId: desc.deviceId,
         });
 
         const packages = desc.packages ?? [];
-        const name = containerName(desc.machineId);
+        const name = containerName(desc.deviceId);
         const containerId = yield* runDocker([
           "run",
           "-d",
@@ -316,49 +316,49 @@ export const makeDockerProvisioningServiceLive = (options: {
         ]);
 
         return {
-          machineId: desc.machineId,
+          deviceId: desc.deviceId,
           state: "running",
           externalId: containerId,
           reportedPackages: packages,
-        } satisfies MachineStatus;
+        } satisfies DeviceStatus;
       }),
 
-    archive: (machineId: string, _provider) =>
+    archive: (deviceId: string, _provider) =>
       Effect.gen(function* () {
-        const observed = yield* inspectContainer(machineId);
+        const observed = yield* inspectContainer(deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${machineId}`,
+              cause: `unknown deviceId: ${deviceId}`,
             }),
           );
         }
-        yield* runDocker(["rm", "-f", containerName(machineId)]);
+        yield* runDocker(["rm", "-f", containerName(deviceId)]);
         return {
-          machineId,
+          deviceId,
           state: "archived",
           externalId: null,
-        } satisfies MachineStatus;
+        } satisfies DeviceStatus;
       }),
 
-    reconcile: (machineId: string, _provider) =>
+    reconcile: (deviceId: string, _provider) =>
       Effect.gen(function* () {
-        const observed = yield* inspectContainer(machineId);
+        const observed = yield* inspectContainer(deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${machineId}`,
+              cause: `unknown deviceId: ${deviceId}`,
             }),
           );
         }
         return {
-          machineId,
-          state: statusToMachineState(observed.status),
-          externalId: containerName(machineId),
+          deviceId,
+          state: statusToDeviceState(observed.status),
+          externalId: containerName(deviceId),
           reportedPackages: observed.declaredPackages,
-        } satisfies MachineStatus;
+        } satisfies DeviceStatus;
       }),
 
     // A local container has no size to change, and no CPU credits to read.
@@ -366,66 +366,66 @@ export const makeDockerProvisioningServiceLive = (options: {
       Effect.fail(
         new ProvisioningError({
           reason: "provider_error",
-          cause: "a local Docker machine cannot be resized",
+          cause: "a local Docker device cannot be resized",
         }),
       ),
     metrics: () => Effect.succeed(null),
     // `docker stop` keeps the container and its volume; `docker start` runs the same one
     // again. Both succeed on a container already in the state asked for.
-    stop: ({ machineId }) =>
+    stop: ({ deviceId }) =>
       Effect.gen(function* () {
-        const observed = yield* inspectContainer(machineId);
+        const observed = yield* inspectContainer(deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${machineId}`,
+              cause: `unknown deviceId: ${deviceId}`,
             }),
           );
         }
-        yield* runDocker(["stop", containerName(machineId)]);
+        yield* runDocker(["stop", containerName(deviceId)]);
         return {
-          machineId,
+          deviceId,
           state: "stopped",
-          externalId: containerName(machineId),
-        } satisfies MachineStatus;
+          externalId: containerName(deviceId),
+        } satisfies DeviceStatus;
       }),
-    start: ({ machineId }) =>
+    start: ({ deviceId }) =>
       Effect.gen(function* () {
-        const observed = yield* inspectContainer(machineId);
+        const observed = yield* inspectContainer(deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${machineId}`,
+              cause: `unknown deviceId: ${deviceId}`,
             }),
           );
         }
-        yield* runDocker(["start", containerName(machineId)]);
+        yield* runDocker(["start", containerName(deviceId)]);
         return {
-          machineId,
+          deviceId,
           state: "running",
-          externalId: containerName(machineId),
-        } satisfies MachineStatus;
+          externalId: containerName(deviceId),
+        } satisfies DeviceStatus;
       }),
-    restart: (machineId: string, _provider) =>
+    restart: (deviceId: string, _provider) =>
       Effect.gen(function* () {
-        const observed = yield* inspectContainer(machineId);
+        const observed = yield* inspectContainer(deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${machineId}`,
+              cause: `unknown deviceId: ${deviceId}`,
             }),
           );
         }
-        yield* runDocker(["restart", containerName(machineId)]);
+        yield* runDocker(["restart", containerName(deviceId)]);
         return {
-          machineId,
+          deviceId,
           state: "running",
-          externalId: containerName(machineId),
+          externalId: containerName(deviceId),
           reportedPackages: observed.declaredPackages,
-        } satisfies MachineStatus;
+        } satisfies DeviceStatus;
       }),
 
     reimage: (desc: ReimageDescriptor) =>
@@ -440,12 +440,12 @@ export const makeDockerProvisioningServiceLive = (options: {
           );
         }
 
-        const observed = yield* inspectContainer(desc.machineId);
+        const observed = yield* inspectContainer(desc.deviceId);
         if (!observed) {
           return yield* Effect.fail(
             new ProvisioningError({
               reason: "not_found",
-              cause: `unknown machineId: ${desc.machineId}`,
+              cause: `unknown deviceId: ${desc.deviceId}`,
             }),
           );
         }
@@ -454,21 +454,21 @@ export const makeDockerProvisioningServiceLive = (options: {
         // `declaredPackages` rather than accepting a fresh list).
         const packages = observed.declaredPackages;
 
-        yield* runDocker(["rm", "-f", containerName(desc.machineId)]);
+        yield* runDocker(["rm", "-f", containerName(desc.deviceId)]);
 
         yield* ensureAgentBinaryBuilt();
         yield* ensureTunnelDaemonBinaryBuilt();
         const tag = yield* ensureImageBuilt(ubuntuVersion);
         const token = yield* joinTokenAttestation.issueCredential({
           orgId: desc.orgId,
-          machineId: desc.machineId,
+          deviceId: desc.deviceId,
         });
 
         const containerId = yield* runDocker([
           "run",
           "-d",
           "--name",
-          containerName(desc.machineId),
+          containerName(desc.deviceId),
           "--add-host=host.docker.internal:host-gateway",
           "-e",
           `CONTROL_PLANE_URL=${options.controlPlaneUrl}`,
@@ -486,11 +486,11 @@ export const makeDockerProvisioningServiceLive = (options: {
         ]);
 
         return {
-          machineId: desc.machineId,
+          deviceId: desc.deviceId,
           state: "running",
           externalId: containerId,
           reportedPackages: packages,
-        } satisfies MachineStatus;
+        } satisfies DeviceStatus;
       }),
     // A container has no disks to copy. An empty capture is the honest answer, and the
     // caller records it as such: a snapshot row that names nothing, which is precisely
@@ -500,33 +500,33 @@ export const makeDockerProvisioningServiceLive = (options: {
     snapshot: () => Effect.succeed({ disks: [], sizeBytes: 0 }),
     // Follows from `snapshot` above: this adapter never records a captured disk, so there
     // is never an id to grant read access against. `not_found` is the same answer the
-    // domain already gets when a machine's infrastructure is gone, and the console
+    // domain already gets when a device's infrastructure is gone, and the console
     // renders it as "nothing was captured" rather than as a failure.
     grantSnapshotRead: ({ diskExternalId }) =>
       Effect.fail(
         new ProvisioningError({
           reason: "not_found",
-          cause: `docker machines capture no disks; nothing to read for ${diskExternalId}`,
+          cause: `docker devices capture no disks; nothing to read for ${diskExternalId}`,
         }),
       ),
     revokeSnapshotRead: () => Effect.void,
     // Nothing was ever captured, so nothing can still exist. Reached only if a docker
-    // machine somehow has a row naming a disk, which would itself be the bug.
+    // device somehow has a row naming a disk, which would itself be the bug.
     snapshotDiskExists: () => Effect.succeed(false),
-    // Same reasoning as `snapshotDiskExists`: a docker machine captures no disks, so
+    // Same reasoning as `snapshotDiskExists`: a docker device captures no disks, so
     // there is never anything to destroy and "already gone" is the honest outcome.
     // Succeeding here is not the false claim it would be on azure — nothing was ever
     // created for this delete to miss.
     deleteSnapshotDisk: () => Effect.void,
-    // A docker machine captures no disks, so there is never a snapshot to restore from.
+    // A docker device captures no disks, so there is never a snapshot to restore from.
     // `provider_error`, not `not_found`: `not_found` is the reason callers read as "the
     // resource is already gone", which here would let a restore report success over a
-    // machine it never touched.
+    // device it never touched.
     restoreDataDisk: () =>
       Effect.fail(
         new ProvisioningError({
           reason: "provider_error",
-          cause: "docker machines capture no disks; there is nothing to restore",
+          cause: "docker devices capture no disks; there is nothing to restore",
         }),
       ),
   } satisfies ProvisioningService);

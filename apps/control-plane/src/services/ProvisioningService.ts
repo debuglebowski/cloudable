@@ -41,14 +41,14 @@ export type Provider = "azure" | "docker" | "fake";
 /**
  * Optional endpoint malware protection an organisation can ask for. `none` is the
  * default: nothing is installed and nothing is reported. `defender` installs Microsoft
- * Defender for Endpoint through the cloud provider's VM extension when the machine is
+ * Defender for Endpoint through the cloud provider's VM extension when the device is
  * built. Read from the org setting `security.malwareProtection` by the caller, so the
  * adapter stays free of the database.
  */
 export type MalwareProtection = "none" | "defender";
 
-export interface MachineDescriptor {
-  machineId: string;
+export interface DeviceDescriptor {
+  deviceId: string;
   orgId: string;
   provider: Provider;
   /** `null` for providers with no region concept (docker/fake) — only `azure` reads this. */
@@ -58,37 +58,37 @@ export interface MachineDescriptor {
    * Human-readable label — feeds a readable prefix onto the real Azure
    * resource names (`ProvisioningService.azure.ts`'s `namesFor`) when
    * present. Optional for the same reason `image` below is: the reconcile
-   * loop's `DesiredMachineState` (`reconcile/types.ts`) has no name field
-   * yet — the real, wired caller (`MachineService.create`) always supplies
+   * loop's `DesiredDeviceState` (`reconcile/types.ts`) has no name field
+   * yet — the real, wired caller (`DeviceService.create`) always supplies
    * it.
    */
   name?: string;
   /**
-   * The machine's declared OS image (e.g. "ubuntu-22.04"). Optional: the
-   * reconcile loop's `DesiredMachineState` (`reconcile/types.ts`) has no
+   * The device's declared OS image (e.g. "ubuntu-22.04"). Optional: the
+   * reconcile loop's `DesiredDeviceState` (`reconcile/types.ts`) has no
    * image field yet (unwired, provisional — see that file), so this can't
    * be required without rippling into that unrelated, still-dead code
-   * path. `MachineService.create` (the real, wired caller) always supplies
+   * path. `DeviceService.create` (the real, wired caller) always supplies
    * it.
    */
   image?: string;
   /**
-   * The declared package manifest to provision the machine with, as plain
+   * The declared package manifest to provision the device with, as plain
    * entry strings (e.g. "docker", "nodejs 20").
-   * Resolved from the org → profile → machine manifest chain at creation
-   * time (see `MachineService.create`) — a brand-new machine has no
-   * machine-level overrides yet, so this is the org (+ profile) manifest.
+   * Resolved from the org → profile → device manifest chain at creation
+   * time (see `DeviceService.create`) — a brand-new device has no
+   * device-level overrides yet, so this is the org (+ profile) manifest.
    */
   packages?: ReadonlyArray<string>;
   /** See `MalwareProtection`. Absent means `none`. */
   malwareProtection?: MalwareProtection;
   /**
    * A snapshot's captured DATA disk (`CapturedDisk.externalId`, a full ARM snapshot
-   * resource id) to build this machine's data disk from, instead of an empty one.
+   * resource id) to build this device's data disk from, instead of an empty one.
    *
-   * This is how "restore into a new machine" works: the machine is created normally —
+   * This is how "restore into a new device" works: the device is created normally —
    * same catalog validation, same fresh OS from `image`, same new identity — and only
-   * `/home` comes from the snapshot. The OS disk is NEVER cloned, so a restored machine
+   * `/home` comes from the snapshot. The OS disk is NEVER cloned, so a restored device
    * inherits no host keys or on-disk identity from the one it came from.
    *
    * Nothing else in the guest needs to change: `homeVolumeSection` skips `mkfs` when
@@ -104,39 +104,39 @@ export interface MachineDescriptor {
  * port method was added instead of composing `archive` + `create`.
  */
 /**
- * Overwrite an EXISTING machine's data disk with a copy of a snapshot's, and bring the
- * machine back on a fresh OS disk from `image`.
+ * Overwrite an EXISTING device's data disk with a copy of a snapshot's, and bring the
+ * device back on a fresh OS disk from `image`.
  *
- * Distinct from `MachineDescriptor.dataDiskSourceSnapshotId`, which builds a brand-new
- * machine: this one targets a machine that already has a row, and may or may not still
- * have infrastructure — a live machine has all of it, one that `archive()` tore down has
- * none. The adapter probes rather than being told which, deliberately: `machines.state`
+ * Distinct from `DeviceDescriptor.dataDiskSourceSnapshotId`, which builds a brand-new
+ * device: this one targets a device that already has a row, and may or may not still
+ * have infrastructure — a live device has all of it, one that `archive()` tore down has
+ * none. The adapter probes rather than being told which, deliberately: `devices.state`
  * and provider reality demonstrably disagree (see this adapter's own note on the
  * 2026-09-12 incident where a row read archived while its VM was still running), and a
- * caller-side branch on state would reconfigure a live machine's OS disk.
+ * caller-side branch on state would reconfigure a live device's OS disk.
  */
 export interface RestoreDataDiskDescriptor {
-  machineId: string;
+  deviceId: string;
   orgId: string;
   provider: Provider;
   region: string | null;
   sizeSku: string;
-  /** The machine's own DECLARED image (`machines.image`). Never the snapshot's OS — that
+  /** The device's own DECLARED image (`devices.image`). Never the snapshot's OS — that
    * is not cloned here, ever. */
   image: string;
-  /** Required in practice, optional only to match `MachineDescriptor`. A machine whose
+  /** Required in practice, optional only to match `DeviceDescriptor`. A device whose
    * infrastructure `archive()` deleted has no VM left to resolve names from, so its
-   * replacement is named by `namesFor(machineId, name)` — omitting it takes the id-only
-   * branch and silently renames every resource of a revived machine. */
+   * replacement is named by `namesFor(deviceId, name)` — omitting it takes the id-only
+   * branch and silently renames every resource of a revived device. */
   name?: string;
-  /** Accepted for symmetry with `MachineDescriptor`, and normally omitted: cloud-init
+  /** Accepted for symmetry with `DeviceDescriptor`, and normally omitted: cloud-init
    * puts these in `CLOUDABLE_PACKAGES` on the agent's systemd unit, which nothing reads,
-   * and the manifest is a permission list that nothing converges a machine towards
-   * (invariant 4). A restored machine installs nothing on boot. */
+   * and the manifest is a permission list that nothing converges a device towards
+   * (invariant 4). A restored device installs nothing on boot. */
   packages?: ReadonlyArray<string>;
   /** See `MalwareProtection`. Absent means `none`. */
   malwareProtection?: MalwareProtection;
-  /** The machine's current `externalResourceId`, `null` if unknown — same contract and
+  /** The device's current `externalResourceId`, `null` if unknown — same contract and
    * same tag-based self-healing as `archive`/`reconcile`/`restart`/`reimage`. */
   externalId: string | null;
   /** `CapturedDisk.externalId` of the snapshot's `kind: "data"` entry. Exactly one disk;
@@ -150,7 +150,7 @@ export interface RestoreDataDiskDescriptor {
 }
 
 export interface ReimageDescriptor {
-  machineId: string;
+  deviceId: string;
   orgId: string;
   provider: Provider;
   region: string | null;
@@ -158,39 +158,39 @@ export interface ReimageDescriptor {
   targetImage: string;
   /** See `MalwareProtection`. Absent means `none`. */
   malwareProtection?: MalwareProtection;
-  /** The machine's current `externalResourceId` — reimage isn't a new logical
-   * machine, so both finding the old VM to delete AND naming its replacement
+  /** The device's current `externalResourceId` — reimage isn't a new logical
+   * device, so both finding the old VM to delete AND naming its replacement
    * reuse the identity this resolves to (see `ProvisioningService.azure.ts`'s
    * `resolveVmNames`), rather than minting a fresh name. No separate `name`
    * field: unlike `create`, nothing here needs to invent a brand-new name. */
   externalId: string | null;
 }
 
-export interface MachineStatus {
-  machineId: string;
+export interface DeviceStatus {
+  deviceId: string;
   /**
-   * `stopped` is a machine that is deliberately off, not a fault. `machines.state`
+   * `stopped` is a device that is deliberately off, not a fault. `devices.state`
    * has carried that value since the schema was written and the console has a badge
    * for it, but no adapter ever produced it: the azure adapter reported every power
-   * state other than `running` as `error`, so a deallocated machine showed up in the
+   * state other than `running` as `error`, so a deallocated device showed up in the
    * console as "Error — provider reconcile reported state error". Observed in
-   * production on 2026-09-12, on machines a failed archive had deallocated.
+   * production on 2026-09-12, on devices a failed archive had deallocated.
    */
   state: "provisioning" | "running" | "stopped" | "archived" | "missing" | "error";
   externalId: string | null;
   /**
-   * Packages/software actually observed running on the machine as of this
+   * Packages/software actually observed running on the device as of this
    * status report. Undefined when the provider can't report package-level
    * detail. Reporting facts here must never itself decide what's out of
    * policy — comparing this against desired state to find undeclared
    * software is the reconciliation loop's job
-   * (`src/reconcile/reconcile-machine.ts`), not this port's.
+   * (`src/reconcile/reconcile-device.ts`), not this port's.
    */
   reportedPackages?: ReadonlyArray<string>;
 }
 
 /**
- * Port for provisioning cloud machines. `reconcile` only ever reports
+ * Port for provisioning cloud devices. `reconcile` only ever reports
  * status — reconcile only closes gaps, removing undeclared software but
  * never installing, and drift is flagged, never auto-corrected, so no
  * implementation of this port should install or correct anything from
@@ -199,36 +199,36 @@ export interface MachineStatus {
  * `reimage` (added by unit 18): OS upgrade is reimage, remount persistent
  * volume, reinstall declared packages. Modeled as its own method
  * rather than `archive` + `create` because `archive` carries archive-lifecycle
- * semantics (retention clock, `machine.archived`, offboarding sub-states)
+ * semantics (retention clock, `device.archived`, offboarding sub-states)
  * that don't apply to an in-place OS upgrade of a
- * still-owned, still-live machine. This changes a shared interface — every
+ * still-owned, still-live device. This changes a shared interface — every
  * implementation (`.fake.ts`, `.azure.ts`) is updated alongside it.
  *
  * `restart`: reboots the underlying compute in place — same still-owned,
- * still-live machine, same identity/attestation, just the running process
+ * still-live device, same identity/attestation, just the running process
  * cycled. Modeled as its own method for the same reason `reimage` is: not
  * `archive` + `create` (that's destroy + recreate, a much bigger operation
  * that would also mint a fresh attestation identity for no reason here).
  *
  * `archive`/`reconcile`/`restart` take `provider` explicitly rather than
- * looking it up themselves — every real call site already has the machine
+ * looking it up themselves — every real call site already has the device
  * row loaded (it needs it for other reasons anyway), so this keeps
  * `ProvisioningService.switchable.ts`'s dispatcher a pure closure with no DB
  * dependency of its own. `create`/`reimage` don't need a separate parameter
  * since their descriptor already carries `provider`.
  *
- * `archive`/`reconcile`/`restart` take `externalId` (the machine's current
+ * `archive`/`reconcile`/`restart` take `externalId` (the device's current
  * `externalResourceId`, `null` if not yet known) rather than a `name` — every
- * real call site already has the machine row loaded, same as `provider`
+ * real call site already has the device row loaded, same as `provider`
  * above. This used to be an optional `name?: string`, which the azure
  * adapter recomputed a resource name from (`namesFor`) to find the VM again.
- * That was a real, live footgun: two call sites (`reconcile-machine.ts`,
+ * That was a real, live footgun: two call sites (`reconcile-device.ts`,
  * `domain/archive/archive.ts`) forgot to pass it, silently computing the
- * *wrong* name and 404ing against Azure — `reconcile-machine.ts`'s left the
- * whole reconcile loop permanently unable to promote any named Azure machine
+ * *wrong* name and 404ing against Azure — `reconcile-device.ts`'s left the
+ * whole reconcile loop permanently unable to promote any named Azure device
  * out of "provisioning"; `archive.ts`'s was worse, since a 404 there is
  * treated as "already gone" and silently left the real VM running forever
- * while marking the machine archived. Recomputing a name from scratch at
+ * while marking the device archived. Recomputing a name from scratch at
  * every call site duplicates logic and has no compiler or runtime check that
  * it lands on the same name `create()` actually used. Looking up the stored
  * `externalResourceId` instead removes the guesswork entirely: it's the
@@ -246,7 +246,7 @@ export interface MachineStatus {
 export type SnapshotScope = "full" | "shallow";
 
 export interface SnapshotDescriptor {
-  machineId: string;
+  deviceId: string;
   provider: Provider;
   externalId: string | null;
   scope: SnapshotScope;
@@ -255,7 +255,7 @@ export interface SnapshotDescriptor {
    * provider is called so the provider can put it in the resource name.
    *
    * Without it the azure adapter named every snapshot `<disk>-snap`, which is the same
-   * name every time for a given machine — so a machine's second snapshot silently
+   * name every time for a given device — so a device's second snapshot silently
    * overwrote its first via beginCreateOrUpdate. Observed on 2026-09-15: an upgrade
    * snapshot and an archive snapshot twenty minutes apart left two rows in the database
    * pointing at one pair of Azure resources. The deterministic name was survivable only
@@ -264,10 +264,10 @@ export interface SnapshotDescriptor {
    */
   snapshotId: string;
   /**
-   * Stop the machine before copying its disks.
+   * Stop the device before copying its disks.
    *
    * An archive can afford this and gets a clean, quiesced copy for it. An upgrade
-   * cannot — the machine has to stay up until `reimage` replaces it — so its
+   * cannot — the device has to stay up until `reimage` replaces it — so its
    * pre-upgrade snapshot is crash-consistent: the same guarantee as pulling the power
    * cord. ext4 journals, so it recovers, but it is not equivalent to a quiesced copy.
    * Explicit at the call site rather than buried in an adapter, because it is the kind
@@ -297,9 +297,9 @@ export interface SnapshotReadGrant {
 }
 
 export interface ProvisioningService {
-  create(desc: MachineDescriptor): Effect.Effect<MachineStatus, ProvisioningError>;
+  create(desc: DeviceDescriptor): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
-   * Copy the machine's disks and report what was copied.
+   * Copy the device's disks and report what was copied.
    *
    * Added because `createSnapshot` wrote a database row and nothing else: it never
    * called this port — `domain/archive/snapshot.ts` did not even import it — and
@@ -376,18 +376,18 @@ export interface ProvisioningService {
     diskExternalId: string;
   }): Effect.Effect<void, ProvisioningError>;
   archive(
-    machineId: string,
+    deviceId: string,
     provider: Provider,
     externalId: string | null,
-  ): Effect.Effect<MachineStatus, ProvisioningError>;
+  ): Effect.Effect<DeviceStatus, ProvisioningError>;
   reconcile(
-    machineId: string,
+    deviceId: string,
     provider: Provider,
     externalId: string | null,
-  ): Effect.Effect<MachineStatus, ProvisioningError>;
-  reimage(desc: ReimageDescriptor): Effect.Effect<MachineStatus, ProvisioningError>;
+  ): Effect.Effect<DeviceStatus, ProvisioningError>;
+  reimage(desc: ReimageDescriptor): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
-   * Put a snapshot's data disk back onto an existing machine. See
+   * Put a snapshot's data disk back onto an existing device. See
    * `RestoreDataDiskDescriptor`.
    *
    * Named `restoreDataDisk`, not `restore`: only the data disk is restored. `config` and
@@ -399,43 +399,43 @@ export interface ProvisioningService {
    * carries archive-lifecycle meaning, and the second deliberately PRESERVES the data disk
    * this operation exists to replace.
    */
-  restoreDataDisk(desc: RestoreDataDiskDescriptor): Effect.Effect<MachineStatus, ProvisioningError>;
+  restoreDataDisk(desc: RestoreDataDiskDescriptor): Effect.Effect<DeviceStatus, ProvisioningError>;
   restart(
-    machineId: string,
+    deviceId: string,
     provider: Provider,
     externalId: string | null,
-  ): Effect.Effect<MachineStatus, ProvisioningError>;
+  ): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
-   * Changes the machine's size. On Azure: deallocate, set the new size, and start again if it
+   * Changes the device's size. On Azure: deallocate, set the new size, and start again if it
    * was running. Disks, identity and network stay. Fails with `provider_error` where the
    * provider cannot do it.
    */
   resize(input: {
-    machineId: string;
+    deviceId: string;
     provider: Provider;
     externalId: string | null;
     sizeSku: string;
     wasRunning: boolean;
-  }): Effect.Effect<MachineStatus, ProvisioningError>;
+  }): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
-   * Turns the machine off to save money. On Azure: deallocate, so no compute is billed.
-   * Disks, network and managed identity stay. Returns `stopped`. A machine that is already
+   * Turns the device off to save money. On Azure: deallocate, so no compute is billed.
+   * Disks, network and managed identity stay. Returns `stopped`. A device that is already
    * off succeeds.
    */
   stop(input: {
-    machineId: string;
+    deviceId: string;
     provider: Provider;
     externalId: string | null;
-  }): Effect.Effect<MachineStatus, ProvisioningError>;
+  }): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
-   * Turns a stopped machine back on, exactly as it was. Returns `running`. A machine that
+   * Turns a stopped device back on, exactly as it was. Returns `running`. A device that
    * is already on succeeds.
    */
   start(input: {
-    machineId: string;
+    deviceId: string;
     provider: Provider;
     externalId: string | null;
-  }): Effect.Effect<MachineStatus, ProvisioningError>;
+  }): Effect.Effect<DeviceStatus, ProvisioningError>;
   /**
    * Hourly CPU use, and for a burstable size its CPU credits, over the last `hours`, as the
    * provider measures them. Null where the provider has no such numbers (docker, fake).
@@ -447,7 +447,7 @@ export interface ProvisioningService {
   }): Effect.Effect<ComputeMetrics | null, ProvisioningError>;
 }
 
-/** One hour of a machine's CPU, as the provider measured it. */
+/** One hour of a device's CPU, as the provider measured it. */
 export interface ComputeMetricsPoint {
   /** Start of the hour, ISO 8601. */
   at: string;

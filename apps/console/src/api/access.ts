@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import type { BadgeProps } from "@/components/ui/badge";
 import { apiGet, apiPost } from "@/lib/api-client";
-import { listMachines } from "./machines";
+import { listDevices } from "./devices";
 import { listPeople } from "./people-directory";
 
 // ---------------------------------------------------------------------------
@@ -13,9 +13,9 @@ import { listPeople } from "./people-directory";
 // .ts` (units 12/17), including two list endpoints
 // (`listSessions`/`elevations.list`) added specifically for this page — the
 // real backend originally had no way to list either beyond a single item by
-// id. `personName`/`machineScopeLabel` are resolved client-side against the
-// real `/api/v1/people` and machines lists; sessions/elevations already come
-// back with `machineName` pre-joined server-side.
+// id. `personName`/`deviceScopeLabel` are resolved client-side against the
+// real `/api/v1/people` and devices lists; sessions/elevations already come
+// back with `deviceName` pre-joined server-side.
 //
 // No call here sends `orgId` or `personId`: every endpoint this file touches
 // derives both from the caller's own session (`http/middleware/auth.ts`).
@@ -27,7 +27,7 @@ import { listPeople } from "./people-directory";
 export interface LiveCertificate {
   id: string;
   personName: string;
-  machineScopeLabel: string;
+  deviceScopeLabel: string;
   fingerprint: string;
   issuedAt: string;
   expiresAt: string;
@@ -36,11 +36,11 @@ export interface LiveCertificate {
 export interface ActiveSession {
   id: string;
   personName: string;
-  /** Needed to address the session's own page, which lives under the machine now
-   * (`/machines/$machineId/sessions/$sessionId/...`), and to filter this list down to one
-   * machine for its Sessions tab. It was on the wire all along and dropped in the map. */
-  machineId: string;
-  machineName: string;
+  /** Needed to address the session's own page, which lives under the device now
+   * (`/devices/$deviceId/sessions/$sessionId/...`), and to filter this list down to one
+   * device for its Sessions tab. It was on the wire all along and dropped in the map. */
+  deviceId: string;
+  deviceName: string;
   method: SessionMethod;
   osUser: string;
   startedAt: string;
@@ -49,7 +49,7 @@ export interface ActiveSession {
 export interface ElevationGrant {
   id: string;
   personName: string;
-  machineName: string;
+  deviceName: string;
   level: "file_recovery" | "shell";
   reason: string;
   status: "requested" | "granted" | "expired" | "denied";
@@ -63,7 +63,7 @@ export const ELEVATION_LEVEL_LABEL: Record<ElevationGrant["level"], string> = {
 
 export const ELEVATION_LEVEL_BADGE_VARIANT: Record<ElevationGrant["level"], BadgeProps["variant"]> =
   {
-    // Shell can read injected secrets on a live machine — call that out
+    // Shell can read injected secrets on a live device — call that out
     // visually the same way a failed control does, via the `drift`
     // badge variant, rather than inventing a new one.
     file_recovery: "secondary",
@@ -83,7 +83,7 @@ export const ELEVATION_STATUS_BADGE_VARIANT: Record<
 interface CertificateSummaryWire {
   id: string;
   personId: string;
-  machineScope: "all" | string[];
+  deviceScope: "all" | string[];
   fingerprint: string;
   issuedAt: string;
   expiresAt: string;
@@ -93,8 +93,8 @@ interface CertificateSummaryWire {
 
 interface SessionSummaryWire {
   id: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   personId: string;
   method: SessionMethod;
   osUser: string;
@@ -104,8 +104,8 @@ interface SessionSummaryWire {
 interface ElevationListItemWire {
   id: string;
   personId: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   level: "file_recovery" | "shell";
   reason: string;
   status: "requested" | "granted" | "expired" | "denied";
@@ -113,19 +113,19 @@ interface ElevationListItemWire {
 }
 
 async function fetchLiveCertificates(): Promise<LiveCertificate[]> {
-  const [res, people, machines] = await Promise.all([
+  const [res, people, devices] = await Promise.all([
     apiGet<{ certificates: CertificateSummaryWire[] }>("/api/v1/access/certificates"),
     listPeople(),
-    listMachines(),
+    listDevices(),
   ]);
-  const machineName = (id: string) => machines.find((m) => m.id === id)?.name ?? id;
+  const deviceName = (id: string) => devices.find((m) => m.id === id)?.name ?? id;
   return res.certificates
     .filter((c) => c.revokedAt == null && new Date(c.expiresAt).getTime() > Date.now())
     .map((c) => ({
       id: c.id,
       personName: people.find((p) => p.id === c.personId)?.email ?? c.personId,
-      machineScopeLabel:
-        c.machineScope === "all" ? "All machines" : c.machineScope.map(machineName).join(", "),
+      deviceScopeLabel:
+        c.deviceScope === "all" ? "All devices" : c.deviceScope.map(deviceName).join(", "),
       fingerprint: c.fingerprint,
       issuedAt: c.issuedAt,
       expiresAt: c.expiresAt,
@@ -144,8 +144,8 @@ async function fetchActiveSessions(): Promise<ActiveSession[]> {
   return res.sessions.map((s) => ({
     id: s.id,
     personName: people.find((p) => p.id === s.personId)?.email ?? s.personId,
-    machineId: s.machineId,
-    machineName: s.machineName,
+    deviceId: s.deviceId,
+    deviceName: s.deviceName,
     method: s.method,
     osUser: s.osUser,
     startedAt: s.startedAt,
@@ -164,7 +164,7 @@ async function fetchElevations(): Promise<ElevationGrant[]> {
   return res.elevations.map((e) => ({
     id: e.id,
     personName: people.find((p) => p.id === e.personId)?.email ?? e.personId,
-    machineName: e.machineName,
+    deviceName: e.deviceName,
     level: e.level,
     reason: e.reason,
     status: e.status,
@@ -192,15 +192,15 @@ export function useActiveSessions() {
   });
 }
 
-/** One machine's live sessions, sharing `useActiveSessions()`'s cache entry via `select`
- * rather than issuing a second fetch — the same shape `useMachineSnapshots` uses. The
+/** One device's live sessions, sharing `useActiveSessions()`'s cache entry via `select`
+ * rather than issuing a second fetch — the same shape `useDeviceSnapshots` uses. The
  * fleet-wide list stays on the Access page: "who is connected right now, anywhere" is a
- * question you ask under time pressure and must not have to walk machines to answer. */
-export function useMachineSessions(machineId: string) {
+ * question you ask under time pressure and must not have to walk devices to answer. */
+export function useDeviceSessions(deviceId: string) {
   return useQuery({
     queryKey: accessKeys.sessions(),
     queryFn: fetchActiveSessions,
-    select: (sessions) => sessions.filter((s) => s.machineId === machineId),
+    select: (sessions) => sessions.filter((s) => s.deviceId === deviceId),
   });
 }
 
@@ -268,7 +268,7 @@ export interface MintedSession {
  *
  * `targetOsUser` is gone for the same reason, and it was not hypothetical: this dialog
  * sent `"root"`, and the server took it, so every web terminal session was a root shell.
- * The machine's one Unix user is now derived server-side like the rest. */
+ * The device's one Unix user is now derived server-side like the rest. */
 async function mintSessionRequest(input: MintSessionInput): Promise<MintedSession> {
   return apiPost<MintedSession>("/api/v1/access/sessions", {
     targetMachineId: input.targetMachineId,
@@ -293,7 +293,7 @@ export function useMintSession() {
 }
 
 export interface RequestElevationInput {
-  machineId: string;
+  deviceId: string;
   level: ElevationGrant["level"];
   reason: string;
 }
@@ -302,7 +302,7 @@ export interface RequestElevationInput {
  * whoever is signed in, never a client-supplied id (see `http/middleware/auth.ts`). */
 async function requestElevationRequest(input: RequestElevationInput): Promise<void> {
   await apiPost("/api/v1/elevations", {
-    machineId: input.machineId,
+    deviceId: input.deviceId,
     level: input.level,
     reason: input.reason,
   });

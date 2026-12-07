@@ -12,17 +12,17 @@
 // Exercises the full loop end to end: insert a fake previous-state row,
 // call `runDiffAndPublish` with a reported state that differs, and confirm
 // exactly the expected events landed in the `events` table with the right
-// `orgId`/`machineId`/`correlationId`, then confirm `lastReportedState`
+// `orgId`/`deviceId`/`correlationId`, then confirm `lastReportedState`
 // was persisted as the new baseline.
 import { afterAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, machines, orgs } from "@cloudable/schema";
+import { events, devices, orgs } from "@cloudable/schema";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
 import { Db } from "../db/layer";
-import type { MachineReportedState } from "../domain/machine/types";
+import type { DeviceReportedState } from "../domain/device/types";
 import { EventBus } from "./EventBus";
 import { ReconcileDiffError, runDiffAndPublish } from "./reconcile-diff";
 
@@ -54,11 +54,11 @@ describe("runDiffAndPublish (integration)", () => {
       runningAccessMethods: [] as string[],
     };
 
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
-        name: "diff-test-machine",
+        name: "diff-test-device",
         provider: "fake",
         region: "eastus",
         sizeSku: "Standard_B2s",
@@ -66,11 +66,11 @@ describe("runDiffAndPublish (integration)", () => {
         state: "provisioning",
         lastReportedState: previousState,
       })
-      .returning({ id: machines.id });
-    if (!machine) throw new Error("machine insert returned no row");
+      .returning({ id: devices.id });
+    if (!device) throw new Error("device insert returned no row");
 
     try {
-      const reported: MachineReportedState = {
+      const reported: DeviceReportedState = {
         state: "running",
         packagesHash: "hash-2",
         undeclaredPackages: ["nginx"],
@@ -79,42 +79,42 @@ describe("runDiffAndPublish (integration)", () => {
         agentVersion: "1.2.3",
       };
 
-      await Effect.runPromise(Effect.provide(runDiffAndPublish(machine.id, reported), TestLayer));
+      await Effect.runPromise(Effect.provide(runDiffAndPublish(device.id, reported), TestLayer));
 
       const persisted = await db
         .select({
-          lastReportedState: machines.lastReportedState,
-          lastVerifiedAt: machines.lastVerifiedAt,
+          lastReportedState: devices.lastReportedState,
+          lastVerifiedAt: devices.lastVerifiedAt,
         })
-        .from(machines)
-        .where(eq(machines.id, machine.id));
+        .from(devices)
+        .where(eq(devices.id, device.id));
       expect(persisted[0]?.lastReportedState).toEqual(reported);
       expect(persisted[0]?.lastVerifiedAt).not.toBeNull();
 
       const rows = await db
         .select()
         .from(events)
-        .where(and(eq(events.machineId, machine.id), eq(events.orgId, org.id)))
+        .where(and(eq(events.deviceId, device.id), eq(events.orgId, org.id)))
         .orderBy(asc(events.type));
 
       expect(rows).toHaveLength(2);
 
-      const driftDetected = rows.find((row) => row.type === "machine.drift_detected");
-      const stateReported = rows.find((row) => row.type === "machine.state_reported");
+      const driftDetected = rows.find((row) => row.type === "device.drift_detected");
+      const stateReported = rows.find((row) => row.type === "device.state_reported");
       if (!driftDetected || !stateReported) {
-        throw new Error("expected both machine.drift_detected and machine.state_reported rows");
+        throw new Error("expected both device.drift_detected and device.state_reported rows");
       }
 
       // Both events came from one `runDiffAndPublish` call, so they share a
-      // correlation id, and both carry this machine's org/machine ids.
+      // correlation id, and both carry this device's org/device ids.
       const correlationId = stateReported.correlationId;
       expect(correlationId).toBeTruthy();
       for (const row of rows) {
         expect(row.orgId).toBe(org.id);
-        expect(row.machineId).toBe(machine.id);
+        expect(row.deviceId).toBe(device.id);
         expect(row.correlationId).toBe(correlationId);
         expect(row.actorType).toBe("agent");
-        expect(row.actorId).toBe(machine.id);
+        expect(row.actorId).toBe(device.id);
         expect(row.schemaVersion).toBe(1);
         // The real ULID assigned by EventBus.publish, not deriveEvents's placeholder.
         expect(row.id).not.toBe("");
@@ -136,22 +136,22 @@ describe("runDiffAndPublish (integration)", () => {
 
       // Calling again with an identical report is a no-op reconcile: zero
       // additional events.
-      await Effect.runPromise(Effect.provide(runDiffAndPublish(machine.id, reported), TestLayer));
-      const rowsAfterNoop = await db.select().from(events).where(eq(events.machineId, machine.id));
+      await Effect.runPromise(Effect.provide(runDiffAndPublish(device.id, reported), TestLayer));
+      const rowsAfterNoop = await db.select().from(events).where(eq(events.deviceId, device.id));
       expect(rowsAfterNoop).toHaveLength(2);
     } finally {
       // Test-fixture cleanup only — never how production code touches the
       // append-only `events` table (that's exclusively `EventBus.publish`).
       // This just keeps the shared dev database tidy across
       // repeated runs of this integration test.
-      await db.delete(events).where(eq(events.machineId, machine.id));
-      await db.delete(machines).where(eq(machines.id, machine.id));
+      await db.delete(events).where(eq(events.deviceId, device.id));
+      await db.delete(devices).where(eq(devices.id, device.id));
       await db.delete(orgs).where(eq(orgs.id, org.id));
     }
   });
 
-  test("unknown machineId fails with machine_not_found and publishes nothing", async () => {
-    const reported: MachineReportedState = {
+  test("unknown deviceId fails with device_not_found and publishes nothing", async () => {
+    const reported: DeviceReportedState = {
       state: "running",
       packagesHash: "hash-1",
       undeclaredPackages: [],
@@ -170,7 +170,7 @@ describe("runDiffAndPublish (integration)", () => {
     expect(result._tag).toBe("Left");
     if (result._tag === "Left") {
       expect(result.left).toBeInstanceOf(ReconcileDiffError);
-      expect(result.left.reason).toBe("machine_not_found");
+      expect(result.left.reason).toBe("device_not_found");
     }
   });
 });

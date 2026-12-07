@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type * as schema from "@cloudable/schema";
-import { complianceFindingState, machines, orgs, people, upgradeAttempts } from "@cloudable/schema";
+import { complianceFindingState, devices, orgs, people, upgradeAttempts } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -28,7 +28,7 @@ const sampleRows: ControlFindingRow[] = [
     framework: "ISO 27001 A.9",
     checkId: "access-revoked-on-offboarding",
     checkLabel: "Access revoked on offboarding",
-    machineId: "machine-1",
+    deviceId: "device-1",
     firstSeenAt: new Date("2026-01-01T00:00:00Z"),
     ageDays: 3,
     severity: "high",
@@ -38,9 +38,9 @@ const sampleRows: ControlFindingRow[] = [
     controlId: "asset-management",
     controlLabel: "Asset management",
     framework: "ISO 27001 A.8",
-    checkId: "machines-reporting",
-    checkLabel: "Machines are reporting",
-    machineId: "machine-2",
+    checkId: "devices-reporting",
+    checkLabel: "Devices are reporting",
+    deviceId: "device-2",
     firstSeenAt: new Date("2026-01-02T00:00:00Z"),
     ageDays: 1,
     severity: "low",
@@ -54,7 +54,7 @@ describe("evidence-export CSVs (pure rendering)", () => {
     const [header, ...lines] = csv.trim().split("\r\n");
 
     expect(header).toBe(
-      "control,control_label,framework,check,check_label,machine_id,first_seen_at,open_days,severity,detail",
+      "control,control_label,framework,check,check_label,device_id,first_seen_at,open_days,severity,detail",
     );
     expect(lines).toHaveLength(2);
     // The two rows' severities differ — sourced per-check, not one constant
@@ -67,7 +67,7 @@ describe("evidence-export CSVs (pure rendering)", () => {
     const csv = openFindingsCsv(sampleRows);
     const [header, ...lines] = csv.trim().split("\r\n");
 
-    expect(header).toBe("control,check,machine_id,severity,open_since");
+    expect(header).toBe("control,check,device_id,severity,open_since");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain(",high,");
     expect(lines[1]).toContain(",low,");
@@ -93,12 +93,12 @@ describe("evidence-export (live DB)", () => {
     while (testOrgIds.length > 0) {
       const orgId = testOrgIds.pop();
       if (!orgId) continue;
-      // Dependency order: complianceFindingState/upgradeAttempts/machines/people
+      // Dependency order: complianceFindingState/upgradeAttempts/devices/people
       // reference (or are scoped to) the org, so they're cleared before the org
       // row itself. Never touches `events` — nothing here writes to it.
       await db.delete(complianceFindingState).where(eq(complianceFindingState.orgId, orgId));
       await db.delete(upgradeAttempts).where(eq(upgradeAttempts.orgId, orgId));
-      await db.delete(machines).where(eq(machines.orgId, orgId));
+      await db.delete(devices).where(eq(devices.orgId, orgId));
       await db.delete(people).where(eq(people.orgId, orgId));
       await db.delete(orgs).where(eq(orgs.id, orgId));
     }
@@ -113,9 +113,9 @@ describe("evidence-export (live DB)", () => {
   test("collectOpenFindingsByControl sources severity per-check, not one constant for every row", async () => {
     const orgId = await freshOrg();
 
-    // Machine A: no owner -> triggers `active-owner` (severity "medium").
-    // lastVerifiedAt is fresh so it doesn't also trigger `machines-reporting`.
-    await db.insert(machines).values({
+    // Device A: no owner -> triggers `active-owner` (severity "medium").
+    // lastVerifiedAt is fresh so it doesn't also trigger `devices-reporting`.
+    await db.insert(devices).values({
       orgId,
       ownerPersonId: null,
       name: "no-owner",
@@ -127,8 +127,8 @@ describe("evidence-export (live DB)", () => {
       lastVerifiedAt: new Date(),
     });
 
-    // Machine B: owned by an active person, but hasn't reported in well over
-    // the 5-minute staleness threshold -> triggers `machines-reporting`
+    // Device B: owned by an active person, but hasn't reported in well over
+    // the 5-minute staleness threshold -> triggers `devices-reporting`
     // (severity "low"), not `active-owner`.
     const owner = mustFirst(
       await db
@@ -136,7 +136,7 @@ describe("evidence-export (live DB)", () => {
         .values({ orgId, email: `${crypto.randomUUID()}@acme.test`, active: true })
         .returning(),
     );
-    await db.insert(machines).values({
+    await db.insert(devices).values({
       orgId,
       ownerPersonId: owner.id,
       name: "stale",
@@ -153,7 +153,7 @@ describe("evidence-export (live DB)", () => {
     );
 
     const activeOwnerRow = rows.find((row) => row.checkId === "active-owner");
-    const reportingRow = rows.find((row) => row.checkId === "machines-reporting");
+    const reportingRow = rows.find((row) => row.checkId === "devices-reporting");
 
     expect(activeOwnerRow?.severity).toBe("medium");
     expect(reportingRow?.severity).toBe("low");
@@ -165,11 +165,11 @@ describe("evidence-export (live DB)", () => {
   test("assetInventoryCsv derives encryption_status from provider, patch_status from upgrade history, and hardening_baseline from the reported stamp", async () => {
     const orgId = await freshOrg();
 
-    // Fake machine, never upgraded: no platform encryption guarantee, and no
+    // Fake device, never upgraded: no platform encryption guarantee, and no
     // upgrade_attempts row at all.
     const neverUpgraded = mustFirst(
       await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId,
           ownerPersonId: null,
@@ -184,10 +184,10 @@ describe("evidence-export (live DB)", () => {
         .returning(),
     );
 
-    // Azure machine, most recent upgrade attempt succeeded.
+    // Azure device, most recent upgrade attempt succeeded.
     const upToDate = mustFirst(
       await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId,
           ownerPersonId: null,
@@ -204,7 +204,7 @@ describe("evidence-export (live DB)", () => {
     );
     await db.insert(upgradeAttempts).values({
       orgId,
-      machineId: upToDate.id,
+      deviceId: upToDate.id,
       previousImage: "ubuntu-22.04",
       targetImage: "ubuntu-24.04",
       outcome: "success",
@@ -213,11 +213,11 @@ describe("evidence-export (live DB)", () => {
       nextEligibleAt: new Date(Date.now() + 1000),
     });
 
-    // Fake machine whose most recent upgrade attempt failed and rolled back —
+    // Fake device whose most recent upgrade attempt failed and rolled back —
     // still on its previous image.
     const upgradeFailed = mustFirst(
       await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId,
           ownerPersonId: null,
@@ -233,7 +233,7 @@ describe("evidence-export (live DB)", () => {
     );
     await db.insert(upgradeAttempts).values({
       orgId,
-      machineId: upgradeFailed.id,
+      deviceId: upgradeFailed.id,
       previousImage: "ubuntu-22.04",
       targetImage: "ubuntu-24.04",
       outcome: "rolled_back",
@@ -248,11 +248,11 @@ describe("evidence-export (live DB)", () => {
     const [header, ...lines] = csv.trim().split("\r\n");
 
     expect(header).toBe(
-      "machine_id,machine_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high",
+      "device_id,device_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high",
     );
     expect(lines).toHaveLength(3);
 
-    const line = (machineId: string) => lines.find((l) => l?.startsWith(`${machineId},`));
+    const line = (deviceId: string) => lines.find((l) => l?.startsWith(`${deviceId},`));
     expect(line(neverUpgraded.id)).toContain(",unknown,");
     expect(line(neverUpgraded.id)?.endsWith(",never_upgraded,none,disabled,,0,0")).toBe(true);
     expect(line(upToDate.id)).toContain(",encrypted_at_rest,");

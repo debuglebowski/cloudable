@@ -13,7 +13,7 @@
 // here: `targetOsUser` was a caller-supplied field checked only for shape,
 // and "root" is well-shaped — the console's terminal dialog sent it, so
 // every web terminal session was a root shell. The control plane now sets
-// it to `MACHINE_OS_USER` and the field is off the wire entirely
+// it to `DEVICE_OS_USER` and the field is off the wire entirely
 // (`tunnel/server.ts`'s `mintSession`, docs/access.md).
 //
 // The daemon still runs as root and still drops privilege with `su`, so the
@@ -85,7 +85,7 @@ export interface PtySession {
   /**
    * Forcibly ends the session — confirmed reliable even though in-session
    * Ctrl-C is not (see file header). This is the mechanism policy-triggered
-   * termination (`TunnelRelay.closeAllForMachine`, "must
+   * termination (`TunnelRelay.closeAllForDevice`, "must
    * terminate live sessions on policy change") calls; it does not rely on
    * the PTY's line discipline at all.
    */
@@ -113,7 +113,7 @@ export function spawnSession(options: SpawnSessionOptions): PtySession {
   const proc = Bun.spawn([...command], { terminal });
 
   // Same reason `files-session.ts` catches on its own fire-and-forget promises: an unhandled
-  // rejection is fatal in Bun, and this process carries every session on the machine.
+  // rejection is fatal in Bun, and this process carries every session on the device.
   void proc.exited
     .then((exitCode) => {
       options.onExit({ exitCode, signalCode: proc.signalCode ?? null });

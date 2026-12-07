@@ -4,7 +4,7 @@ import type { Db } from "../../db/layer";
 export interface ComplianceFinding {
   checkId: string;
   orgId: string;
-  machineId: string | null;
+  deviceId: string | null;
   firstSeenAt: Date;
   detail: Record<string, unknown>;
 }

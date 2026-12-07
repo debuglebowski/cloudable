@@ -5,7 +5,7 @@ import { orgs } from "./org";
  * An apt repository outside Ubuntu's own that the org decided to trust. A row is written
  * only once its `apt_repository` approval is granted, and is never deleted: removing it
  * sets `removedAt`, so the record of what was trusted, and when, stays (invariant 6's
- * spirit). The agent writes each active row to the machine as
+ * spirit). The agent writes each active row to the device as
  * `/etc/apt/sources.list.d/cloudable-<id>.sources` with its key. A repository installs
  * nothing by itself. See docs/inheritance.md.
  */

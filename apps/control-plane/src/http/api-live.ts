@@ -20,7 +20,7 @@ import { ConfigLive } from "./handlers/config";
 import { ElevationsLive } from "./handlers/elevations";
 import { HealthLive } from "./handlers/health";
 import { IntegrationsLive } from "./handlers/integrations";
-import { MachinesLive } from "./handlers/machines";
+import { DevicesLive } from "./handlers/devices";
 import { NotificationsLive } from "./handlers/notifications";
 import { OffboardingHttpLive } from "./handlers/offboarding";
 import { OrganisationLive } from "./handlers/organisation";
@@ -40,7 +40,7 @@ export const ApiLive = HttpApiBuilder.api(Api).pipe(
       UpgradeLive,
       OffboardingHttpLive,
       HealthLive,
-      MachinesLive,
+      DevicesLive,
       AgentProtocolLive,
       ApprovalsLive,
       ComplianceLive,

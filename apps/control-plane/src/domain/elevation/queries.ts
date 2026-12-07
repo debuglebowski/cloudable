@@ -1,4 +1,4 @@
-import { elevations, machines } from "@cloudable/schema";
+import { elevations, devices } from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -11,8 +11,8 @@ export class ElevationQueryError extends Data.TaggedError("ElevationQueryError")
 export interface ElevationListRow {
   id: string;
   personId: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   level: "file_recovery" | "shell";
   reason: string;
   status: "requested" | "granted" | "expired" | "denied";
@@ -20,7 +20,7 @@ export interface ElevationListRow {
 }
 
 /**
- * Org-scoped elevation list, joined against `machines` for a display name —
+ * Org-scoped elevation list, joined against `devices` for a display name —
  * separate from `ElevationRepo` (the narrow write-side port `ElevationService`
  * depends on and unit-tests against an in-memory fake) since this is a
  * read-only console concern with no bearing on the grant/deny state machine.
@@ -37,15 +37,15 @@ export const listElevationsByOrg = (
           .select({
             id: elevations.id,
             personId: elevations.personId,
-            machineId: elevations.machineId,
-            machineName: machines.name,
+            deviceId: elevations.deviceId,
+            deviceName: devices.name,
             level: elevations.level,
             reason: elevations.reason,
             status: elevations.status,
             expiresAt: elevations.expiresAt,
           })
           .from(elevations)
-          .innerJoin(machines, eq(elevations.machineId, machines.id))
+          .innerJoin(devices, eq(elevations.deviceId, devices.id))
           .where(eq(elevations.orgId, orgId))
           .orderBy(desc(elevations.expiresAt)),
       catch: (cause) => new ElevationQueryError({ reason: "query_failed", cause }),

@@ -34,8 +34,8 @@ import * as http from "node:http";
 import {
   type IssueCertificateRequest,
   type IssueCertificateResponse,
-  MACHINE_OS_USER,
-  type MachineScope,
+  DEVICE_OS_USER,
+  type DeviceScope,
 } from "@cloudable/contracts";
 import { config } from "./config";
 import { generateRawEd25519KeyPair } from "./ed25519-keys";
@@ -47,7 +47,7 @@ import { addCertifiedIdentity } from "./ssh-agent-client";
 
 export interface LoginOptions {
   osUser: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
 }
 
 export interface LoginResult {
@@ -60,7 +60,7 @@ export interface LoginResult {
   tokenExpiresAt: Date;
 }
 
-function parseMachineScope(raw: string | undefined): MachineScope {
+function parseDeviceScope(raw: string | undefined): DeviceScope {
   if (!raw || raw === "all") return "all";
   return raw
     .split(",")
@@ -68,7 +68,7 @@ function parseMachineScope(raw: string | undefined): MachineScope {
     .filter((s) => s.length > 0);
 }
 
-const LOGIN_FLAGS = new Set(["os-user", "machine-scope"]);
+const LOGIN_FLAGS = new Set(["os-user", "device-scope"]);
 
 /** Every bad-argument message points at the same help, so nobody has to guess the flag names. */
 function loginUsageError(problem: string): Error {
@@ -96,8 +96,8 @@ export function parseLoginArgs(argv: ReadonlyArray<string>): LoginOptions {
   }
 
   return {
-    osUser: flags.get("os-user") ?? MACHINE_OS_USER,
-    machineScope: parseMachineScope(flags.get("machine-scope")),
+    osUser: flags.get("os-user") ?? DEVICE_OS_USER,
+    deviceScope: parseDeviceScope(flags.get("device-scope")),
   };
 }
 
@@ -170,7 +170,7 @@ export async function login(options: LoginOptions): Promise<LoginResult> {
   const request: IssueCertificateRequest = {
     code,
     osUser: options.osUser,
-    machineScope: options.machineScope,
+    deviceScope: options.deviceScope,
     publicKeyBase64: Buffer.from(keypair.publicKeyRaw).toString("base64"),
   };
 
@@ -209,7 +209,7 @@ export async function login(options: LoginOptions): Promise<LoginResult> {
   //
   // Both writes land before the ssh-agent step, which is the part that can
   // fail on a box with no agent. Being signed in to the API should not depend
-  // on whether this machine happens to run one.
+  // on whether this device happens to run one.
   saveSession({ token: response.token, email: "" });
   const identity = await currentIdentity();
   saveSession({ token: response.token, email: identity.email });

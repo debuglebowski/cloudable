@@ -28,7 +28,7 @@ export type SyntaxName = "json" | "yaml" | "shell" | "nginx" | "properties" | nu
 
 /**
  * Syntax by extension, then by well-known basename. A deliberately small set: these are the
- * files people actually edit on a machine, and every entry here is a language package in
+ * files people actually edit on a device, and every entry here is a language package in
  * the editor's lazy chunk, so the list is a size decision as much as a feature one.
  */
 export function syntaxNameFor(path: string): SyntaxName {

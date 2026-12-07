@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 // These are the tests that matter most in this feature. Everything else is plumbing:
 // this decides who can read a departed colleague's home directory.
 import * as schema from "@cloudable/schema";
-import { elevations, machines, orgs, people, settingValues, snapshots } from "@cloudable/schema";
+import { elevations, devices, orgs, people, settingValues, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -16,7 +16,7 @@ import type { ProvisioningServiceTag } from "../../services/ProvisioningService"
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
 import { useAdminAccessPolicy } from "../../test-support/admin-access-policy";
 import { isDbReachable } from "../../testing/db-reachable";
-import { ACCESS_METHODS_ENABLED_KEY } from "../machine/settings";
+import { ACCESS_METHODS_ENABLED_KEY } from "../device/settings";
 import { closeInspection, openInspection } from "./inspect";
 import { isAuthorizedToInspectSnapshot } from "./inspect-authorization";
 
@@ -67,9 +67,9 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     return person;
   };
 
-  const seedMachine = async (orgId: string, ownerPersonId: string | null) => {
-    const [machine] = await db
-      .insert(machines)
+  const seedDevice = async (orgId: string, ownerPersonId: string | null) => {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -81,21 +81,21 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
         state: "archived_restorable",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   };
 
   /** A snapshot with a captured persistent disk — the normal case. */
   const seedSnapshot = async (
     orgId: string,
-    machineId: string,
+    deviceId: string,
     overrides: Partial<typeof snapshots.$inferInsert> = {},
   ) => {
     const [snapshot] = await db
       .insert(snapshots)
       .values({
         orgId,
-        machineId,
+        deviceId,
         trigger: "archive",
         retentionDays: 30,
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -112,14 +112,14 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
   const grantElevation = (
     orgId: string,
     personId: string,
-    machineId: string,
+    deviceId: string,
     level: "file_recovery" | "shell",
     expiresAt = new Date(Date.now() + 3_600_000),
   ) =>
     db.insert(elevations).values({
       orgId,
       personId,
-      machineId,
+      deviceId,
       level,
       reason: "recovering a file",
       status: "granted",
@@ -130,11 +130,11 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
   describe("who may look", () => {
     // The elevation cases below need a deployment that allows admin access at all.
     useAdminAccessPolicy("with_approval");
-    test("the machine's owner may inspect their own snapshot", async () => {
+    test("the device's owner may inspect their own snapshot", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -147,8 +147,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const stranger = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const error = await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: stranger.id }),
@@ -156,14 +156,14 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       expect((error as { _tag: string })._tag).toBe("SnapshotInspectionDeniedError");
     });
 
-    test("AN OFFBOARDED MACHINE'S SNAPSHOT IS NOT OPEN TO THE ORG", async () => {
+    test("AN OFFBOARDED DEVICE'S SNAPSHOT IS NOT OPEN TO THE ORG", async () => {
       // The whole reason this gate is its own function. Offboarding clears the owner and
       // then archives, so `ownerPersonId` is null on every snapshot it produces. The
       // live-access gate answers `true` for a null owner — correct there, a hole here.
       const org = await seedOrg();
       const stranger = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, null);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, null);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const error = await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: stranger.id }),
@@ -173,20 +173,20 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       expect((error as { reason: string }).reason).toContain("offboarded");
     });
 
-    test("a machine with no owner is open to nobody, live or in its snapshots", async () => {
-      // The live-access gate used to let anyone in the org into an ownerless machine; this
+    test("a device with no owner is open to nobody, live or in its snapshots", async () => {
+      // The live-access gate used to let anyone in the org into an ownerless device; this
       // gate never did. Both are closed now. Pinned so neither quietly reopens.
       const { isAuthorizedForInteractiveAccess } = await import(
         "../../tunnel/access-authorization"
       );
       const org = await seedOrg();
       const stranger = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, null);
+      const device = await seedDevice(org.id, null);
 
       const live = await Effect.runPromise(
         isAuthorizedForInteractiveAccess(db, {
           personId: stranger.id,
-          machineId: machine.id,
+          deviceId: device.id,
           ownerPersonId: null,
           method: "files",
         }),
@@ -194,7 +194,7 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const inspect = await Effect.runPromise(
         isAuthorizedToInspectSnapshot(db, {
           personId: stranger.id,
-          machineId: machine.id,
+          deviceId: device.id,
           ownerPersonId: null,
         }),
       );
@@ -207,9 +207,9 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const admin = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
-      await grantElevation(org.id, admin.id, machine.id, "file_recovery");
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
+      await grantElevation(org.id, admin.id, device.id, "file_recovery");
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: admin.id }),
@@ -221,9 +221,9 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const admin = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
-      await grantElevation(org.id, admin.id, machine.id, "shell");
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
+      await grantElevation(org.id, admin.id, device.id, "shell");
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: admin.id }),
@@ -235,12 +235,12 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const admin = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
       await grantElevation(
         org.id,
         admin.id,
-        machine.id,
+        device.id,
         "file_recovery",
         new Date(Date.now() - 1000),
       );
@@ -255,12 +255,12 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const admin = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
       await db.insert(elevations).values({
         orgId: org.id,
         personId: admin.id,
-        machineId: machine.id,
+        deviceId: device.id,
         level: "file_recovery",
         reason: "pending",
         status: "requested",
@@ -272,13 +272,13 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       expect((error as { _tag: string })._tag).toBe("SnapshotInspectionDeniedError");
     });
 
-    test("an elevation on a DIFFERENT machine is not enough", async () => {
+    test("an elevation on a DIFFERENT device is not enough", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
       const admin = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const other = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const other = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
       await grantElevation(org.id, admin.id, other.id, "shell");
 
       const error = await runFail(
@@ -294,8 +294,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       const org = await seedOrg();
       const other = await seedOrg();
       const person = await seedPerson(other.id);
-      const machine = await seedMachine(org.id, null);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, null);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const error = await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: other.id, personId: person.id }),
@@ -306,8 +306,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("a snapshot that captured nothing has nothing to read", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id, { capturedDisks: [] });
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id, { capturedDisks: [] });
 
       const error = await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -318,8 +318,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("an expired snapshot refuses, with the reason shown", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id, { expiredAt: new Date() });
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id, { expiredAt: new Date() });
 
       const error = await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -331,8 +331,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("an OS-disk-only snapshot has no readable volume in v1", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id, {
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id, {
         capturedDisks: [{ kind: "os", externalId: "snap-os", sizeBytes: 1024 }],
       });
 
@@ -345,8 +345,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("the org can turn inspection off, and then even the owner cannot look", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
       await db.insert(settingValues).values({
         scopeType: "org",
         scopeId: org.id,
@@ -366,8 +366,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("opening writes access.session_started and a session row", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -392,8 +392,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("a refusal is evidence too", async () => {
       const org = await seedOrg();
       const stranger = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, null);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, null);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       await runFail(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: stranger.id }),
@@ -409,8 +409,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
     test("closing ends the row and writes access.session_ended", async () => {
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),
@@ -445,8 +445,8 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
       // daemon. Any of them may be second.
       const org = await seedOrg();
       const owner = await seedPerson(org.id);
-      const machine = await seedMachine(org.id, owner.id);
-      const snapshot = await seedSnapshot(org.id, machine.id);
+      const device = await seedDevice(org.id, owner.id);
+      const snapshot = await seedSnapshot(org.id, device.id);
 
       const opened = await run(
         openInspection({ snapshotId: snapshot.id, orgId: org.id, personId: owner.id }),

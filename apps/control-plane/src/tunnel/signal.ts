@@ -15,10 +15,10 @@
 // (`http/handlers/tunnel-signal.ts`) bearer-authenticated the same way
 // `/poll`/`/report` are, no new auth mechanism needed.
 //
-// Per-machine state only, in-memory, not persisted — same tradeoff
+// Per-device state only, in-memory, not persisted — same tradeoff
 // `TunnelRegistry`-style in-memory connection state would have (a
 // horizontally-scaled control plane would need this shared, e.g. via
-// pub/sub, for a machine's long-poll to land on a different instance than
+// pub/sub, for a device's long-poll to land on a different instance than
 // the one that minted its session — out of scope for this build's
 // single-instance deployment model). A dropped/restarted control plane
 // process simply loses any signal that hadn't been delivered yet; the
@@ -27,7 +27,7 @@
 // in-memory, best-effort fast path in this codebase (`wake`'s own design).
 //
 // Concurrency note (this file's own hard requirement): `push` and `next`
-// each touch the same per-machine state through more than one step, so
+// each touch the same per-device state through more than one step, so
 // naively splitting "check the queue" from "register a waiter" (or "pop a
 // waiter" from "resolve it") across separate `Ref` operations leaves a gap
 // a concurrent call on the other function can land in. Two failure modes
@@ -54,11 +54,11 @@ import { Deferred, Duration, Effect, Fiber, Ref } from "effect";
  * cadence, this connection is meant to be held open continuously). */
 export const TUNNEL_SIGNAL_LONG_POLL_TIMEOUT = Duration.seconds(25);
 
-/** Caps how many undelivered signals a machine can accumulate while no long
+/** Caps how many undelivered signals a device can accumulate while no long
  * poll is parked for it (dropping the oldest on overflow) — a generous
  * bound for what should, in practice, never exceed a handful: a session
  * being minted or terminated is a person-paced event, not a firehose. */
-const MAX_QUEUED_PER_MACHINE = 20;
+const MAX_QUEUED_PER_DEVICE = 20;
 
 /** A parked `next()` call's own completion cell. Resolved with a real message by `push`, or
  * with `null` by `next`'s own timeout — whichever gets there first via `Deferred.succeed`'s
@@ -66,60 +66,60 @@ const MAX_QUEUED_PER_MACHINE = 20;
  * `false` rather than silently discarding anything (see this file's header comment). */
 type Waiter = Deferred.Deferred<TunnelSignalMessage | null>;
 
-interface MachineSignalState {
+interface DeviceSignalState {
   readonly queue: readonly TunnelSignalMessage[];
   readonly waiters: readonly Waiter[];
 }
 
-const emptyState: MachineSignalState = { queue: [], waiters: [] };
+const emptyState: DeviceSignalState = { queue: [], waiters: [] };
 
-/** Per-machine entries are removed outright once both empty, rather than left behind as an
- * inert `{queue: [], waiters: []}` forever — every machine that has ever minted a session
+/** Per-device entries are removed outright once both empty, rather than left behind as an
+ * inert `{queue: [], waiters: []}` forever — every device that has ever minted a session
  * (including one later archived, which exists permanently in
- * `machines`) would otherwise leave a permanent entry here with nothing to ever clean it up. */
+ * `devices`) would otherwise leave a permanent entry here with nothing to ever clean it up. */
 const withPruned = (
-  map: ReadonlyMap<string, MachineSignalState>,
-  machineId: string,
-  entry: MachineSignalState,
-): Map<string, MachineSignalState> => {
+  map: ReadonlyMap<string, DeviceSignalState>,
+  deviceId: string,
+  entry: DeviceSignalState,
+): Map<string, DeviceSignalState> => {
   const next = new Map(map);
   if (entry.queue.length === 0 && entry.waiters.length === 0) {
-    next.delete(machineId);
+    next.delete(deviceId);
   } else {
-    next.set(machineId, entry);
+    next.set(deviceId, entry);
   }
   return next;
 };
 
 export class TunnelSignal extends Effect.Service<TunnelSignal>()("TunnelSignal", {
   effect: Effect.gen(function* () {
-    const state = yield* Ref.make(new Map<string, MachineSignalState>());
+    const state = yield* Ref.make(new Map<string, DeviceSignalState>());
 
     /**
-     * Delivers `message` to `machineId`'s tunnel-signal channel. If a long poll is currently
-     * parked waiting for this machine, resolves it — but only actually counts that as
+     * Delivers `message` to `deviceId`'s tunnel-signal channel. If a long poll is currently
+     * parked waiting for this device, resolves it — but only actually counts that as
      * delivered if `Deferred.succeed` reports it won the race (`true`); a waiter that already
      * timed out or was abandoned by a dropped connection reports `false` (see `next`), and
      * this falls through to trying the next waiter, or queuing the message if none are left.
      * Queues for the next long poll to pick up otherwise — never dropped just because nobody
      * happened to be waiting at this exact instant.
      */
-    const push = (machineId: string, message: TunnelSignalMessage): Effect.Effect<void> =>
+    const push = (deviceId: string, message: TunnelSignalMessage): Effect.Effect<void> =>
       Effect.gen(function* () {
         while (true) {
           const waiter = yield* Ref.modify(state, (map) => {
-            const existing = map.get(machineId) ?? emptyState;
+            const existing = map.get(deviceId) ?? emptyState;
             const [candidate, ...rest] = existing.waiters;
             if (!candidate) return [undefined, map];
-            return [candidate, withPruned(map, machineId, { ...existing, waiters: rest })];
+            return [candidate, withPruned(map, deviceId, { ...existing, waiters: rest })];
           });
 
           if (!waiter) {
             // No live waiter to hand this to — queue it for whoever calls `next` next.
             yield* Ref.update(state, (map) => {
-              const existing = map.get(machineId) ?? emptyState;
-              const queue = [...existing.queue, message].slice(-MAX_QUEUED_PER_MACHINE);
-              return withPruned(map, machineId, { ...existing, queue });
+              const existing = map.get(deviceId) ?? emptyState;
+              const queue = [...existing.queue, message].slice(-MAX_QUEUED_PER_DEVICE);
+              return withPruned(map, deviceId, { ...existing, queue });
             });
             return;
           }
@@ -134,7 +134,7 @@ export class TunnelSignal extends Effect.Service<TunnelSignal>()("TunnelSignal",
       });
 
     /**
-     * Returns the next queued signal for `machineId` immediately if one is already queued,
+     * Returns the next queued signal for `deviceId` immediately if one is already queued,
      * otherwise parks until one arrives or `TUNNEL_SIGNAL_LONG_POLL_TIMEOUT` elapses (`null`
      * — not an error; a timed-out long poll is the expected, common case). The handler
      * calling this is expected to loop: call again immediately after every response, signal
@@ -146,18 +146,18 @@ export class TunnelSignal extends Effect.Service<TunnelSignal>()("TunnelSignal",
      * never caught in between, which is what makes `push`'s own "queue vs. resolve a waiter"
      * choice always correct.
      */
-    const next = (machineId: string): Effect.Effect<TunnelSignalMessage | null> =>
+    const next = (deviceId: string): Effect.Effect<TunnelSignalMessage | null> =>
       Effect.gen(function* () {
         const deferred: Waiter = yield* Deferred.make<TunnelSignalMessage | null>();
 
         const immediate = yield* Ref.modify(state, (map) => {
-          const existing = map.get(machineId) ?? emptyState;
+          const existing = map.get(deviceId) ?? emptyState;
           const [message, ...rest] = existing.queue;
           if (message !== undefined) {
-            return [message, withPruned(map, machineId, { ...existing, queue: rest })];
+            return [message, withPruned(map, deviceId, { ...existing, queue: rest })];
           }
           const next = new Map(map);
-          next.set(machineId, { ...existing, waiters: [...existing.waiters, deferred] });
+          next.set(deviceId, { ...existing, waiters: [...existing.waiters, deferred] });
           return [undefined, next];
         });
 
@@ -168,9 +168,9 @@ export class TunnelSignal extends Effect.Service<TunnelSignal>()("TunnelSignal",
         // completed the deferred: it's the array-side half of this waiter's cleanup, distinct
         // from completing the deferred itself (below).
         const forget = Ref.update(state, (map) => {
-          const existing = map.get(machineId);
+          const existing = map.get(deviceId);
           if (!existing) return map;
-          return withPruned(map, machineId, {
+          return withPruned(map, deviceId, {
             ...existing,
             waiters: existing.waiters.filter((w) => w !== deferred),
           });

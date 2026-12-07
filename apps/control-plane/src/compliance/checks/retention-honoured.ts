@@ -33,7 +33,7 @@ export const retentionHonouredCheck: ComplianceCheck = {
   controlRefs: ["asset-management"],
 
   // Not applicable to an org with no snapshots at all — an org that has
-  // never archived a machine has nothing a retention window could apply to.
+  // never archived a device has nothing a retention window could apply to.
   appliesTo: ({ orgId }) =>
     Effect.gen(function* () {
       const db = yield* Db;
@@ -67,7 +67,7 @@ export const retentionHonouredCheck: ComplianceCheck = {
         const firstSeenAt = yield* upsertFindingFirstSeen({
           checkId: CHECK_ID,
           orgId,
-          machineId: snapshot.machineId,
+          deviceId: snapshot.deviceId,
           detailKey: snapshot.id,
         }).pipe(Effect.orDie);
         const daysOverdue = Math.floor((now.getTime() - snapshot.expiresAt.getTime()) / MS_PER_DAY);
@@ -75,7 +75,7 @@ export const retentionHonouredCheck: ComplianceCheck = {
         findings.push({
           checkId: CHECK_ID,
           orgId,
-          machineId: snapshot.machineId,
+          deviceId: snapshot.deviceId,
           firstSeenAt,
           detail: {
             snapshotId: snapshot.id,

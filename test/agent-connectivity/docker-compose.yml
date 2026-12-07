@@ -19,7 +19,7 @@
 # Project name and the control-plane host port below are both offset for
 # this unit (N=3, see the unit's own task description) so this stack never
 # collides with another unit's identical harness running concurrently on
-# the same machine — every other port (agent has none exposed; Postgres is
+# the same device — every other port (agent has none exposed; Postgres is
 # only reached over the compose network or via `docker compose exec`) needs
 # no such offset.
 name: cloudable-agent-connectivity-test-u3
@@ -57,13 +57,13 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: seeds one org + one machine and mints a real join token for
+  # One-shot: seeds one org + one device and mints a real join token for
   # it (apps/control-plane/scripts/seed-agent.ts) — a pure DB + local-signing
   # operation, no running control plane required. run.sh captures its
-  # stdout (orgId=/machineId=/MACHINE_TOKEN=) to configure `agent` below, and
-  # flips the seeded machine to `running` directly via `psql` afterward
+  # stdout (orgId=/deviceId=/MACHINE_TOKEN=) to configure `agent` below, and
+  # flips the seeded device to `running` directly via `psql` afterward
   # (`mintSession` — the tunnel-signal scenario's own trigger — refuses any
-  # machine that isn't `running`; the seed script itself is shared with
+  # device that isn't `running`; the seed script itself is shared with
   # other manual/local uses and left at its own default `provisioning`
   # state on purpose, see its own header comment).
   seed:
@@ -88,7 +88,7 @@ services:
       # default that's irrelevant to what this test exercises.
       DATABASE_URL: postgres://cloudable:cloudable@postgres:5432/cloudable
     # Exposed to the host purely so run.sh (and a human, for debugging) can
-    # curl in directly — e.g. to mint a session against the seeded machine.
+    # curl in directly — e.g. to mint a session against the seeded device.
     # The agent below never uses this mapping — it reaches this service at
     # `http://control-plane:4780` over the compose network, which is the
     # actual thing this whole test exists to prove.

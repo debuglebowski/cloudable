@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// `cloudable elevation *` — asking for access to a machine you do not own,
+// `cloudable elevation *` — asking for access to a device you do not own,
 // and giving it back.
 //
 // An elevation is a request plus an approval, never a bypass: the request is
@@ -11,7 +11,7 @@ import { oneOf, parseArgs, readSpec, required, requiredFlag } from "./args";
 import { authenticatedApiRequest, postJson } from "./http-client";
 import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
-import { machineId } from "./resolve";
+import { deviceId } from "./resolve";
 
 type ElevationLevel = "file_recovery" | "shell";
 type ElevationStatus = "requested" | "granted" | "expired" | "denied";
@@ -20,7 +20,7 @@ interface Elevation {
   id: string;
   orgId: string;
   personId: string;
-  machineId: string;
+  deviceId: string;
   level: ElevationLevel;
   reason: string;
   approvalId: string | null;
@@ -32,8 +32,8 @@ interface Elevation {
 interface ElevationListItem {
   id: string;
   personId: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   level: ElevationLevel;
   reason: string;
   status: ElevationStatus;
@@ -45,7 +45,7 @@ function printElevation(elevation: Elevation): void {
     ["id", elevation.id],
     ["status", elevation.status],
     ["level", elevation.level],
-    ["machine", elevation.machineId],
+    ["device", elevation.deviceId],
     ["person", elevation.personId],
     ["reason", elevation.reason],
     ["approval", dash(elevation.approvalId)],
@@ -56,19 +56,19 @@ function printElevation(elevation: Elevation): void {
 
 export async function runElevationRequestCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    "elevation request --machine <machine> --level file_recovery|shell --reason <reason>",
+    "elevation request --device <device> --level file_recovery|shell --reason <reason>",
   );
-  const args = parseArgs(argv, readSpec({ values: ["machine", "level", "reason"] }));
+  const args = parseArgs(argv, readSpec({ values: ["device", "level", "reason"] }));
   const level = oneOf(
     requiredFlag(args, "level", usage),
     ["file_recovery", "shell"] as const,
     "level",
   );
-  const id = await machineId(requiredFlag(args, "machine", usage));
+  const id = await deviceId(requiredFlag(args, "device", usage));
 
   const elevation = await authenticatedApiRequest<Elevation>(
     "/api/v1/elevations",
-    postJson({ machineId: id, level, reason: requiredFlag(args, "reason", usage) }),
+    postJson({ deviceId: id, level, reason: requiredFlag(args, "reason", usage) }),
   );
   if (args.booleans.has("json")) {
     printJson(elevation);
@@ -94,10 +94,10 @@ export async function runElevationListCommand(argv: ReadonlyArray<string>): Prom
     return;
   }
   printTable(
-    ["id", "machine", "level", "status", "expires", "reason"],
+    ["id", "device", "level", "status", "expires", "reason"],
     res.elevations.map((e) => [
       e.id,
-      e.machineName,
+      e.deviceName,
       e.level,
       e.status,
       shortTime(e.expiresAt),

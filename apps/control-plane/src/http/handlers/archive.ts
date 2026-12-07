@@ -5,13 +5,13 @@ import {
   InspectionFileUnreadableError,
   SnapshotNotFoundError,
   type SnapshotRow,
-  archiveMachine,
+  archiveDevice,
   clearLegalHold,
   closeInspection,
   createSnapshot,
   estimateSnapshotCost,
-  fetchLatestSnapshotForMachine,
-  fetchMachine,
+  fetchLatestSnapshotForDevice,
+  fetchDevice,
   fetchSnapshot,
   getSnapshotSubState,
   inspectionFilesystem,
@@ -23,9 +23,9 @@ import {
   setLegalHold,
 } from "../../domain/archive";
 import {
-  MachineNotVisibleError,
+  DeviceNotVisibleError,
   NotPermittedError,
-  authorizeMachine,
+  authorizeDevice,
   isAdmin,
   ownOnlyFilter,
   requireAdminUser,
@@ -38,7 +38,7 @@ import { type CurrentUser, CurrentUserTag } from "../middleware/auth";
 const toSnapshotView = (snapshot: SnapshotRow) => ({
   id: snapshot.id,
   orgId: snapshot.orgId,
-  machineId: snapshot.machineId,
+  deviceId: snapshot.deviceId,
   trigger: snapshot.trigger,
   region: snapshot.region,
   sizeBytes: snapshot.sizeBytes,
@@ -65,14 +65,14 @@ const toLegalHoldResponse = (snapshot: SnapshotRow) => ({
 });
 
 /**
- * A snapshot is visible to whoever may see its machine: the machine's owner, or an admin. Anyone
+ * A snapshot is visible to whoever may see its device: the device's owner, or an admin. Anyone
  * else gets the same 404 as a snapshot that does not exist.
  */
 const authorizeSnapshot = (user: CurrentUser, snapshotId: string) =>
   Effect.gen(function* () {
     const snapshot = yield* fetchSnapshot(snapshotId, user.orgId);
-    yield* authorizeMachine(user, snapshot.machineId).pipe(
-      Effect.catchTag("MachineNotVisibleError", () =>
+    yield* authorizeDevice(user, snapshot.deviceId).pipe(
+      Effect.catchTag("DeviceNotVisibleError", () =>
         Effect.fail(new SnapshotNotFoundError({ snapshotId })),
       ),
     );
@@ -83,38 +83,38 @@ const restoreRefused = (reason: string) => Effect.fail(new NotPermittedError({ r
 
 export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
   handlers
-    .handle("archiveMachine", ({ path, payload }) =>
+    .handle("archiveDevice", ({ path, payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // `archiveMachine`'s own signature is exact and load-bearing (see
+        // `archiveDevice`'s own signature is exact and load-bearing (see
         // `domain/archive/archive.ts`) and doesn't take an `orgId` — this
         // scoped fetch is the tenant-ownership gate in front of it.
-        // The owner archives their own machine. An admin archives someone else's only by
+        // The owner archives their own device. An admin archives someone else's only by
         // offboarding them (`/api/v1/offboarding`), which is approval-gated.
-        yield* authorizeMachine(currentUser, path.machineId, "archive");
-        yield* fetchMachine(path.machineId, currentUser.orgId);
-        yield* archiveMachine(path.machineId, payload.approvalId);
-        // Archiving a machine directly (not via offboarding) must also kill
+        yield* authorizeDevice(currentUser, path.deviceId, "archive");
+        yield* fetchDevice(path.deviceId, currentUser.orgId);
+        yield* archiveDevice(path.deviceId, payload.approvalId);
+        // Archiving a device directly (not via offboarding) must also kill
         // any live terminal/SSH session on it, not just block new ones — same requirement
         // `domain/offboarding/offboardPerson.ts`'s own archive step now honors.
         const tunnelRelay = yield* TunnelRelay;
-        yield* tunnelRelay.terminateSessionsForMachine({
+        yield* tunnelRelay.terminateSessionsForDevice({
           orgId: currentUser.orgId,
-          machineId: path.machineId,
+          deviceId: path.deviceId,
           reason: "policy_terminated",
         });
-        const snapshot = yield* fetchLatestSnapshotForMachine(path.machineId, "archive");
+        const snapshot = yield* fetchLatestSnapshotForDevice(path.deviceId, "archive");
         return {
-          machineId: path.machineId,
+          deviceId: path.deviceId,
           state: "archived_restorable" as const,
           snapshotId: snapshot.id,
           retentionExpiresAt: snapshot.expiresAt.toISOString(),
         };
       }).pipe(
         // `ProvisioningError`/`ArchiveDbError`/`TunnelError` are our own infra breaking, not a
-        // meaningful outcome for an API caller — only `MachineNotFoundError` (declared
+        // meaningful outcome for an API caller — only `DeviceNotFoundError` (declared
         // via `.addError` in ../routes/archive.ts) is a real 4xx here. A `TunnelError` here
-        // would be unusual (the machine we just successfully archived has no sessions to
+        // would be unusual (the device we just successfully archived has no sessions to
         // fail to terminate, in the common case), not a condition the caller could act on
         // differently than any other infra failure.
         Effect.catchTags({
@@ -127,33 +127,33 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
     .handle("restoreSnapshot", ({ path, payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // Same scoped-fetch-then-act pattern as `archiveMachine` above —
+        // Same scoped-fetch-then-act pattern as `archiveDevice` above —
         // `restoreSnapshot`'s own signature doesn't take an `orgId`.
         const snapshot = yield* authorizeSnapshot(currentUser, path.snapshotId);
-        const source = yield* fetchMachine(snapshot.machineId, currentUser.orgId);
+        const source = yield* fetchDevice(snapshot.deviceId, currentUser.orgId);
         // A snapshot's data goes back to the person it came from, never to anyone else. With no
         // owner (the person was offboarded) it goes nowhere new: the archive keeps it.
         if (source.ownerPersonId === null) {
           return yield* restoreRefused(
-            "This machine has no owner, so its snapshot cannot be restored to anyone.",
+            "This device has no owner, so its snapshot cannot be restored to anyone.",
           );
         }
         if (!isAdmin(currentUser) && source.ownerPersonId !== currentUser.personId) {
-          return yield* restoreRefused("Only the machine's owner or an admin can restore it.");
+          return yield* restoreRefused("Only the device's owner or an admin can restore it.");
         }
         if (
-          payload.target.kind === "new_machine" &&
+          payload.target.kind === "new_device" &&
           payload.target.ownerPersonId !== source.ownerPersonId
         ) {
           return yield* restoreRefused(
             "A snapshot can only be restored to its own owner, not to a different person.",
           );
         }
-        if (payload.target.kind === "existing_machine" && payload.target.machineId !== source.id) {
-          const target = yield* fetchMachine(payload.target.machineId, currentUser.orgId);
+        if (payload.target.kind === "existing_device" && payload.target.deviceId !== source.id) {
+          const target = yield* fetchDevice(payload.target.deviceId, currentUser.orgId);
           if (target.ownerPersonId !== source.ownerPersonId) {
             return yield* restoreRefused(
-              "A snapshot can only be restored onto a machine with the same owner.",
+              "A snapshot can only be restored onto a device with the same owner.",
             );
           }
         }
@@ -166,15 +166,15 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
           // explicit `undefined` into the union would defeat the point of modelling it as
           // one.
           target:
-            payload.target.kind === "new_machine"
+            payload.target.kind === "new_device"
               ? {
-                  kind: "new_machine" as const,
+                  kind: "new_device" as const,
                   ownerPersonId: payload.target.ownerPersonId,
                   ...(payload.target.name === undefined ? {} : { name: payload.target.name }),
                 }
               : {
-                  kind: "existing_machine" as const,
-                  machineId: payload.target.machineId,
+                  kind: "existing_device" as const,
+                  deviceId: payload.target.deviceId,
                   ...(payload.target.confirmDestroysData === undefined
                     ? {}
                     : { confirmDestroysData: payload.target.confirmDestroysData }),
@@ -200,7 +200,7 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
             .status(path.approvalId, currentUser.orgId)
             .pipe(Effect.catchTag("ApprovalError", () => Effect.succeed(null)));
           if (approval?.requestedByPersonId !== currentUser.personId) {
-            return yield* Effect.fail(new MachineNotVisibleError({ machineId: path.approvalId }));
+            return yield* Effect.fail(new DeviceNotVisibleError({ deviceId: path.approvalId }));
           }
         }
         // `resumeRestore` scopes its own approval lookup to `orgId` — a
@@ -273,19 +273,19 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
     .handle("takeSnapshot", ({ path, payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // The tenancy gate, same as every other machine-scoped action here:
+        // The tenancy gate, same as every other device-scoped action here:
         // `createSnapshot`'s own signature is load-bearing and takes no orgId.
-        yield* authorizeMachine(currentUser, path.machineId, "snapshot");
-        yield* fetchMachine(path.machineId, currentUser.orgId);
-        const snapshot = yield* createSnapshot(path.machineId, "manual", undefined, undefined, {
+        yield* authorizeDevice(currentUser, path.deviceId, "snapshot");
+        yield* fetchDevice(path.deviceId, currentUser.orgId);
+        const snapshot = yield* createSnapshot(path.deviceId, "manual", undefined, undefined, {
           scope: payload.scope ?? "shallow",
-          // Never true. See the route's own comment: stopping a running machine to take
+          // Never true. See the route's own comment: stopping a running device to take
           // a snapshot someone asked for is a worse surprise than a crash-consistent copy.
           quiesce: false,
         });
         return {
           snapshotId: snapshot.id,
-          machineId: snapshot.machineId,
+          deviceId: snapshot.deviceId,
           scope: snapshot.scope,
           capturedDiskCount: snapshot.capturedDisks.length,
           sizeBytes: snapshot.sizeBytes,

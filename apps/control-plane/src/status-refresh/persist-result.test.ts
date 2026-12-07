@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import net from "node:net";
 import type * as schema from "@cloudable/schema";
-import { events, machines, orgs } from "@cloudable/schema";
+import { events, devices, orgs } from "@cloudable/schema";
 import { eq, inArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -60,7 +60,7 @@ describe.skipIf(!postgresReachable)(
       if (!close) return;
       if (createdOrgIds.length > 0) {
         await db.delete(events).where(inArray(events.orgId, createdOrgIds));
-        await db.delete(machines).where(inArray(machines.orgId, createdOrgIds));
+        await db.delete(devices).where(inArray(devices.orgId, createdOrgIds));
         await db.delete(orgs).where(inArray(orgs.id, createdOrgIds));
       }
       await close();
@@ -79,12 +79,12 @@ describe.skipIf(!postgresReachable)(
       return org;
     }
 
-    async function seedMachine(
+    async function seedDevice(
       orgId: string,
       fields: { state?: "provisioning" | "running" | "error"; createdAt?: Date } = {},
     ) {
-      const [machine] = await db
-        .insert(machines)
+      const [device] = await db
+        .insert(devices)
         .values({
           orgId,
           name: `m-${crypto.randomUUID()}`,
@@ -95,25 +95,25 @@ describe.skipIf(!postgresReachable)(
           createdAt: fields.createdAt ?? new Date(),
         })
         .returning();
-      if (!machine) throw new Error("seed failed");
-      return machine;
+      if (!device) throw new Error("seed failed");
+      return device;
     }
 
     test("in_sync result: writes the observed running state", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id, { state: "provisioning" });
+      const device = await seedDevice(org.id, { state: "provisioning" });
 
       await run(
         persistRefreshResult({
-          machineId: machine.id,
+          deviceId: device.id,
           action: {
             kind: "observed",
-            status: { machineId: machine.id, state: "running", externalId: "ext-1" },
+            status: { deviceId: device.id, state: "running", externalId: "ext-1" },
           },
         }),
       );
 
-      const [row] = await db.select().from(machines).where(eq(machines.id, machine.id));
+      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
       expect(row?.state).toBe("running");
       expect(row?.lastError).toBeNull();
       expect(row?.externalResourceId).toBe("ext-1");
@@ -121,26 +121,26 @@ describe.skipIf(!postgresReachable)(
 
     test("already_archived result: only externalResourceId is touched, state is left alone", async () => {
       const org = await seedOrg();
-      const machine = await seedMachine(org.id, { state: "running" });
+      const device = await seedDevice(org.id, { state: "running" });
       // Simulate the row already being archived at the DB level (a value
-      // MachineStatus's own narrower "archived" state can't distinguish) --
+      // DeviceStatus's own narrower "archived" state can't distinguish) --
       // persistRefreshResult must not clobber it with a generic value.
       await db
-        .update(machines)
+        .update(devices)
         .set({ state: "archived_restorable" })
-        .where(eq(machines.id, machine.id));
+        .where(eq(devices.id, device.id));
 
       await run(
         persistRefreshResult({
-          machineId: machine.id,
+          deviceId: device.id,
           action: {
             kind: "already_archived",
-            status: { machineId: machine.id, state: "archived", externalId: null },
+            status: { deviceId: device.id, state: "archived", externalId: null },
           },
         }),
       );
 
-      const [row] = await db.select().from(machines).where(eq(machines.id, machine.id));
+      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
       expect(row?.state).toBe("archived_restorable");
       expect(row?.externalResourceId).toBeNull();
     });

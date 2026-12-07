@@ -13,18 +13,18 @@ import { Schema } from "effect";
  * for the domain logic and its tests.
  */
 
-export class MachineNotFoundError extends Schema.TaggedError<MachineNotFoundError>()(
-  "MachineNotFoundError",
+export class DeviceNotFoundError extends Schema.TaggedError<DeviceNotFoundError>()(
+  "DeviceNotFoundError",
   {
-    machineId: Schema.String,
+    deviceId: Schema.String,
   },
 ) {}
 
-/** The machine is already in an archived state — archiving is a one-way transition
- * ("live -> archived") and is never repeated for the same machine. */
-export class MachineAlreadyArchivedError extends Schema.TaggedError<MachineAlreadyArchivedError>()(
-  "MachineAlreadyArchivedError",
-  { machineId: Schema.String, state: Schema.String },
+/** The device is already in an archived state — archiving is a one-way transition
+ * ("live -> archived") and is never repeated for the same device. */
+export class DeviceAlreadyArchivedError extends Schema.TaggedError<DeviceAlreadyArchivedError>()(
+  "DeviceAlreadyArchivedError",
+  { deviceId: Schema.String, state: Schema.String },
 ) {}
 
 export class SnapshotNotFoundError extends Schema.TaggedError<SnapshotNotFoundError>()(
@@ -76,11 +76,11 @@ export class FullRestoreNotAcknowledgedError extends Schema.TaggedError<FullRest
  * The restore mode asked for has no implementation behind it.
  *
  * `config` and `full` were reachable and did nothing: both went through the approval gate
- * and wrote `snapshot.restored` while touching neither the machine nor a cloud API. That
+ * and wrote `snapshot.restored` while touching neither the device nor a cloud API. That
  * is the same false record the expiry sweep used to write, so they refuse instead.
  *
  * `config` fails on the CAPTURE side, not the restore side — `docs/spec.md` says a
- * snapshot holds "volume data plus machine desired state and configuration", but the
+ * snapshot holds "volume data plus device desired state and configuration", but the
  * `snapshots` table stores no config at all. `containsConfig` now says so rather than
  * claiming otherwise. `full` additionally means reattaching secret bindings, and nothing
  * in this build ever writes a secret binding.
@@ -90,11 +90,11 @@ export class RestoreModeUnsupportedError extends Schema.TaggedError<RestoreModeU
   { snapshotId: Schema.String, mode: Schema.String, reason: Schema.String },
 ) {}
 
-/** Overwriting a machine that still has a data disk destroys what is on it. Like
+/** Overwriting a device that still has a data disk destroys what is on it. Like
  * `confirmSecretBindings`, the acknowledgement is explicit, separate, and never inferred
- * from the rest of the request — a restore aimed at an archived machine (which has no
+ * from the rest of the request — a restore aimed at an archived device (which has no
  * disks to lose) does not need it, so reusing that request shape against a live one must
- * not silently escalate into destroying a running machine's /home. */
+ * not silently escalate into destroying a running device's /home. */
 export class RestoreTargetNotConfirmedError extends Schema.TaggedError<RestoreTargetNotConfirmedError>()(
   "RestoreTargetNotConfirmedError",
   { snapshotId: Schema.String, targetMachineId: Schema.String, state: Schema.String },
@@ -102,7 +102,7 @@ export class RestoreTargetNotConfirmedError extends Schema.TaggedError<RestoreTa
 
 /** The snapshot cannot serve this restore, or the target cannot receive it: no captured
  * DATA disk, a region mismatch (a managed disk cannot be copied across regions), a
- * non-azure target, or a machine in a state that is not safe to tear down. Distinct from
+ * non-azure target, or a device in a state that is not safe to tear down. Distinct from
  * `SnapshotEmptyError`, which means the row captured nothing at all. */
 export class RestoreSourceIncompatibleError extends Schema.TaggedError<RestoreSourceIncompatibleError>()(
   "RestoreSourceIncompatibleError",
@@ -113,7 +113,7 @@ export class RestoreSourceIncompatibleError extends Schema.TaggedError<RestoreSo
  * The restore was approved and the provider work then failed.
  *
  * Distinct from every other error here: the approval was legitimate and the attempt was
- * real. The machine is recorded as `error` with what went wrong, no `snapshot.restored` is
+ * real. The device is recorded as `error` with what went wrong, no `snapshot.restored` is
  * written, and the restore request is deliberately left un-completed so it can be retried.
  */
 export class RestoreFailedError extends Schema.TaggedError<RestoreFailedError>()(
@@ -160,7 +160,7 @@ export class ArchiveDbError extends Schema.TaggedError<ArchiveDbError>()("Archiv
 }) {}
 
 /**
- * The caller may not inspect this snapshot: they do not own the machine and hold no
+ * The caller may not inspect this snapshot: they do not own the device and hold no
  * granted elevation on it.
  *
  * Carries `reason` because the console must say WHY rather than hiding the action, the

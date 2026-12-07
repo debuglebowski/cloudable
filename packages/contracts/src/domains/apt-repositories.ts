@@ -12,7 +12,7 @@ export const APT_REPOSITORIES_POLL_KEY = "aptRepositories";
  * that prefix.
  */
 export interface AptRepositoryConfig {
-  /** Stable id (a UUID). Names the files on the machine. */
+  /** Stable id (a UUID). Names the files on the device. */
   readonly id: string;
   /** `https://` only. */
   readonly url: string;
@@ -27,7 +27,7 @@ export interface AptRepositoryConfig {
 }
 
 /**
- * One apt source the agent found on the machine, from `/etc/apt/sources.list`
+ * One apt source the agent found on the device, from `/etc/apt/sources.list`
  * or a file in `/etc/apt/sources.list.d`. The control plane decides which are
  * allowed; the agent only reports.
  */
@@ -74,7 +74,7 @@ export const APT_COMPONENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
  * Hosts whose apt sources need no approval: Ubuntu's own archives. Anything else
- * on a machine that Cloudable did not put there counts as drift.
+ * on a device that Cloudable did not put there counts as drift.
  */
 export const UBUNTU_APT_HOST_PATTERN =
   /^([a-z0-9-]+\.)*(archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|esm\.ubuntu\.com|azure\.archive\.ubuntu\.com)$/;

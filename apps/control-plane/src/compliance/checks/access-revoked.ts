@@ -9,26 +9,26 @@ export const CHECK_ID = "access-revoked-on-offboarding";
 
 const OFFBOARDING_GRACE_MS = 24 * 60 * 60 * 1000;
 
-/** Matches `MachineEvent`'s `machine.offboarded` payload in `@cloudable/events`. */
-interface MachineOffboardedPayload {
+/** Matches `DeviceEvent`'s `device.offboarded` payload in `@cloudable/events`. */
+interface DeviceOffboardedPayload {
   previousOwnerId: string;
   approvalId: string;
 }
 
 /**
- * A certificate's `machineScope` (see `packages/schema/src/tables/
+ * A certificate's `deviceScope` (see `packages/schema/src/tables/
  * certificate.ts`) is either the literal string `"all"` or a list of
- * machine ids. Only resolve to a concrete `machineId` when the scope names
- * exactly one machine — anything broader can't be attributed to a single
- * machine without guessing.
+ * device ids. Only resolve to a concrete `deviceId` when the scope names
+ * exactly one device — anything broader can't be attributed to a single
+ * device without guessing.
  */
-const resolveMachineId = (machineScope: unknown): string | null => {
+const resolveDeviceId = (deviceScope: unknown): string | null => {
   if (
-    Array.isArray(machineScope) &&
-    machineScope.length === 1 &&
-    typeof machineScope[0] === "string"
+    Array.isArray(deviceScope) &&
+    deviceScope.length === 1 &&
+    typeof deviceScope[0] === "string"
   ) {
-    return machineScope[0];
+    return deviceScope[0];
   }
   return null;
 };
@@ -82,7 +82,7 @@ export const accessRevokedOnOffboardingCheck: ComplianceCheck = {
         db
           .select({ occurredAt: events.occurredAt, payload: events.payload })
           .from(events)
-          .where(and(eq(events.orgId, orgId), eq(events.type, "machine.offboarded"))),
+          .where(and(eq(events.orgId, orgId), eq(events.type, "device.offboarded"))),
       ).pipe(Effect.orDie);
 
       // A person can be offboarded more than once (re-onboarded, then
@@ -90,7 +90,7 @@ export const accessRevokedOnOffboardingCheck: ComplianceCheck = {
       // whether they currently should have no live access.
       const lastOffboardedAtByPerson = new Map<string, Date>();
       for (const row of offboardedEvents) {
-        const { previousOwnerId } = row.payload as MachineOffboardedPayload;
+        const { previousOwnerId } = row.payload as DeviceOffboardedPayload;
         if (!previousOwnerId) continue;
         const current = lastOffboardedAtByPerson.get(previousOwnerId);
         if (!current || row.occurredAt > current) {
@@ -141,19 +141,19 @@ export const accessRevokedOnOffboardingCheck: ComplianceCheck = {
           if (cert.issuedAt > offboardedAt) continue;
 
           openCertificateIds.push(cert.id);
-          const machineId = resolveMachineId(cert.machineScope);
+          const deviceId = resolveDeviceId(cert.deviceScope);
 
           const firstSeenAt = yield* upsertFindingFirstSeen({
             checkId: CHECK_ID,
             orgId,
-            machineId,
+            deviceId,
             detailKey: cert.id,
           }).pipe(Effect.orDie);
 
           findings.push({
             checkId: CHECK_ID,
             orgId,
-            machineId,
+            deviceId,
             firstSeenAt,
             detail: {
               certificateId: cert.id,

@@ -1,18 +1,18 @@
 #!/bin/bash
-# One-off: move /home onto the machine's persistent data disk.
+# One-off: move /home onto the device's persistent data disk.
 #
-# ONLY for machines provisioned before /home lived there (cloudInitFor's
-# homeVolumeSection, commit 19b14ad). New machines are already correct, and this
+# ONLY for devices provisioned before /home lived there (cloudInitFor's
+# homeVolumeSection, commit 19b14ad). New devices are already correct, and this
 # script refuses to run on one.
 #
-# WHY IT MATTERS: reimage deletes the OS disk and re-attaches the data disk. A machine
+# WHY IT MATTERS: reimage deletes the OS disk and re-attaches the data disk. A device
 # still holding /home on the OS disk loses everything in it at the next upgrade. This
 # already happened once in production, to cosmic-otter on 2026-09-14.
 #
 # HOW TO RUN IT — not directly. It stops cloudable-tunnel-daemon, which is the session
 # you would be running it from, so it has to live outside that session's process tree:
 #
-#   cloudable connect <machine>
+#   cloudable connect <device>
 #   cat > /var/tmp/migrate-home.sh <<'"'"'MIGRATE'"'"'
 #   ...paste this file...
 #   MIGRATE
@@ -25,14 +25,14 @@
 #     --property=StandardError=append:/var/log/cloudable-home-migrate.log \
 #     /bin/bash /var/tmp/migrate-home.sh
 #
-# Your session dies partway through and the machine reboots. Reconnect and read
+# Your session dies partway through and the device reboots. Reconnect and read
 # /var/log/cloudable-home-migrate.log.
 #
 # It is safe to stop at any point: nothing is deleted. The OS-disk home is RENAMED to
 # /home.pre-cloudable and left there, and the script refuses to reboot unless the copy
 # verifies byte for byte. Remove /home.pre-cloudable by hand once you are satisfied.
 #
-# See docs/lifecycle.md, "Where a machine's files live".
+# See docs/lifecycle.md, "Where a device's files live".
 
 set -euo pipefail
 OS_USER=cloudable
@@ -53,7 +53,7 @@ FREE=$(df -Pk "$OLD_MOUNT" | awk 'NR==2 {print $4}')
 if [ "$FREE" -lt $((NEED * 12 / 10)) ]; then echo "need ${NEED}k have ${FREE}k" >&2; exit 1; fi
 
 # rsync is not guaranteed on a minimal image and there is no way to check from
-# outside the machine, so both passes fall back to cp. The difference matters only in
+# outside the device, so both passes fall back to cp. The difference matters only in
 # pass 2: cp cannot delete, so a file removed during the live window reappears. A
 # harmless superset, and the alternative is a migration that aborts halfway.
 copy_home() {
@@ -68,7 +68,7 @@ copy_home() {
 copy_home
 
 # Quiesce. Only the tunnel daemon: the agent runs as root from /opt, never touches
-# /home, and leaving it up keeps the machine visible to the control plane throughout.
+# /home, and leaving it up keeps the device visible to the control plane throughout.
 systemctl stop cloudable-tunnel-daemon
 pkill -u "$OS_USER" || true
 sleep 5

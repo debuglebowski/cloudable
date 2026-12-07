@@ -1,7 +1,7 @@
 import type { EventEnvelope } from "../envelope";
 
 /**
- * Person events: a machine has exactly one owner, always a person.
+ * Person events: a device has exactly one owner, always a person.
  * These events track person lifecycle and role changes.
  */
 export type PersonEvent =

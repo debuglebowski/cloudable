@@ -3,16 +3,16 @@ import { HttpApiBuilder, HttpServer, Socket } from "@effect/platform";
 import { BunHttpServer } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 import { AgentSessionToken } from "../../services/attestation/AgentSessionToken";
-import { MachineDirectory, type MachineRecord } from "../../services/attestation/MachineDirectory";
+import { DeviceDirectory, type DeviceRecord } from "../../services/attestation/DeviceDirectory";
 import { AgentWakeRouteLive, WakeRegistry } from "./agent-wake";
 
 const PULL_NOW_TEXT = JSON.stringify({ type: "pull_now" });
 
 describe("WakeRegistry", () => {
-  test("wake returns false when no socket is registered for the machine", async () => {
+  test("wake returns false when no socket is registered for the device", async () => {
     const result = await Effect.runPromise(
       Effect.provide(
-        Effect.flatMap(WakeRegistry, (registry) => registry.wake("no-such-machine")),
+        Effect.flatMap(WakeRegistry, (registry) => registry.wake("no-such-device")),
         WakeRegistry.Default,
       ),
     );
@@ -59,7 +59,7 @@ describe("WakeRegistry", () => {
     expect(after).toBe(false);
   });
 
-  test("unregister is a no-op if a reconnect already replaced the socket for that machine", async () => {
+  test("unregister is a no-op if a reconnect already replaced the socket for that device", async () => {
     const stale = () => Effect.void;
     const current = () => Effect.void;
 
@@ -75,7 +75,7 @@ describe("WakeRegistry", () => {
     expect(stillReachable).toBe(true);
   });
 
-  test("registering a new socket for a machine closes the one it displaces", async () => {
+  test("registering a new socket for a device closes the one it displaces", async () => {
     const staleEvents: (string | Socket.CloseEvent)[] = [];
     const stale = (chunk: string | Socket.CloseEvent) =>
       Effect.sync(() => {
@@ -97,16 +97,16 @@ describe("WakeRegistry", () => {
 });
 
 describe("GET /api/v1/agent/wake", () => {
-  const machine: MachineRecord = {
-    id: "machine-1",
+  const device: DeviceRecord = {
+    id: "device-1",
     orgId: "org-1",
     state: "running",
     lastVerifiedAt: null,
   };
 
-  const FakeMachineDirectoryLive = Layer.succeed(MachineDirectory, {
-    _tag: "MachineDirectory" as const,
-    findById: (id: string) => Effect.succeed(id === machine.id ? machine : undefined),
+  const FakeDeviceDirectoryLive = Layer.succeed(DeviceDirectory, {
+    _tag: "DeviceDirectory" as const,
+    findById: (id: string) => Effect.succeed(id === device.id ? device : undefined),
     markVerified: () => Effect.void,
     recordVolumeUsage: () => Effect.void,
   });
@@ -114,11 +114,11 @@ describe("GET /api/v1/agent/wake", () => {
   const SharedLive = Layer.mergeAll(
     WakeRegistry.Default,
     AgentSessionToken.Default,
-    FakeMachineDirectoryLive,
+    FakeDeviceDirectoryLive,
   );
 
   // `HttpApiBuilder.Router.serve()` only asks (at the type level) for `HttpServer.HttpServer`
-  // — `AgentWakeRouteLive` resolves its own `AgentSessionToken`/`MachineDirectory`/
+  // — `AgentWakeRouteLive` resolves its own `AgentSessionToken`/`DeviceDirectory`/
   // `WakeRegistry` requirement up front (see agent-wake.ts) via the ambient context at build
   // time, which is exactly what the two `provideMerge`s below supply. `provideMerge` (not
   // `provide`) so `program` below can still read `HttpServer.HttpServer`/`AgentSessionToken`/
@@ -161,7 +161,7 @@ describe("GET /api/v1/agent/wake", () => {
       );
     });
 
-  test("a wake sent to a connected, attested machine reaches its client socket", async () => {
+  test("a wake sent to a connected, attested device reaches its client socket", async () => {
     const program = Effect.gen(function* () {
       const server = yield* HttpServer.HttpServer;
       const sessions = yield* AgentSessionToken;
@@ -171,7 +171,7 @@ describe("GET /api/v1/agent/wake", () => {
         return yield* Effect.die(new Error("expected a TCP address from the test server"));
       }
       const { port } = server.address;
-      const { token } = sessions.mint({ orgId: machine.orgId, machineId: machine.id });
+      const { token } = sessions.mint({ orgId: device.orgId, deviceId: device.id });
 
       const ws = yield* Effect.promise(() => openClientSocket(port, token));
       const message = nextTextMessage(ws);
@@ -181,7 +181,7 @@ describe("GET /api/v1/agent/wake", () => {
       // fixed delay, bounded so a real regression fails fast rather than hanging.
       let delivered = false;
       for (let attempt = 0; attempt < 200 && !delivered; attempt++) {
-        delivered = yield* registry.wake(machine.id);
+        delivered = yield* registry.wake(device.id);
         if (!delivered) yield* Effect.sleep("10 millis");
       }
       expect(delivered).toBe(true);
@@ -210,7 +210,7 @@ describe("GET /api/v1/agent/wake", () => {
     expect(status).toBe(401);
   });
 
-  test("rejects the upgrade with 401 for a bearer token naming an unknown machine", async () => {
+  test("rejects the upgrade with 401 for a bearer token naming an unknown device", async () => {
     const program = Effect.gen(function* () {
       const server = yield* HttpServer.HttpServer;
       const sessions = yield* AgentSessionToken;
@@ -218,7 +218,7 @@ describe("GET /api/v1/agent/wake", () => {
         return yield* Effect.die(new Error("expected a TCP address from the test server"));
       }
       const { port } = server.address;
-      const { token } = sessions.mint({ orgId: "org-1", machineId: "no-such-machine" });
+      const { token } = sessions.mint({ orgId: "org-1", deviceId: "no-such-device" });
       const res = yield* Effect.promise(() =>
         fetch(`http://localhost:${port}/api/v1/agent/wake`, {
           headers: { authorization: `Bearer ${token}` },

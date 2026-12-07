@@ -9,7 +9,7 @@
 // `bun build --compile` produces a single executable installed at a single path:
 // `process.execPath` inside it is that path, so the re-exec needs no new build
 // target, nothing extra to install, and offers no way for the privileged and
-// unprivileged halves to end up at different versions on the same machine.
+// unprivileged halves to end up at different versions on the same device.
 //
 // Both branches are dynamic imports, deliberately. A static import of
 // `daemon-main.ts` would run its top level — attest, open a tunnel — merely by

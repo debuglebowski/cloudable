@@ -24,7 +24,7 @@ export type ApprovalActionType =
   | "package_install"
   | "package_ensure"
   | "apt_repository"
-  | "machine_resize";
+  | "device_resize";
 
 /** Matches `approvals.mode`. */
 export type ApprovalMode = "none" | "single" | "dual";
@@ -40,8 +40,8 @@ export interface OrgSettings {
   name: string;
   approvalModes: Record<ApprovalActionType, ApprovalMode>;
   loggingTier: LoggingTier;
-  /** How many of this org's machines have their own logging-tier override — read-only,
-   * feeds `LineageGutter`'s "N machines override this" badge. Not sent on update. */
+  /** How many of this org's devices have their own logging-tier override — read-only,
+   * feeds `LineageGutter`'s "N devices override this" badge. Not sent on update. */
   loggingTierOverrideCount: number;
   /** How long a snapshot's volume data is kept. */
   retentionDefaultDays: number;
@@ -66,18 +66,18 @@ export const APPROVAL_ACTION_TYPES: ApprovalActionType[] = [
   "package_install",
   "package_ensure",
   "apt_repository",
-  "machine_resize",
+  "device_resize",
 ];
 
 export const APPROVAL_ACTION_LABELS: Record<ApprovalActionType, string> = {
   snapshot_restore: "Snapshot restore",
   break_glass: "Break-glass access",
-  admin_access: "Admin access to an unowned machine",
+  admin_access: "Admin access to an unowned device",
   offboarding: "Offboarding",
   package_install: "Package install",
   package_ensure: "Setting a package to Ensure",
   apt_repository: "Adding or removing an apt repository",
-  machine_resize: "Changing a machine's size",
+  device_resize: "Changing a device's size",
 };
 
 export const LOGGING_TIER_LABELS: Record<LoggingTier, string> = {
@@ -105,7 +105,7 @@ export interface OrgPackageEntry {
   partOf?: string | null;
   /** Why it is allowed, or null. */
   description?: string | null;
-  /** What Cloudable does about it on every machine it reaches. */
+  /** What Cloudable does about it on every device it reaches. */
   setting: PackageSetting;
 }
 
@@ -144,7 +144,7 @@ export function useOrgSettings() {
   });
 }
 
-// `loggingTierOverrideCount` is derived (a count over machines' own
+// `loggingTierOverrideCount` is derived (a count over devices' own
 // settings), never something the org PATCH endpoint accepts. Neither are approval modes:
 // those change only with an approver's sign-off, through `useRequestApprovalModesChange`.
 export type UpdateOrgSettingsInput = Partial<
@@ -201,7 +201,7 @@ export function useRequestApprovalModesChange() {
 
 /**
  * Org-scope package manifest — wired to `PATCH /api/v1/organisation/packages`
- * (`http/routes/organisation.ts`), the sibling of the machine-detail page's
+ * (`http/routes/organisation.ts`), the sibling of the device-detail page's
  * manifest editor but for `org`-scoped rows: the only place that creates or
  * removes an org-scoped entry, rather than only overriding an
  * already-resolved one (see `domain/organisation/packages.ts`).

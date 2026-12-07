@@ -2,7 +2,7 @@
 /**
  * Minimal seed for testing real infra end-to-end — real docker containers,
  * real agent attestation/poll loop, real access sessions — as opposed to
- * `seed-demo.ts`'s rich narrative dataset (5 people, 6 machines in
+ * `seed-demo.ts`'s rich narrative dataset (5 people, 6 devices in
  * hand-picked states, approvals pre-decided in every status), which exists
  * to make the console UI look populated for screenshots/demos, not to back
  * anything with a real running process.
@@ -15,8 +15,8 @@
  * the other, `--reset` between switches.
  *
  * Enables the "docker" provider for the seeded org (`POST /api/v1/
- * integrations`, `kind: "cloud"`) so a machine you create with
- * `provider: "docker"` next gets a real container. Everything else — machines, approvals,
+ * integrations`, `kind: "cloud"`) so a device you create with
+ * `provider: "docker"` next gets a real container. Everything else — devices, approvals,
  * elevations, access sessions — is deliberately left for you to create
  * live through the console/CLI: pre-seeding those would just be testing
  * the seed script's fabricated data again, not the real flow.
@@ -49,7 +49,7 @@ const PASSWORD = "cloudable-functional-2026!";
 
 /** Same table list as `seed-demo.ts`'s `RESET_TABLES` — both scripts write into (or the
  * console writes into on your behalf against) the same schema, so `--reset` here needs
- * to clear everything a prior functional-testing round could have accumulated (machines,
+ * to clear everything a prior functional-testing round could have accumulated (devices,
  * approvals, access sessions, ...), not just the two rows this script inserts directly.
  * Deliberately excludes `authUser`/`authSession`/`authAccount`/`authVerification` — real
  * BetterAuth logins, not seed data; `--reset` should never sign you out of your own
@@ -57,8 +57,8 @@ const PASSWORD = "cloudable-functional-2026!";
 const RESET_TABLES = [
   schema.orgs,
   schema.people,
-  schema.machines,
-  schema.machinePackages,
+  schema.devices,
+  schema.devicePackages,
   schema.approvals,
   schema.approvalDecisions,
   schema.certificates,
@@ -124,7 +124,7 @@ async function signInAs(email: string, name: string): Promise<string> {
 }
 
 /** Best-effort cleanup of a prior functional-testing round's containers — `--reset`
- * truncates the `machines` rows but has no way to reach into Docker itself, so without
+ * truncates the `devices` rows but has no way to reach into Docker itself, so without
  * this a reseed leaves orphaned `cloudable-machine-*` containers behind. */
 async function removeLeftoverContainers(): Promise<void> {
   const list = Bun.spawn(["docker", "ps", "-aq", "--filter", "name=cloudable-machine-"], {
@@ -220,7 +220,7 @@ async function main() {
   console.log(`  email:    ${OWNER_EMAIL}`);
   console.log(`  password: ${PASSWORD}`);
   console.log(`orgId: ${ORG_ID}`);
-  console.log("\nCreate a machine through the console (or POST /api/v1/machines) to get a real");
+  console.log("\nCreate a device through the console (or POST /api/v1/devices) to get a real");
   console.log(
     'docker container — image must be "ubuntu-XX.YY" (see ProvisioningService.docker.ts).',
   );

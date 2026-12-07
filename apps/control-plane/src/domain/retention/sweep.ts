@@ -42,14 +42,14 @@ const tryDb = <A>(thunk: () => Promise<A>, reason: string): Effect.Effect<A, Eve
  *   grant whose approval had just been deleted, and the check would report a missing
  *   approval for something that was approved. So an event is held back while ANY event
  *   in its group is still inside the window.
- * - **Legal hold.** An event of a machine that has a snapshot under legal hold is kept,
+ * - **Legal hold.** An event of a device that has a snapshot under legal hold is kept,
  *   and so is the rest of its group. A hold exists to preserve evidence; letting the
- *   machine's history age out underneath it would defeat that. Events with no machine
- *   (org-level) are not covered by a machine's hold.
+ *   device's history age out underneath it would defeat that. Events with no device
+ *   (org-level) are not covered by a device's hold.
  *
  * Both exceptions are one predicate: an event is protected when a sibling in its group
- * is inside the window or belongs to a held machine. The event itself is its own
- * sibling, so a held machine's own events are covered by the same clause.
+ * is inside the window or belongs to a held device. The event itself is its own
+ * sibling, so a held device's own events are covered by the same clause.
  *
  * ATOMICITY. The delete and the `org.events_expired` record commit in one transaction.
  * A deletion with no record would leave an auditor looking at a gap they cannot
@@ -81,8 +81,8 @@ export const expireOrgEvents = (
           const candidate = alias(events, "candidate");
           const sibling = alias(events, "sibling");
 
-          const heldMachineIds = tx
-            .select({ machineId: snapshots.machineId })
+          const heldDeviceIds = tx
+            .select({ deviceId: snapshots.deviceId })
             .from(snapshots)
             .where(and(eq(snapshots.orgId, orgId), eq(snapshots.legalHold, true)));
 
@@ -103,7 +103,7 @@ export const expireOrgEvents = (
                         eq(sibling.correlationId, candidate.correlationId),
                         or(
                           gte(sibling.occurredAt, cutoff),
-                          inArray(sibling.machineId, heldMachineIds),
+                          inArray(sibling.deviceId, heldDeviceIds),
                         ),
                       ),
                     ),
@@ -125,7 +125,7 @@ export const expireOrgEvents = (
               {
                 ...makeEnvelope({
                   orgId,
-                  machineId: null,
+                  deviceId: null,
                   correlationId: ulid(),
                   ...SYSTEM_ACTOR,
                 }),

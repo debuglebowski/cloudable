@@ -2,7 +2,7 @@
 // Access method policy: access method is policy, inherited
 // through the chain — contractors browser-only, employees browser plus
 // certificates, exceptions visible as overrides. Stored as an ordinary
-// `settingValues` row (org → machine chain only; this superseded resolver never learned
+// `settingValues` row (org → device chain only; this superseded resolver never learned
 // about profiles — see the SUPERSEDED note below)
 // rather than a dedicated table, same reasoning `logging/settings.ts`
 // documents for logging tier/retention location: the resolution mechanism
@@ -28,10 +28,10 @@ type DbHandle = PostgresJsDatabase<typeof schema>;
 /**
  * SUPERSEDED, and currently unreferenced.
  *
- * `domain/machine/settings.ts`'s `ACCESS_METHODS_ENABLED_KEY` /
+ * `domain/device/settings.ts`'s `ACCESS_METHODS_ENABLED_KEY` /
  * `resolveAccessMethodsEnabled` is the live path — that is what `mintSession` and
- * `MachineService` actually call, and it resolves an `AccessMethodsEnabled` OBJECT through
- * the org -> profile -> machine chain rather than a flat list under a different key.
+ * `DeviceService` actually call, and it resolves an `AccessMethodsEnabled` OBJECT through
+ * the org -> profile -> device chain rather than a flat list under a different key.
  *
  * Kept rather than deleted because nothing here is wrong on its own terms, but do not wire
  * it up: two resolvers for "which access methods are on" that read different keys is how a
@@ -42,7 +42,7 @@ type DbHandle = PostgresJsDatabase<typeof schema>;
 export const ACCESS_METHODS_KEY = "access_methods";
 
 /**
- * An org/machine that has never configured this setting behaves as if access were never
+ * An org/device that has never configured this setting behaves as if access were never
  * restricted at all — CLAUDE.md's "no wizard prefill of any kind" applies just as much to
  * defaults as to prefilled values: nothing should be silently disabled by omission.
  */
@@ -54,14 +54,14 @@ export class AccessMethodSettingsError extends Data.TaggedError("AccessMethodSet
 }> {}
 
 /**
- * Resolves which session methods are enabled for a machine, walking the org → machine
+ * Resolves which session methods are enabled for a device, walking the org → device
  * chain via `resolveSetting` (the exact same mechanism `resolveManifest`/logging settings
  * use — see `docs/inheritance.md`). Defaults to `DEFAULT_ACCESS_METHODS` when neither scope
  * has a row for this key.
  */
 export const resolveEnabledAccessMethods = (
   db: DbHandle,
-  chain: { orgId: string; machineId: string },
+  chain: { orgId: string; deviceId: string },
 ): Effect.Effect<readonly SessionMethod[], AccessMethodSettingsError> =>
   Effect.gen(function* () {
     const rows = yield* Effect.tryPromise({
@@ -77,13 +77,13 @@ export const resolveEnabledAccessMethods = (
           .where(
             and(
               eq(settingValues.key, ACCESS_METHODS_KEY),
-              inArray(settingValues.scopeId, [chain.orgId, chain.machineId]),
+              inArray(settingValues.scopeId, [chain.orgId, chain.deviceId]),
             ),
           ),
       catch: (cause) => new AccessMethodSettingsError({ reason: "read_failed", cause }),
     });
 
-    // `scopeId` alone can't disambiguate an org row from a machine row if the two ids ever
+    // `scopeId` alone can't disambiguate an org row from a device row if the two ids ever
     // collided (they can't — different tables, different generators — but filtering by
     // `scopeType` too, not just relying on `inArray`'s id match, keeps this correct even if
     // that ever stopped being true) — so keep only rows whose (scopeType, scopeId) pair
@@ -92,19 +92,19 @@ export const resolveEnabledAccessMethods = (
       .filter(
         (row) =>
           (row.scopeType === "org" && row.scopeId === chain.orgId) ||
-          (row.scopeType === "machine" && row.scopeId === chain.machineId),
+          (row.scopeType === "device" && row.scopeId === chain.deviceId),
       )
       .map((row) => ({
-        scopeType: row.scopeType as "org" | "machine",
+        scopeType: row.scopeType as "org" | "device",
         scopeId: row.scopeId,
         key: ACCESS_METHODS_KEY,
         value: row.value as readonly SessionMethod[],
-        source: row.source as "org" | "machine",
+        source: row.source as "org" | "device",
       }));
 
     const resolved = resolveSetting(ACCESS_METHODS_KEY, settingRows, {
       orgId: chain.orgId,
-      machineId: chain.machineId,
+      deviceId: chain.deviceId,
     });
     return resolved?.value ?? DEFAULT_ACCESS_METHODS;
   });

@@ -17,7 +17,7 @@ export const BASE_URL: string = import.meta.env.VITE_API_URL ?? "http://localhos
  * that account has no `people` row — re-checking the session (what clearing
  * it here triggers) always succeeds again, since the session itself never
  * expired, which flips `root.tsx`'s guard straight back to authenticated and
- * the next machines fetch straight back to 401 — a "home ⇄ /login" loop
+ * the next devices fetch straight back to 401 — a "home ⇄ /login" loop
  * instead of the intended one-time redirect. That case surfaces as this
  * page's own inline error instead, same as any other 401 not covered here.
  */

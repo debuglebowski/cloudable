@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import {
-  MACHINE_OS_USER,
+  DEVICE_OS_USER,
   NIXPKGS_COMMIT_PATTERN,
   isValidVersionPin,
   parseDeclaredPackageName,
@@ -23,7 +23,7 @@ import type { CommandResult, CommandRunner } from "./installed-packages";
  * the control plane handed it and decides nothing itself.
  *
  * The difference from apt is who runs the manager. apt is the system's, so it
- * runs as root. These four install into the machine user's own folders
+ * runs as root. These four install into the device user's own folders
  * (`~/.local`, `~/.cargo`, `~/.nix-profile`), so they run as that user. That is
  * where the inventory (`global-tools.ts`) looks, and it keeps package install
  * scripts, which npm, pip and cargo all run, from running as root.
@@ -103,7 +103,7 @@ async function nixVersionProblem(
     major < MIN_NIX_VERSION[0] ||
     (major === MIN_NIX_VERSION[0] && minor < MIN_NIX_VERSION[1])
   ) {
-    return `Nix ${MIN_NIX_VERSION.join(".")} or newer is needed (Ubuntu 24.04); this machine has ${result?.stdout.trim() || "an unknown version"}`;
+    return `Nix ${MIN_NIX_VERSION.join(".")} or newer is needed (Ubuntu 24.04); this device has ${result?.stdout.trim() || "an unknown version"}`;
   }
   return null;
 }
@@ -119,7 +119,7 @@ async function nixProfile(runner: CommandRunner, user: string) {
 }
 
 /**
- * Ubuntu's npm installs global packages into `/usr/local`, which the machine user
+ * Ubuntu's npm installs global packages into `/usr/local`, which the device user
  * cannot write. Running npm as root instead would run every package's install
  * scripts as root. So before the first install, if the user's global folder is
  * not writable, point it at `~/.local` in the user's own `~/.npmrc`. Ubuntu's
@@ -152,7 +152,7 @@ export async function installedUserVersion(
   runner: CommandRunner,
   manager: UserManager,
   name: string,
-  user: string = MACHINE_OS_USER,
+  user: string = DEVICE_OS_USER,
 ): Promise<string | undefined> {
   if (manager === "nix") {
     return (await nixProfile(runner, user)).find((element) => element.name === name)?.version;
@@ -181,7 +181,7 @@ export async function applyUserPackageAction(
   context: UserActionContext,
 ): Promise<PackageActionResult> {
   const runner = context.runner;
-  const user = context.user ?? MACHINE_OS_USER;
+  const user = context.user ?? DEVICE_OS_USER;
   const failed = (detail: string): PackageActionResult => ({
     id: action.id,
     outcome: "failed",
@@ -296,7 +296,7 @@ export async function availableUserVersion(
   name: string,
   options: { user?: string; nixSnapshot?: string } = {},
 ): Promise<string | undefined> {
-  const user = options.user ?? MACHINE_OS_USER;
+  const user = options.user ?? DEVICE_OS_USER;
   switch (manager) {
     case "npm": {
       const result = await runAsUser(runner, ["npm", "view", name, "version"], 30, user);

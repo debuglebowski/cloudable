@@ -10,7 +10,7 @@ export interface EventContext {
   orgId: string;
   actorType: "person" | "system" | "agent" | "idp";
   actorId: string;
-  machineId: string;
+  deviceId: string;
   correlationId: string;
   occurredAt: Date;
 }
@@ -29,7 +29,7 @@ export function buildElevationRequestedEvent(elevation: Elevation, ctx: EventCon
     orgId: ctx.orgId,
     actorType: ctx.actorType,
     actorId: ctx.actorId,
-    machineId: ctx.machineId,
+    deviceId: ctx.deviceId,
     correlationId: ctx.correlationId,
     schemaVersion: 1,
     type: "access.elevation_requested",
@@ -54,7 +54,7 @@ export function buildElevationGrantedEvent(elevation: Elevation, ctx: EventConte
     orgId: ctx.orgId,
     actorType: ctx.actorType,
     actorId: ctx.actorId,
-    machineId: ctx.machineId,
+    deviceId: ctx.deviceId,
     correlationId: ctx.correlationId,
     schemaVersion: 1,
     type: "access.elevation_granted",
@@ -67,7 +67,7 @@ export function buildElevationGrantedEvent(elevation: Elevation, ctx: EventConte
 }
 
 /**
- * The org policy `"always"` (admin access to an unowned machine)
+ * The org policy `"always"` (admin access to an unowned device)
  * auto-approves by inserting an `approvals` row directly
  * (`ElevationRepo.insertAutoApprovedApproval`) rather than going through
  * `ApprovalService.request()` — so unlike the `with_approval` branch, no
@@ -87,7 +87,7 @@ export function buildAutoApprovalGrantedEvent(ctx: EventContext, actionType: str
     orgId: ctx.orgId,
     actorType: ctx.actorType,
     actorId: ctx.actorId,
-    machineId: ctx.machineId,
+    deviceId: ctx.deviceId,
     correlationId: ctx.correlationId,
     schemaVersion: 1,
     type: "approval.granted",
@@ -103,7 +103,7 @@ export function buildElevationExpiredEvent(elevation: Elevation, ctx: EventConte
     orgId: ctx.orgId,
     actorType: ctx.actorType,
     actorId: ctx.actorId,
-    machineId: ctx.machineId,
+    deviceId: ctx.deviceId,
     correlationId: ctx.correlationId,
     schemaVersion: 1,
     type: "access.elevation_expired",

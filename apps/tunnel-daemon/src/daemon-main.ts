@@ -16,7 +16,7 @@
 // `runConnectionLoop` from the daemon's real entrypoint before this — the
 // compiled binary attested once and then did nothing else, never opening
 // the reverse tunnel this daemon is meant to open, so no session could ever attach
-// to a machine running it.
+// to a device running it.
 import { AttestationRejectedError, attest, clearCachedSession } from "./attestation";
 import { config } from "./config";
 import { runConnectionLoop, tunnelConnectUrl } from "./connection";
@@ -26,11 +26,11 @@ console.log(`cloudable-tunnel-daemon starting, control plane: ${config.controlPl
 
 attest()
   .then((session) => {
-    console.log(`attested as machine ${session.machineId} (org ${session.orgId})`);
+    console.log(`attested as device ${session.deviceId} (org ${session.orgId})`);
 
     const sessionManager = createSessionManager(
       createDefaultSessionManagerDeps({
-        machineId: session.machineId,
+        deviceId: session.deviceId,
         // `attest()`, not `currentBearerToken()`. Both read the same cache, but `attest()`
         // refills it when the session is within a minute of expiry, and `currentBearerToken()`
         // hands back whatever is there — expired or not.
@@ -39,7 +39,7 @@ attest()
         // only ever refreshed when the tunnel RECONNECTED, so any connection that stayed up
         // longer than that was carrying a dead token. The first attach after the hour-long
         // public-key cache went cold then fetched the key with it, got a 401, and the
-        // rejection took the whole daemon down — every session on the machine, not just that
+        // rejection took the whole daemon down — every session on the device, not just that
         // attach. A reconnect is not a refresh schedule; the credential has to be acquired
         // where it is used.
         getBearerToken: async () => (await attest()).bearerToken,

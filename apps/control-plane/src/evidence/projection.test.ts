@@ -3,13 +3,13 @@ import { type RawEventRow, projectEvent } from "./projection";
 
 const baseRow = (overrides: Partial<RawEventRow>): RawEventRow => ({
   id: "01J000000000000000000000",
-  type: "machine.created",
+  type: "device.created",
   occurredAt: new Date("2026-01-01T00:00:00Z"),
   recordedAt: new Date("2026-01-01T00:00:01Z"),
   orgId: "org-1",
   actorType: "person",
   actorId: "person-1",
-  machineId: null,
+  deviceId: null,
   correlationId: "corr-1",
   schemaVersion: 1,
   payload: {},
@@ -19,7 +19,7 @@ const baseRow = (overrides: Partial<RawEventRow>): RawEventRow => ({
 describe("evidence projection", () => {
   test("projects the stable normalised shape", () => {
     const row = baseRow({
-      type: "machine.created",
+      type: "device.created",
       payload: { name: "dev-box", region: "eastus", size: "Standard_B2s", image: "ubuntu-24.04" },
     });
 
@@ -27,14 +27,14 @@ describe("evidence projection", () => {
 
     expect(record).toEqual({
       id: row.id,
-      type: "machine.created",
+      type: "device.created",
       occurredAt: "2026-01-01T00:00:00.000Z",
       recordedAt: "2026-01-01T00:00:01.000Z",
       orgId: "org-1",
       actor: { type: "person", id: "person-1" },
-      machineId: null,
+      deviceId: null,
       correlationId: "corr-1",
-      summary: 'Machine "dev-box" was declared (eastus, Standard_B2s, ubuntu-24.04).',
+      summary: 'Device "dev-box" was declared (eastus, Standard_B2s, ubuntu-24.04).',
     });
     // Non-cloud event: the `extensions` key is left out entirely, not
     // present-with-`undefined` (see the `exactOptionalPropertyTypes` note
@@ -42,9 +42,9 @@ describe("evidence projection", () => {
     expect(record).not.toHaveProperty("extensions");
   });
 
-  test("machine.drift_detected summarises undeclared package/port counts", () => {
+  test("device.drift_detected summarises undeclared package/port counts", () => {
     const row = baseRow({
-      type: "machine.drift_detected",
+      type: "device.drift_detected",
       payload: { undeclaredPackages: ["docker", "nginx"], undeclaredPorts: [8080] },
     });
     expect(projectEvent(row).summary).toBe(
@@ -89,10 +89,10 @@ describe("evidence projection", () => {
     const created = projectEvent(
       baseRow({
         type: "cloud.resource_created",
-        payload: { kind: "virtual_machine", resourceId: "vm-1" },
+        payload: { kind: "virtual_device", resourceId: "vm-1" },
       }),
     );
-    expect(created.extensions).toEqual({ cloud: { resourceId: "vm-1", kind: "virtual_machine" } });
+    expect(created.extensions).toEqual({ cloud: { resourceId: "vm-1", kind: "virtual_device" } });
 
     const deleted = projectEvent(
       baseRow({
@@ -104,13 +104,13 @@ describe("evidence projection", () => {
   });
 
   test("extensions is absent for non-cloud event types", () => {
-    const machineEvent = projectEvent(
+    const deviceEvent = projectEvent(
       baseRow({
-        type: "machine.started",
+        type: "device.started",
         payload: {},
       }),
     );
-    expect(machineEvent.extensions).toBeUndefined();
+    expect(deviceEvent.extensions).toBeUndefined();
 
     const approvalEvent = projectEvent(
       baseRow({
@@ -125,7 +125,7 @@ describe("evidence projection", () => {
     const samples: ReadonlyArray<[string, unknown]> = [
       ["org.created", { name: "Acme" }],
       ["person.added", { email: "a@acme.test", source: "manual" }],
-      ["machine.first_seen", { agentVersion: "1.0.0" }],
+      ["device.first_seen", { agentVersion: "1.0.0" }],
       ["access.certificate_revoked", { certificateId: "cert-1", reason: "compromised" }],
       ["approval.expired", { actionType: "offboarding" }],
       ["snapshot.legal_hold_set", { reason: "litigation hold" }],
@@ -148,10 +148,10 @@ describe("evidence projection", () => {
 // package, not a runtime test here.
 
 describe("package manifest summaries", () => {
-  test("a machine-scope package edit names the package and both values", () => {
+  test("a device-scope package edit names the package and both values", () => {
     const row = baseRow({
-      type: "machine.setting_changed",
-      machineId: "machine-1",
+      type: "device.setting_changed",
+      deviceId: "device-1",
       payload: {
         key: "package:docker",
         previous: { versionPin: null, pinned: false, excluded: false },
@@ -162,13 +162,13 @@ describe("package manifest summaries", () => {
 
     // The values are the whole answer for an auditor: "docker was changed"
     // says nothing, "any version -> 24" says what happened.
-    expect(projectEvent(row).summary).toBe('Package "docker" at machine scope: any version -> 24.');
+    expect(projectEvent(row).summary).toBe('Package "docker" at device scope: any version -> 24.');
   });
 
   test("an exclusion reads as an exclusion, not as a missing version", () => {
     const row = baseRow({
-      type: "machine.setting_changed",
-      machineId: "machine-1",
+      type: "device.setting_changed",
+      deviceId: "device-1",
       payload: {
         key: "package:docker",
         previous: { versionPin: "24", pinned: false, excluded: false },
@@ -177,7 +177,7 @@ describe("package manifest summaries", () => {
       },
     });
 
-    expect(projectEvent(row).summary).toBe('Package "docker" at machine scope: 24 -> excluded.');
+    expect(projectEvent(row).summary).toBe('Package "docker" at device scope: 24 -> excluded.');
   });
 
   test("adding and removing read as the two ends of nothing", () => {
@@ -210,13 +210,13 @@ describe("package manifest summaries", () => {
 
   test("a setting that is not a package keeps its own summary", () => {
     const row = baseRow({
-      type: "machine.setting_changed",
-      machineId: "machine-1",
+      type: "device.setting_changed",
+      deviceId: "device-1",
       payload: { key: "logging_tier", previous: 2, current: 1, overridesLevel: "org" },
     });
 
     expect(projectEvent(row).summary).toBe(
-      'Machine setting "logging_tier" was changed, overriding the org default.',
+      'Device setting "logging_tier" was changed, overriding the org default.',
     );
   });
 });
@@ -225,7 +225,7 @@ for (const status of ["attempted", "succeeded", "failed", "rolled_back"]) {
   test(`agent ${status} evidence includes versions and release`, () => {
     const record = projectEvent(
       baseRow({
-        type: "machine.agent_update",
+        type: "device.agent_update",
         payload: {
           releaseId: "release-123",
           oldVersion: "old",

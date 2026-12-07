@@ -118,7 +118,7 @@ export function LoggingTierDialog({
       open={open}
       currentValue={currentTier}
       title="Logging tier"
-      description="A profile or machine can set its own tier; cost follows."
+      description="A profile or device can set its own tier; cost follows."
       onOpenChange={onOpenChange}
       onSave={onSave}
     >
@@ -210,7 +210,7 @@ export function EventRetentionDialog({
       open={open}
       currentValue={currentDays}
       title="Event retention"
-      description="Events older than this are deleted for good, and compliance checks and the evidence export only see what is kept. A machine with a snapshot under legal hold keeps its events."
+      description="Events older than this are deleted for good, and compliance checks and the evidence export only see what is kept. A device with a snapshot under legal hold keeps its events."
       onOpenChange={onOpenChange}
       onSave={onSave}
       isValid={(days) => Number.isInteger(days) && days >= EVENTS_RETENTION_MIN_DAYS}
@@ -256,7 +256,7 @@ export function EnsureRetryHoursDialog({
       open={open}
       currentValue={currentHours}
       title="Retry a failed Ensure install after"
-      description="When Cloudable fails to install a package set to Ensure, it waits this long before it tries again on that machine."
+      description="When Cloudable fails to install a package set to Ensure, it waits this long before it tries again on that device."
       onOpenChange={onOpenChange}
       onSave={onSave}
       isValid={(hours) =>
@@ -297,7 +297,7 @@ export interface NixSnapshotDialogProps {
 const NIXPKGS_COMMIT = /^[0-9a-f]{40}$/;
 
 /**
- * The nixpkgs commit every machine's `nix:` packages install from. Moving it
+ * The nixpkgs commit every device's `nix:` packages install from. Moving it
  * forward is how Nix packages get newer versions. Empty clears it, which stops
  * new Nix installs until one is set again.
  */
@@ -314,7 +314,7 @@ export function NixSnapshotDialog({
       open={open}
       currentValue={currentSnapshot ?? ""}
       title="Nix snapshot"
-      description="The nixpkgs commit Nix packages install from. Every machine gets the versions in this commit. Move it forward to update them."
+      description="The nixpkgs commit Nix packages install from. Every device gets the versions in this commit. Move it forward to update them."
       onOpenChange={onOpenChange}
       onSave={(value) => onSave(value.trim() === "" ? null : value.trim())}
       isValid={(value) => value.trim() === "" || NIXPKGS_COMMIT.test(value.trim())}
@@ -347,7 +347,7 @@ export interface RetentionLocationDialogProps {
   onSave: (location: RetentionLocation) => void | Promise<void>;
 }
 
-/** Single org-wide value, no per-machine variant — residency is a DPA matter. */
+/** Single org-wide value, no per-device variant — residency is a DPA matter. */
 export function RetentionLocationDialog({
   open,
   currentLocation,
@@ -361,7 +361,7 @@ export function RetentionLocationDialog({
       open={open}
       currentValue={currentLocation}
       title="Log retention location"
-      description="Org-wide only — there is no per-machine variant. Residency changes are a DPA matter, not a toggle."
+      description="Org-wide only — there is no per-device variant. Residency changes are a DPA matter, not a toggle."
       onOpenChange={onOpenChange}
       onSave={onSave}
     >

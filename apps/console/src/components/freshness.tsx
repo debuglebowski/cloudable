@@ -40,7 +40,7 @@ function formatGap(ms: number): string {
   return `${hours}h`;
 }
 
-/** Surfaces relative freshness of an event, and flags sleeping-machine late reporting. */
+/** Surfaces relative freshness of an event, and flags sleeping-device late reporting. */
 export function Freshness({ occurredAt, recordedAt }: FreshnessProps) {
   const occurredMs = new Date(occurredAt).getTime();
   const recordedMs = new Date(recordedAt).getTime();

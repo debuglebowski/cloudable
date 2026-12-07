@@ -8,7 +8,7 @@ test.beforeAll(async () => {
   user = JSON.parse(await readFile(E2E_USER_FILE, "utf8")) as E2eUser;
 });
 
-test("signs in with a real BetterAuth login and loads its own org's Machines page", async ({
+test("signs in with a real BetterAuth login and loads its own org's Devices page", async ({
   page,
 }) => {
   await page.goto("/login");
@@ -19,19 +19,19 @@ test("signs in with a real BetterAuth login and loads its own org's Machines pag
   // root.tsx's session guard: an authenticated visit lands on "/", never back on /login.
   await expect(page).toHaveURL("/");
 
-  // Scoped to the sidebar nav: the dashboard's own "Machines" stat card is
+  // Scoped to the sidebar nav: the dashboard's own "Devices" stat card is
   // also a link with the same accessible name.
-  await page.getByRole("navigation").getByRole("link", { name: "Machines" }).click();
-  await expect(page).toHaveURL("/machines");
-  await expect(page.getByRole("heading", { name: "Machines" })).toBeVisible();
+  await page.getByRole("navigation").getByRole("link", { name: "Devices" }).click();
+  await expect(page).toHaveURL("/devices");
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
 
   // The point of this assertion: it proves `CurrentUserAuthentication`
   // resolved this login's session to its own real `people` row and
   // org-scoped query (http/middleware/auth.ts) rather than 401/500ing —
   // the exact class of bug a CORS/cookie misconfiguration produces (see
-  // c8b6ee5). The freshly-created e2e org owns zero machines, so the
-  // real "No machines yet" empty state, not the page's error state, is
+  // c8b6ee5). The freshly-created e2e org owns zero devices, so the
+  // real "No devices yet" empty state, not the page's error state, is
   // success.
-  await expect(page.getByText("Failed to load machines")).not.toBeVisible();
-  await expect(page.getByText("No machines yet")).toBeVisible();
+  await expect(page.getByText("Failed to load devices")).not.toBeVisible();
+  await expect(page.getByText("No devices yet")).toBeVisible();
 });

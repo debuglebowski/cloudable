@@ -10,18 +10,18 @@ import {
   defenderExtensionFor,
   imageReferenceFor,
   installProtectionIfRequested,
-  machineStateForPowerState,
+  deviceStateForPowerState,
   namesFor,
   parseVmNameFromResourceId,
   throwawayAdminPassword,
 } from "./ProvisioningService.azure";
 
-describe("private machine networking", () => {
+describe("private device networking", () => {
   test("creates a NIC on the configured subnet without provisioning or attaching a public IP", async () => {
     const calls: unknown[][] = [];
-    const nic = { id: "/nic/private-machine" };
+    const nic = { id: "/nic/private-device" };
     const clients = {
-      subnetId: "/subnets/machines",
+      subnetId: "/subnets/devices",
       network: {
         // Any attempted public-IP operation fails: no public-IP client is supplied.
         networkInterfaces: {
@@ -43,7 +43,7 @@ describe("private machine networking", () => {
         names.nic,
         {
           location: "northeurope",
-          ipConfigurations: [{ name: "ipconfig1", subnet: { id: "/subnets/machines" } }],
+          ipConfigurations: [{ name: "ipconfig1", subnet: { id: "/subnets/devices" } }],
         },
       ],
     ]);
@@ -51,7 +51,7 @@ describe("private machine networking", () => {
 
   test("propagates NIC failure without falling back to a public IP", async () => {
     const clients = {
-      subnetId: "/subnets/machines",
+      subnetId: "/subnets/devices",
       network: {
         networkInterfaces: {
           beginCreateOrUpdateAndWait: async () => {
@@ -98,9 +98,9 @@ describe("imageReferenceFor", () => {
 });
 
 describe("namesFor", () => {
-  test("derives deterministic, Azure-name-safe resource names from a machineId", () => {
-    const machineId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
-    const names = namesFor(machineId);
+  test("derives deterministic, Azure-name-safe resource names from a deviceId", () => {
+    const deviceId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    const names = namesFor(deviceId);
     expect(names.vm).toBe("cldm3fa85f6457174562b3fc2c963f66afa6");
     expect(names.nic).toBe(`${names.vm}-nic`);
     expect(names.pip).toBe(`${names.vm}-pip`);
@@ -110,14 +110,14 @@ describe("namesFor", () => {
     expect(names.computerName.length).toBeLessThanOrEqual(15);
   });
 
-  test("is a pure function of machineId — same input, same names", () => {
-    const machineId = "11111111-2222-3333-4444-555555555555";
-    expect(namesFor(machineId)).toEqual(namesFor(machineId));
+  test("is a pure function of deviceId — same input, same names", () => {
+    const deviceId = "11111111-2222-3333-4444-555555555555";
+    expect(namesFor(deviceId)).toEqual(namesFor(deviceId));
   });
 
   test("prefixes a sanitized, human-readable slug when a name is given", () => {
-    const machineId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
-    const names = namesFor(machineId, "Web Server 01!");
+    const deviceId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    const names = namesFor(deviceId, "Web Server 01!");
     // Only the first 12 of the id's 32 hex chars are used once a slug is
     // present — see namesFor's own doc comment for why that's still
     // collision-safe at any real scale.
@@ -130,22 +130,22 @@ describe("namesFor", () => {
   });
 
   test("caps an overly long name so the VM name stays well under Azure's 64-char limit", () => {
-    const machineId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    const deviceId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
     const longName = "a".repeat(80);
-    const names = namesFor(machineId, longName);
+    const names = namesFor(deviceId, longName);
     expect(names.vm.length).toBeLessThanOrEqual(50);
     expect(names.vm).toBe(`cldm-${"a".repeat(32)}-3fa85f645717`);
   });
 
   test("falls back to the id-only scheme when a name sanitizes to nothing", () => {
-    const machineId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
-    expect(namesFor(machineId, "日本語")).toEqual(namesFor(machineId));
-    expect(namesFor(machineId, "!!!")).toEqual(namesFor(machineId));
+    const deviceId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    expect(namesFor(deviceId, "日本語")).toEqual(namesFor(deviceId));
+    expect(namesFor(deviceId, "!!!")).toEqual(namesFor(deviceId));
   });
 
   test("falls back to the id-only scheme when no name is given at all", () => {
-    const machineId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
-    expect(namesFor(machineId, undefined)).toEqual(namesFor(machineId));
+    const deviceId = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+    expect(namesFor(deviceId, undefined)).toEqual(namesFor(deviceId));
   });
 });
 
@@ -160,7 +160,7 @@ describe("parseVmNameFromResourceId", () => {
     // Azure resource ids are case-insensitive by convention; ARM sometimes
     // echoes them back with different casing than what was requested.
     const id =
-      "/subscriptions/abc/resourceGroups/rg/providers/microsoft.compute/VIRTUALMACHINES/my-vm";
+      "/subscriptions/abc/resourceGroups/rg/providers/microsoft.compute/VIRTUALDEVICES/my-vm";
     expect(parseVmNameFromResourceId(id)).toBe("my-vm");
   });
 
@@ -182,7 +182,7 @@ describe("parseVmNameFromResourceId", () => {
 
 describe("cloudInitFor", () => {
   const desc = {
-    machineId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    deviceId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
     orgId: "org-1",
     provider: "azure" as const,
     region: "eastus",
@@ -197,7 +197,7 @@ describe("cloudInitFor", () => {
     // Regression test: an earlier version of this script downloaded the
     // tunnel-daemon binary but never created a systemd unit for it at all —
     // it sat on disk, executable, never started, so the web terminal / SSH
-    // session-attach path silently never worked on a real machine.
+    // session-attach path silently never worked on a real device.
     const script = decode();
     expect(script).toContain("cat > /etc/systemd/system/cloudable-agent.service");
     expect(script).toContain("cat > /etc/systemd/system/cloudable-tunnel-daemon.service");
@@ -257,7 +257,7 @@ describe("cloudInitFor", () => {
   // parameter, which was untested end to end.
   //
   // What this level of test CANNOT catch, stated plainly so nobody mistakes a green
-  // run for a working machine: these are substring assertions on a base64-decoded
+  // run for a working device: these are substring assertions on a base64-decoded
   // string. They prove the TEXT, never the BEHAVIOUR. They cannot tell you whether
   // the mount succeeds, whether cloud-init really runs scripts-user after
   // users-groups on the image you boot, whether systemd really orders home.mount
@@ -308,7 +308,7 @@ describe("cloudInitFor", () => {
   test("the mount stays nofail, and the ordering is enforced unit-side instead", () => {
     // Locking in a decision that looks wrong at a glance. Dropping `nofail` to close
     // the boot race would take local-fs.target into emergency mode when the disk is
-    // genuinely missing — and there is no way back into one of these machines: no
+    // genuinely missing — and there is no way back into one of these devices: no
     // inbound access by design (invariant 7), and the serial console wants an admin
     // password throwawayAdminPassword() deliberately discards. So nofail stays and
     // RequiresMountsFor on the daemon does the ordering.
@@ -321,7 +321,7 @@ describe("cloudInitFor", () => {
     // Asymmetric on purpose. Every session the daemon opens is `su - cloudable`, so
     // starting before /home is mounted hands the person the wrong home. The agent
     // runs as root from /opt and never touches /home; making it wait would mean a
-    // missing disk also makes the machine invisible to the control plane and
+    // missing disk also makes the device invisible to the control plane and
     // un-remediable by reimage. Encoded here so nobody "fixes the inconsistency".
     const script = decode();
     const unitBlocks = script.split(/(?=\[Unit\])/).filter((block) => block.includes("[Unit]"));
@@ -381,7 +381,7 @@ describe("cloudInitFor baseline", () => {
     Buffer.from(
       cloudInitFor(
         {
-          machineId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+          deviceId: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
           orgId: "org-1",
           provider: "azure",
           region: "eastus",
@@ -460,7 +460,7 @@ describe("installProtectionIfRequested", () => {
     expect(calls[0]).toEqual(["rg", "vm", "MDE.Linux", defenderExtensionFor("eastus", vmId)]);
   });
 
-  test("fails rather than leave an unprotected machine when the VM has no resource id", async () => {
+  test("fails rather than leave an unprotected device when the VM has no resource id", async () => {
     const { clients, calls } = fakeClients();
     const result = await Effect.runPromise(
       Effect.either(
@@ -521,7 +521,7 @@ describe("throwawayAdminPassword", () => {
     }
   });
 
-  test("is different on every call — never reused across machines", () => {
+  test("is different on every call — never reused across devices", () => {
     expect(throwawayAdminPassword()).not.toBe(throwawayAdminPassword());
   });
 });
@@ -543,24 +543,24 @@ describe("classifyAzureError", () => {
   });
 });
 
-describe("machineStateForPowerState", () => {
-  test("a machine that is off is stopped, not an error", () => {
-    expect(machineStateForPowerState("PowerState/deallocated")).toBe("stopped");
-    expect(machineStateForPowerState("PowerState/stopped")).toBe("stopped");
+describe("deviceStateForPowerState", () => {
+  test("a device that is off is stopped, not an error", () => {
+    expect(deviceStateForPowerState("PowerState/deallocated")).toBe("stopped");
+    expect(deviceStateForPowerState("PowerState/stopped")).toBe("stopped");
   });
 
   test("running is running", () => {
-    expect(machineStateForPowerState("PowerState/running")).toBe("running");
+    expect(deviceStateForPowerState("PowerState/running")).toBe("running");
   });
 
-  test("a machine mid-transition is not settled yet, not broken", () => {
-    expect(machineStateForPowerState("PowerState/starting")).toBe("provisioning");
-    expect(machineStateForPowerState("PowerState/stopping")).toBe("provisioning");
-    expect(machineStateForPowerState("PowerState/deallocating")).toBe("provisioning");
+  test("a device mid-transition is not settled yet, not broken", () => {
+    expect(deviceStateForPowerState("PowerState/starting")).toBe("provisioning");
+    expect(deviceStateForPowerState("PowerState/stopping")).toBe("provisioning");
+    expect(deviceStateForPowerState("PowerState/deallocating")).toBe("provisioning");
   });
 
   test("no power state at all means the VM never came up", () => {
-    expect(machineStateForPowerState(undefined)).toBe("error");
-    expect(machineStateForPowerState("PowerState/unknown")).toBe("error");
+    expect(deviceStateForPowerState(undefined)).toBe("error");
+    expect(deviceStateForPowerState("PowerState/unknown")).toBe("error");
   });
 });

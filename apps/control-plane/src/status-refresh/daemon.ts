@@ -1,10 +1,10 @@
 import { Duration, Effect } from "effect";
 import { openPostgres } from "../db/connect";
 import type { Db } from "../db/layer";
-import type { MachineService } from "../domain/machine/MachineService";
+import type { DeviceService } from "../domain/device/DeviceService";
 import type { EventBus } from "../services/EventBus";
 import type { ProvisioningServiceTag } from "../services/ProvisioningService";
-import { listRefreshableMachines } from "./list-machines";
+import { listRefreshableDevices } from "./list-devices";
 import { runStatusRefreshLoop } from "./loop";
 import { persistRefreshResult } from "./persist-result";
 
@@ -22,8 +22,8 @@ import { persistRefreshResult } from "./persist-result";
 const STATUS_REFRESH_LEADER_LOCK_KEY = 522_038_916;
 
 /** No prior art for this cadence — `docs/agents.md` only documents the *agent's*
- * own ~30s local poll, a cheaper, different operation than this loop's per-machine
- * live Azure ARM calls. Frequent enough that a machine whose agent never checks in
+ * own ~30s local poll, a cheaper, different operation than this loop's per-device
+ * live Azure ARM calls. Frequent enough that a device whose agent never checks in
  * gets a real status within a couple of minutes, not hours; not so frequent that a
  * growing fleet hammers Azure's ARM API. One constant, easy to retune. */
 const REFRESH_INTERVAL = Duration.minutes(2);
@@ -32,9 +32,9 @@ const REFRESH_INTERVAL = Duration.minutes(2);
  * trivial query on it. `pg_advisory_lock` has no push notification for "you lost the
  * lock" — the only way to know the connection (and therefore the lock) is gone is to
  * actively use it. 30s bounds how long two replicas could theoretically both believe
- * they're the leader after a silent connection drop; `refreshMachineStatus`'s one
+ * they're the leader after a silent connection drop; `refreshDeviceStatus`'s one
  * genuinely dangerous branch (calling `create()` again for a `null`/`"missing"`
- * `lastKnown`) is structurally unreachable via `listRefreshableMachines` (it never
+ * `lastKnown`) is structurally unreachable via `listRefreshableDevices` (it never
  * produces either), so the real cost of that narrow window is bounded to redundant,
  * idempotent observation, not double-provisioning. */
 const KEEPALIVE_INTERVAL = Duration.seconds(30);
@@ -49,11 +49,11 @@ const RETRY_BACKOFF = Duration.seconds(10);
  * did. This is that caller.
  *
  * Loops forever: acquire the leader lock (blocks until held), then run
- * `runStatusRefreshLoop` against the real `listRefreshableMachines`/`persistRefreshResult`
+ * `runStatusRefreshLoop` against the real `listRefreshableDevices`/`persistRefreshResult`
  * pair, raced against a periodic keepalive on the lock connection so a silently
  * dropped connection is noticed and acted on (see `KEEPALIVE_INTERVAL`) instead of
  * leaving this replica believing it's still the leader indefinitely. If the race
- * ever resolves — the keepalive fails, or `listMachines` itself fails hard enough to
+ * ever resolves — the keepalive fails, or `listDevices` itself fails hard enough to
  * end `runStatusRefreshLoop` — the lock connection is closed, a warning is logged, and
  * the whole cycle retries after `RETRY_BACKOFF`. This Effect's own type never
  * resolves under normal operation (`Effect.Effect<never, ...>`) and must never let a
@@ -62,7 +62,7 @@ const RETRY_BACKOFF = Duration.seconds(10);
 export const startStatusRefreshDaemon: Effect.Effect<
   never,
   never,
-  Db | ProvisioningServiceTag | MachineService | EventBus
+  Db | ProvisioningServiceTag | DeviceService | EventBus
 > = Effect.gen(function* () {
   while (true) {
     // openPostgres, not postgres(config.databaseUrl, ...): under
@@ -103,24 +103,24 @@ export const startStatusRefreshDaemon: Effect.Effect<
     });
 
     // `onResult`/`onError` on `StatusRefreshLoopConfig` are deliberately hardcoded to
-    // `Effect.Effect<void>` (no generic R) even though `listMachines` threads its own
+    // `Effect.Effect<void>` (no generic R) even though `listDevices` threads its own
     // context through — `persistRefreshResult` needs `Db | EventBus`, so the
     // ambient context this whole daemon Effect already carries is captured once here
     // and re-provided into it explicitly, rather than widening `loop.ts`'s own,
-    // already-tested type (`onResult`'s asymmetry vs `listMachines` is that file's
+    // already-tested type (`onResult`'s asymmetry vs `listDevices` is that file's
     // existing design, not something to work around by editing it).
     const persistenceContext = yield* Effect.context<Db | EventBus>();
 
     const refresh = runStatusRefreshLoop({
-      listMachines: listRefreshableMachines,
+      listDevices: listRefreshableDevices,
       interval: REFRESH_INTERVAL,
       onResult: (result) => Effect.provide(persistRefreshResult(result), persistenceContext),
       // `${error}` alone prints the tag and nothing else; `.message` is where each
       // error type puts the reason and, for `ProvisioningError`, whatever Azure or
       // Docker actually said.
-      onError: (machineId, error) =>
+      onError: (deviceId, error) =>
         Effect.logWarning(
-          `status-refresh: machine ${machineId} failed this pass: ${error._tag}: ${error.message}`,
+          `status-refresh: device ${deviceId} failed this pass: ${error._tag}: ${error.message}`,
         ),
     });
 

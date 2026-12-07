@@ -3,10 +3,10 @@ import { Schema } from "effect";
 import { AzureNotConfiguredError } from "../../services/CloudCatalogService";
 import { CurrentUserAuthentication } from "../middleware/auth";
 
-// The real, fully-synced region/image/size catalog for machine creation —
+// The real, fully-synced region/image/size catalog for device creation —
 // see `services/CloudCatalogService.ts` and `packages/schema/src/tables/
 // provider-catalog.ts`'s doc comment. No per-org curation (retired — see
-// that doc comment for why): the Add Machine form reads this directly and
+// that doc comment for why): the Add Device form reads this directly and
 // computes compatibility itself from vcpus/memoryGb/architecture, rather
 // than trusting an admin-maintained allow-list that could drift out of sync
 // with what's actually valid. Only Azure has a real catalog today

@@ -1,6 +1,6 @@
 /**
  * Real, narrow config-state observation: which access methods currently
- * have a live, running process on this machine. This is the
+ * have a live, running process on this device. This is the
  * `runningAccessMethods` half of `ConfigState`
  * (`packages/contracts/src/domains/agent-protocol.ts`) — the other, cheap
  * half of "installed packages and config state" that `poll-report-loop.ts`
@@ -12,7 +12,7 @@
  * desired-state setting ("is this access method enabled") can be diffed
  * against once one exists. No web terminal process is wired into this
  * build yet (`docs/agents.md`: the tunnel daemon isn't implemented here),
- * so this returns `[]` on every real machine today — an honest signal,
+ * so this returns `[]` on every real device today — an honest signal,
  * not a bug, same reasoning as `installed-packages.ts`-style "nothing
  * found" cases elsewhere in this agent.
  *

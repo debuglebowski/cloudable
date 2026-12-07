@@ -11,7 +11,7 @@ pinned base image is rebuilt (`.github/workflows/rebuild-base-image.yml`) — so
 against the base image is caught even in a week with no application code changes. This is
 explicitly Trivy, not Microsoft Defender for Containers, per `docs/spec.md` §26.
 
-The image also carries the Trivy scanner that machines download when an org turns on
+The image also carries the Trivy scanner that devices download when an org turns on
 vulnerability scanning (`docs/vulnerability-scanning.md`). Its version and the SHA-256 of each
 release tarball are pinned in the `Dockerfile`, and the weekly rebuild never changes them. A
 finding against that binary is fixed by bumping the pin, after checking the release's Sigstore

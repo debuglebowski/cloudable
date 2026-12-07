@@ -9,10 +9,10 @@
 // ordinary apt manifest entries with the usual Allowed / Ensure settings
 // (CLAUDE.md invariants 4 and 5).
 //
-// Every live machine in the org gets the change on its next poll
+// Every live device in the org gets the change on its next poll
 // (`settings.aptRepositories`); the agent writes or removes
 // `/etc/apt/sources.list.d/cloudable-<id>.sources` and its key, and reports what
-// it has in place. Apt sources a machine has that neither Ubuntu nor this list
+// it has in place. Apt sources a device has that neither Ubuntu nor this list
 // explains are drift (`undeclaredAptSources`).
 // ---------------------------------------------------------------------------
 import {
@@ -23,8 +23,8 @@ import {
   type AptSourceReport,
   UBUNTU_APT_HOST_PATTERN,
 } from "@cloudable/contracts";
-import type { MachineEvent, OrgEvent } from "@cloudable/events";
-import { aptRepositories, machines } from "@cloudable/schema";
+import type { DeviceEvent, OrgEvent } from "@cloudable/events";
+import { aptRepositories, devices } from "@cloudable/schema";
 import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { type Context, Effect, Schema } from "effect";
 import { ulid } from "ulid";
@@ -261,16 +261,16 @@ export const requestAptRepositoryRemove = (input: {
     return { approvalId: approval.id, status: approval.status };
   });
 
-/** Every live machine in the org re-reads its poll body, which now carries the change. */
-const bumpOrgMachines = (db: DbHandle, orgId: string) =>
-  dbTry("notifying machines", () =>
+/** Every live device in the org re-reads its poll body, which now carries the change. */
+const bumpOrgDevices = (db: DbHandle, orgId: string) =>
+  dbTry("notifying devices", () =>
     db
-      .update(machines)
-      .set({ desiredStateVersion: sql`${machines.desiredStateVersion} + 1` })
+      .update(devices)
+      .set({ desiredStateVersion: sql`${devices.desiredStateVersion} + 1` })
       .where(
         and(
-          eq(machines.orgId, orgId),
-          notInArray(machines.state, ["archived_restorable", "archived_expired"]),
+          eq(devices.orgId, orgId),
+          notInArray(devices.state, ["archived_restorable", "archived_expired"]),
         ),
       ),
   );
@@ -284,7 +284,7 @@ const orgEvent = (approval: ApprovalResult, event: Pick<OrgEvent, "type" | "payl
     // The admin who asked. The approver is on the approval's own `approval.granted` event.
     actorType: "person",
     actorId: approval.requestedByPersonId,
-    machineId: null,
+    deviceId: null,
     correlationId: ulid(),
     schemaVersion: 1,
     ...event,
@@ -367,7 +367,7 @@ export const applyApprovedAptRepositoryChange = (
         }),
       ]);
     }
-    yield* bumpOrgMachines(db, approval.orgId);
+    yield* bumpOrgDevices(db, approval.orgId);
   }).pipe(
     Effect.catchAll((error) =>
       Effect.logError(
@@ -377,7 +377,7 @@ export const applyApprovedAptRepositoryChange = (
   );
 
 /**
- * The apt sources on a machine that nothing explains: not Ubuntu's own archives, not one
+ * The apt sources on a device that nothing explains: not Ubuntu's own archives, not one
  * of the org's approved repositories (matched by its `cloudable-<id>` file and its URL),
  * and not Microsoft's package feed while the org has Defender turned on (the Defender
  * extension adds it). Returned as URIs, sorted and unique, for the drift record.
@@ -412,10 +412,10 @@ const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
  * Stores what the agent reported about apt, and records what changed (invariant 12: the
  * agent reports state, the control plane derives events):
  *
- * - each approved repository newly in place, or gone: `machine.apt_repository_configured`
- *   / `machine.apt_repository_removed`;
- * - the set of unexplained apt sources changing: `machine.drift_detected` with
- *   `undeclaredAptSources`, or `machine.drift_resolved` with `removedAptSources` once
+ * - each approved repository newly in place, or gone: `device.apt_repository_configured`
+ *   / `device.apt_repository_removed`;
+ * - the set of unexplained apt sources changing: `device.drift_detected` with
+ *   `undeclaredAptSources`, or `device.drift_resolved` with `removedAptSources` once
  *   there are none.
  *
  * Nothing happens when the agent sent neither field (an older agent, or no apt).
@@ -424,21 +424,21 @@ export const recordReportedAptState = (
   db: DbHandle,
   input: {
     orgId: string;
-    machineId: string;
+    deviceId: string;
     aptSources: ReadonlyArray<AptSourceReport> | undefined;
     aptRepositoryIds: ReadonlyArray<string> | undefined;
   },
 ): Effect.Effect<void, Error, EventBus> =>
   Effect.gen(function* () {
     if (input.aptSources === undefined && input.aptRepositoryIds === undefined) return;
-    const rows = yield* dbTry("reading machine apt state", () =>
+    const rows = yield* dbTry("reading device apt state", () =>
       db
         .select({
-          aptRepositoryIds: machines.aptRepositoryIds,
-          undeclaredAptSources: machines.undeclaredAptSources,
+          aptRepositoryIds: devices.aptRepositoryIds,
+          undeclaredAptSources: devices.undeclaredAptSources,
         })
-        .from(machines)
-        .where(eq(machines.id, input.machineId))
+        .from(devices)
+        .where(eq(devices.id, input.deviceId))
         .limit(1),
     );
     const previous = rows[0];
@@ -460,12 +460,12 @@ export const recordReportedAptState = (
       recordedAt: new Date(0),
       orgId: input.orgId,
       actorType: "agent" as const,
-      actorId: input.machineId,
-      machineId: input.machineId,
+      actorId: input.deviceId,
+      deviceId: input.deviceId,
       correlationId: ulid(),
       schemaVersion: 1,
     };
-    const events: MachineEvent[] = [];
+    const events: DeviceEvent[] = [];
     if (ids !== null) {
       const before = new Set(previous.aptRepositoryIds ?? []);
       const after = new Set(ids);
@@ -473,7 +473,7 @@ export const recordReportedAptState = (
         if (!before.has(id)) {
           events.push({
             ...envelope,
-            type: "machine.apt_repository_configured",
+            type: "device.apt_repository_configured",
             payload: { repositoryId: id },
           });
         }
@@ -482,7 +482,7 @@ export const recordReportedAptState = (
         if (!after.has(id)) {
           events.push({
             ...envelope,
-            type: "machine.apt_repository_removed",
+            type: "device.apt_repository_removed",
             payload: { repositoryId: id },
           });
         }
@@ -494,7 +494,7 @@ export const recordReportedAptState = (
       if (changed && undeclared.length > 0) {
         events.push({
           ...envelope,
-          type: "machine.drift_detected",
+          type: "device.drift_detected",
           payload: {
             undeclaredPackages: [],
             undeclaredPorts: [],
@@ -504,15 +504,15 @@ export const recordReportedAptState = (
       } else if (changed && before.length > 0) {
         events.push({
           ...envelope,
-          type: "machine.drift_resolved",
+          type: "device.drift_resolved",
           payload: { removed: [], approvalId: null, removedAptSources: before },
         });
       }
     }
 
-    yield* dbTry("storing machine apt state", () =>
+    yield* dbTry("storing device apt state", () =>
       db
-        .update(machines)
+        .update(devices)
         .set({
           ...(input.aptSources !== undefined
             ? { aptSources: input.aptSources.map((s) => ({ file: s.file, uri: s.uri })) }
@@ -520,7 +520,7 @@ export const recordReportedAptState = (
           ...(ids !== null ? { aptRepositoryIds: ids } : {}),
           ...(undeclared !== null ? { undeclaredAptSources: undeclared } : {}),
         })
-        .where(eq(machines.id, input.machineId)),
+        .where(eq(devices.id, input.deviceId)),
     );
     if (events.length > 0) {
       const eventBus = yield* EventBus;

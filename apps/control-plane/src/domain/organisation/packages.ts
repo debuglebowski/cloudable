@@ -1,6 +1,6 @@
 import type { PackageSetting } from "@cloudable/contracts";
 import type { OrgEvent, ProfileEvent } from "@cloudable/events";
-import { machinePackages, orgs, profiles } from "@cloudable/schema";
+import { devicePackages, orgs, profiles } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type Context, Effect, Schema } from "effect";
 import { ulid } from "ulid";
@@ -10,29 +10,29 @@ import {
   type PackageEnsureSettingError,
   PackageLockConflictError,
   ensureSettingError,
-} from "../machine/errors";
+} from "../device/errors";
 import {
-  type MachinePackageRow,
+  type DevicePackageRow,
   findEnsureSettingProblems,
   findLockConflicts,
   packageSettingKey,
-} from "../machine/manifest";
+} from "../device/manifest";
 import { baseProfileIdOf } from "../profile/chain";
 
 /**
- * Org-scope write path for the package manifest. `domain/machine/MachineService
- * .updatePackages` is the only other writer of `machine_packages`, and is
- * always `machine`-scoped — see its own file's header comment. This module
- * is the org-scope sibling: it writes `machine_packages` rows with
+ * Org-scope write path for the package manifest. `domain/device/DeviceService
+ * .updatePackages` is the only other writer of `device_packages`, and is
+ * always `device`-scoped — see its own file's header comment. This module
+ * is the org-scope sibling: it writes `device_packages` rows with
  * `scopeType: "org"` instead, which become the resolved default on any
- * machine that has neither its own machine-level entry nor an override for
+ * device that has neither its own device-level entry nor an override for
  * that package name (docs/inheritance.md's "lowest level wins").
  *
  * Kept as a standalone module next to `domain/organisation/settings.ts`
  * (plain functions reading `Db`/`EventBus` from the Effect environment,
- * same convention) rather than a method on `MachineService`: an org-scope
- * edit isn't about any one machine, so there's no single machine id to
- * thread through `MachineService`'s machine-fetching helpers.
+ * same convention) rather than a method on `DeviceService`: an org-scope
+ * edit isn't about any one device, so there's no single device id to
+ * thread through `DeviceService`'s device-fetching helpers.
  */
 
 export class OrgPackagesError extends Schema.TaggedError<OrgPackagesError>()("OrgPackagesError", {
@@ -62,7 +62,7 @@ export interface OrgPackageEdit {
   description?: string | null | undefined;
   /**
    * Omitted keeps it. Written as given: the approval for an ensure setting is
-   * asked for by `domain/machine/package-ensure.ts` before this runs.
+   * asked for by `domain/device/package-ensure.ts` before this runs.
    */
   setting?: PackageSetting | undefined;
 }
@@ -90,7 +90,7 @@ export interface UpdateOrgPackagesInput {
  * approval mode) — same convention as `ApprovalService.settingKeyFor`'s
  * `approval_mode:<actionType>`.
  *
- * The definition moved to `domain/machine/manifest.ts` once the machine-scope
+ * The definition moved to `domain/device/manifest.ts` once the device-scope
  * write path adopted the same convention; both paths must agree on it, since
  * `logging/tier-filter.ts` and the manifest-history query both recognise a
  * package edit by this prefix alone. Re-exported here for this module's
@@ -100,7 +100,7 @@ export const orgPackageSettingKey = packageSettingKey;
 
 const toEntry = (
   row: Pick<
-    MachinePackageRow,
+    DevicePackageRow,
     "packageName" | "versionPin" | "locked" | "partOf" | "description" | "setting"
   >,
 ): OrgPackageEntry => ({
@@ -161,13 +161,13 @@ const fetchScopeRows = (
   db: DbHandle,
   scopeType: "org" | "profile",
   scopeId: string,
-): Effect.Effect<MachinePackageRow[], OrgPackagesError> =>
+): Effect.Effect<DevicePackageRow[], OrgPackagesError> =>
   Effect.tryPromise({
     try: () =>
       db
         .select()
-        .from(machinePackages)
-        .where(and(eq(machinePackages.scopeType, scopeType), eq(machinePackages.scopeId, scopeId))),
+        .from(devicePackages)
+        .where(and(eq(devicePackages.scopeType, scopeType), eq(devicePackages.scopeId, scopeId))),
     catch: (cause) => new OrgPackagesError({ reason: "read_failed", cause }),
   });
 
@@ -196,7 +196,7 @@ export const listProfilePackages = (
   });
 
 // `EventBus.publish` assigns the real ULID/`recordedAt`, overwriting these —
-// see its doc comment and `domain/machine/events.ts`'s identical convention.
+// see its doc comment and `domain/device/events.ts`'s identical convention.
 const PLACEHOLDER_ID = "";
 const PLACEHOLDER_RECORDED_AT = new Date(0);
 
@@ -232,7 +232,7 @@ function packageSettingChangedEvent(input: {
       orgId: input.orgId,
       actorType: input.actorType,
       actorId: input.actorId,
-      machineId: null,
+      deviceId: null,
       correlationId: input.correlationId,
       schemaVersion: 1,
       payload: {
@@ -251,7 +251,7 @@ function packageSettingChangedEvent(input: {
     orgId: input.orgId,
     actorType: input.actorType,
     actorId: input.actorId,
-    machineId: null,
+    deviceId: null,
     correlationId: input.correlationId,
     schemaVersion: 1,
     payload: {
@@ -264,14 +264,14 @@ function packageSettingChangedEvent(input: {
 }
 
 /**
- * Upserts/removes org-scoped `machine_packages` rows. Runs through the exact
- * same `findLockConflicts` the machine-scope editor does — a lock
+ * Upserts/removes org-scoped `device_packages` rows. Runs through the exact
+ * same `findLockConflicts` the device-scope editor does — a lock
  * conflict is a 422 at edit time, never a silent no-op at reconcile. The lock
  * check is already scope-generic and needs no changes for org editing.
  * Nothing sits above `org` in
  * the chain, so `findLockConflicts(existingRows, "org", ...)` can never
  * actually report a conflict today; it's wired anyway so this path shares
- * one validation function with the machine-scope path rather than a second
+ * one validation function with the device-scope path rather than a second
  * copy that could silently drift from it.
  *
  * An upsert that omits `versionPin`/`locked` preserves that field's existing
@@ -366,7 +366,7 @@ export const updateOrgPackages = (
         db.transaction(async (tx) => {
           for (const upsert of resolvedUpserts) {
             await tx
-              .insert(machinePackages)
+              .insert(devicePackages)
               .values({
                 scopeType,
                 scopeId,
@@ -380,9 +380,9 @@ export const updateOrgPackages = (
               })
               .onConflictDoUpdate({
                 target: [
-                  machinePackages.scopeType,
-                  machinePackages.scopeId,
-                  machinePackages.packageName,
+                  devicePackages.scopeType,
+                  devicePackages.scopeId,
+                  devicePackages.packageName,
                 ],
                 set: {
                   versionPin: upsert.versionPin,
@@ -397,12 +397,12 @@ export const updateOrgPackages = (
           }
           for (const packageName of removals) {
             await tx
-              .delete(machinePackages)
+              .delete(devicePackages)
               .where(
                 and(
-                  eq(machinePackages.scopeType, scopeType),
-                  eq(machinePackages.scopeId, scopeId),
-                  eq(machinePackages.packageName, packageName),
+                  eq(devicePackages.scopeType, scopeType),
+                  eq(devicePackages.scopeId, scopeId),
+                  eq(devicePackages.packageName, packageName),
                 ),
               );
           }

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // In-process registry of live tunnel connections. This is
 // the piece that closes the exact gap an earlier audit of this codebase
-// found: `TunnelServer.endSession`/`terminateSessionsForMachine` (unmodified
+// found: `TunnelServer.endSession`/`terminateSessionsForDevice` (unmodified
 // by this file) only ever touch the `sessions` DB row — nothing before this
 // registry existed closed the actual live browser<->daemon connection. See
 // `tunnel/relay.ts` (composes this registry with `TunnelServer`) and
@@ -20,7 +20,7 @@
 // That constraint is now enforced by the deployment rather than trusted:
 // `infra/terraform/control-plane`'s `max_replicas` defaults to 1 and says
 // why. It did not used to, and a real deployment scaled to 3 — which
-// presents as a machine that accepts one connection in three and times out
+// presents as a device that accepts one connection in three and times out
 // the rest, because the attach has to land on the same replica the daemon
 // happened to connect to. Anyone lifting that ceiling has to solve this
 // file first.
@@ -42,17 +42,17 @@ export interface TunnelSocket {
 export type AttachOutcome = { ok: true } | { ok: false; reason: string };
 
 interface RelayEntry {
-  readonly machineId: string;
+  readonly deviceId: string;
   readonly browserSocket: TunnelSocket;
 }
 
 export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegistry", {
   effect: Effect.gen(function* () {
-    /** One connected daemon socket per machine — a machine has at most one live tunnel
+    /** One connected daemon socket per device — a device has at most one live tunnel
      * daemon connection at a time. */
     const daemons = yield* Ref.make(new Map<string, TunnelSocket>());
     /** One entry per live session, keyed by `sessionId` — the join between a browser leg and
-     * the daemon connection carrying it (looked up by `machineId` in `daemons`). */
+     * the daemon connection carrying it (looked up by `deviceId` in `daemons`). */
     const relays = yield* Ref.make(new Map<string, RelayEntry>());
     /** In-flight `attach` handshakes: a browser leg has sent `attach` to the daemon and is
      * waiting for `attached`/`attach_rejected` to come back over the daemon's socket. Resolved
@@ -61,49 +61,49 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
     const pendingHandshakes = yield* Ref.make(new Map<string, Deferred.Deferred<AttachOutcome>>());
 
     /**
-     * Registers a newly-connected daemon for `machineId`. A second daemon connecting for the
-     * same machine (reconnect after a network blip, or a misconfigured duplicate) replaces the
+     * Registers a newly-connected daemon for `deviceId`. A second daemon connecting for the
+     * same device (reconnect after a network blip, or a misconfigured duplicate) replaces the
      * old socket outright — closing the stale one, rather than leaving two both believing
-     * they're "the" connection for that machine.
+     * they're "the" connection for that device.
      */
-    const registerDaemon = (machineId: string, socket: TunnelSocket): Effect.Effect<void> =>
+    const registerDaemon = (deviceId: string, socket: TunnelSocket): Effect.Effect<void> =>
       Effect.gen(function* () {
         const previous = yield* Ref.modify(daemons, (map) => {
-          const existing = map.get(machineId);
+          const existing = map.get(deviceId);
           const next = new Map(map);
-          next.set(machineId, socket);
+          next.set(deviceId, socket);
           return [existing, next];
         });
         if (previous) yield* previous.close();
       });
 
     /**
-     * Deregisters a machine's daemon connection (it dropped) and ends every live session it
-     * was carrying — a dropped daemon connection means every session on that machine is
+     * Deregisters a device's daemon connection (it dropped) and ends every live session it
+     * was carrying — a dropped daemon connection means every session on that device is
      * already dead, not merely unreachable, so their browser legs are told so immediately
      * rather than left hanging until they time out on their own.
      */
-    const deregisterDaemon = (machineId: string): Effect.Effect<void> =>
+    const deregisterDaemon = (deviceId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         yield* Ref.update(daemons, (map) => {
           const next = new Map(map);
-          next.delete(machineId);
+          next.delete(deviceId);
           return next;
         });
-        yield* closeAllForMachine(machineId, "connection_lost");
+        yield* closeAllForDevice(deviceId, "connection_lost");
       });
 
-    const getDaemon = (machineId: string): Effect.Effect<TunnelSocket | undefined> =>
-      Ref.get(daemons).pipe(Effect.map((map) => map.get(machineId)));
+    const getDaemon = (deviceId: string): Effect.Effect<TunnelSocket | undefined> =>
+      Ref.get(daemons).pipe(Effect.map((map) => map.get(deviceId)));
 
     const registerRelay = (
       sessionId: string,
-      machineId: string,
+      deviceId: string,
       browserSocket: TunnelSocket,
     ): Effect.Effect<void> =>
       Ref.update(relays, (map) => {
         const next = new Map(map);
-        next.set(sessionId, { machineId, browserSocket });
+        next.set(sessionId, { deviceId, browserSocket });
         return next;
       });
 
@@ -180,21 +180,21 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
         yield* entry.browserSocket.send({ kind: "close", sessionId, reason });
         yield* entry.browserSocket.close();
 
-        const daemon = yield* getDaemon(entry.machineId);
+        const daemon = yield* getDaemon(entry.deviceId);
         if (daemon) yield* daemon.send({ kind: "close", sessionId, reason });
 
         yield* deregisterRelay(sessionId);
       });
 
-    /** Ends every live session on `machineId` — used for policy-triggered termination
+    /** Ends every live session on `deviceId` — used for policy-triggered termination
      * (must terminate live sessions on policy change) and by `deregisterDaemon` when
      * the daemon's own connection drops. */
-    const closeAllForMachine = (machineId: string, reason: string): Effect.Effect<void> =>
+    const closeAllForDevice = (deviceId: string, reason: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         const sessionIds = yield* Ref.get(relays).pipe(
           Effect.map((map) =>
             Array.from(map.entries())
-              .filter(([, entry]) => entry.machineId === machineId)
+              .filter(([, entry]) => entry.deviceId === deviceId)
               .map(([sessionId]) => sessionId),
           ),
         );
@@ -213,7 +213,7 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
       beginHandshake,
       resolveHandshake,
       closeRelay,
-      closeAllForMachine,
+      closeAllForDevice,
     } as const;
   }),
 }) {}

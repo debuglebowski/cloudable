@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // Reads the checked-in ext4 image built by `__fixtures__/build-fixture.sh` — a real
-// filesystem made by the same `mkfs.ext4` invocation a real machine's persistent disk
+// filesystem made by the same `mkfs.ext4` invocation a real device's persistent disk
 // gets, not a hand-built buffer. The expectations below come from `debugfs` output
 // captured at build time (`__fixtures__/expected-root.txt`), so this asserts the reader
 // against the filesystem rather than against itself.

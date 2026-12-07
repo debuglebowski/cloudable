@@ -3,13 +3,13 @@
 // and revoked from a terminal.
 //
 // This is the whole surface on purpose: which certificates are live, for whom,
-// expiring when, and which sessions are open. No key uploads, no per-machine
+// expiring when, and which sessions are open. No key uploads, no per-device
 // passwords (docs/access.md).
 //
 // None of these pass an `orgId`: the control plane reads it from the bearer
 // token these calls already carry (`http/middleware/auth.ts`).
 // ---------------------------------------------------------------------------
-import type { MachineScope, SessionMethod } from "@cloudable/contracts";
+import type { DeviceScope, SessionMethod } from "@cloudable/contracts";
 import { parseArgs, readSpec, required, requiredFlag } from "./args";
 import { authenticatedApiRequest, postJson } from "./http-client";
 import { dash, printEmpty, printJson, printTable, shortTime } from "./output";
@@ -17,8 +17,8 @@ import { usageFor } from "./program";
 
 interface SessionSummary {
   id: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   personId: string;
   method: SessionMethod;
   osUser: string;
@@ -28,7 +28,7 @@ interface SessionSummary {
 interface CertificateSummary {
   id: string;
   personId: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
   fingerprint: string;
   issuedAt: string;
   expiresAt: string;
@@ -36,7 +36,7 @@ interface CertificateSummary {
   revokedReason: string | null;
 }
 
-function scopeLabel(scope: MachineScope): string {
+function scopeLabel(scope: DeviceScope): string {
   return scope === "all" ? "all" : scope.join(",");
 }
 
@@ -54,8 +54,8 @@ export async function runSessionsListCommand(argv: ReadonlyArray<string>): Promi
     return;
   }
   printTable(
-    ["id", "machine", "method", "os user", "started"],
-    res.sessions.map((s) => [s.id, s.machineName, s.method, s.osUser, shortTime(s.startedAt)]),
+    ["id", "device", "method", "os user", "started"],
+    res.sessions.map((s) => [s.id, s.deviceName, s.method, s.osUser, shortTime(s.startedAt)]),
   );
 }
 
@@ -87,7 +87,7 @@ export async function runCertsListCommand(argv: ReadonlyArray<string>): Promise<
     res.certificates.map((c) => [
       c.id,
       c.personId,
-      scopeLabel(c.machineScope),
+      scopeLabel(c.deviceScope),
       c.fingerprint,
       shortTime(c.expiresAt),
       c.revokedAt ? `${shortTime(c.revokedAt)} (${dash(c.revokedReason)})` : "—",

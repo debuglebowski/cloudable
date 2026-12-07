@@ -117,7 +117,7 @@ export function ApprovalsPage() {
   return (
     // h-full min-h-0 + the table wrapper below: bounds this page to `main`'s
     // real available height instead of an arbitrary vh fraction — see
-    // machines-page.tsx's identical comment.
+    // devices-page.tsx's identical comment.
     <div className="flex h-full min-h-0 flex-col gap-4">
       <div className="flex shrink-0 items-center gap-3">
         <h1 className="text-xl font-semibold">Approvals</h1>
@@ -131,7 +131,7 @@ export function ApprovalsPage() {
       <p className="max-w-prose shrink-0 text-sm text-muted-foreground">
         Package installs, snapshot restores, offboarding and changes to approval settings wait here
         for a decision. You can't decide a request you made, one about you, or one about your own
-        machine. Every decision is recorded. A rejection needs a reason.
+        device. Every decision is recorded. A rejection needs a reason.
       </p>
 
       <Tabs value={view} onValueChange={(value) => setView(value as View)} className="shrink-0">
@@ -151,7 +151,7 @@ export function ApprovalsPage() {
 
       {!query.isLoading && !query.isError && (
         // Shadow, matching every other list page's table wrapper (People,
-        // Access, Archive, Audit, Machines) — see Card's own comment for the
+        // Access, Archive, Audit, Devices) — see Card's own comment for the
         // exact value and why there's no border alongside it. min-h-0, no
         // flex-1: shrinks to the real available space when content
         // overflows, collapses to content otherwise.
@@ -194,7 +194,7 @@ export function ApprovalsPage() {
                       <TableCell>
                         {/* Every other person-identifying column in the app leads with a
                           PersonAvatar (People's Email, Access's Person/Elevation columns,
-                          Machines' Owner) — Requester was the one still plain text. */}
+                          Devices' Owner) — Requester was the one still plain text. */}
                         <div className="flex items-center gap-2">
                           <PersonAvatar name={approval.requestedByName} />
                           {approval.requestedByName}

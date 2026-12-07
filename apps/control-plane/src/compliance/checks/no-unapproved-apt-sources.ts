@@ -1,4 +1,4 @@
-import { machines } from "@cloudable/schema";
+import { devices } from "@cloudable/schema";
 import { and, eq, notInArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -13,15 +13,15 @@ const ARCHIVED_STATES: Array<"archived_restorable" | "archived_expired"> = [
 const CHECK_ID = "no-unapproved-apt-sources";
 
 /**
- * "No unapproved apt sources": every apt source on a machine is Ubuntu's own, or one of the
+ * "No unapproved apt sources": every apt source on a device is Ubuntu's own, or one of the
  * org's approved repositories. A source anything else put there is a way software reaches a
- * machine without a recorded decision (invariant 4).
+ * device without a recorded decision (invariant 4).
  *
- * Reads `machines.undeclaredAptSources`, which the report path computes from what the
- * agent found (`recordReportedAptState`). A machine that has not reported its sources yet
+ * Reads `devices.undeclaredAptSources`, which the report path computes from what the
+ * agent found (`recordReportedAptState`). A device that has not reported its sources yet
  * produces no finding: an older agent, or no apt.
  *
- * `detailKey` is the machine id, one finding per machine, like "no undeclared software".
+ * `detailKey` is the device id, one finding per device, like "no undeclared software".
  */
 export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
   id: CHECK_ID,
@@ -34,9 +34,9 @@ export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
       const db = yield* Db;
       const rows = yield* Effect.tryPromise(() =>
         db
-          .select({ id: machines.id })
-          .from(machines)
-          .where(and(eq(machines.orgId, orgId), notInArray(machines.state, ARCHIVED_STATES)))
+          .select({ id: devices.id })
+          .from(devices)
+          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES)))
           .limit(1),
       ).pipe(Effect.orDie);
       return rows.length > 0;
@@ -48,28 +48,28 @@ export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
       const live = yield* Effect.orDie(
         Effect.tryPromise(() =>
           db
-            .select({ id: machines.id, undeclared: machines.undeclaredAptSources })
-            .from(machines)
-            .where(and(eq(machines.orgId, orgId), notInArray(machines.state, ARCHIVED_STATES))),
+            .select({ id: devices.id, undeclared: devices.undeclaredAptSources })
+            .from(devices)
+            .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
         ),
       );
 
       const findings: ComplianceFinding[] = [];
       const open: string[] = [];
-      for (const machine of live) {
-        const undeclared = Array.isArray(machine.undeclared) ? machine.undeclared : [];
+      for (const device of live) {
+        const undeclared = Array.isArray(device.undeclared) ? device.undeclared : [];
         if (undeclared.length === 0) continue;
-        open.push(machine.id);
+        open.push(device.id);
         const firstSeenAt = yield* upsertFindingFirstSeen({
           checkId: CHECK_ID,
           orgId,
-          machineId: machine.id,
-          detailKey: machine.id,
+          deviceId: device.id,
+          detailKey: device.id,
         }).pipe(Effect.orDie);
         findings.push({
           checkId: CHECK_ID,
           orgId,
-          machineId: machine.id,
+          deviceId: device.id,
           firstSeenAt,
           detail: { undeclaredAptSources: undeclared },
         });

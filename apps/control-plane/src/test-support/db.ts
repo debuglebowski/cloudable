@@ -1,9 +1,9 @@
 import * as schema from "@cloudable/schema";
 import {
   events,
-  machineVulnerabilities,
-  machineVulnerabilityScans,
-  machines,
+  deviceVulnerabilities,
+  deviceVulnerabilityScans,
+  devices,
   settingValues,
 } from "@cloudable/schema";
 import { eq, inArray } from "drizzle-orm";
@@ -15,9 +15,9 @@ import postgres from "postgres";
  * A Drizzle handle against the local dev Postgres (docker-compose, port
  * 5442 — see repo root `docker-compose.yml`), already migrated. Used by
  * this unit's tests instead of `../../test/testcontainers.ts`'s throwaway
- * container: this dev machine runs several agents' worktrees against the
+ * container: this dev device runs several agents' worktrees against the
  * same Postgres concurrently, so every test using this helper scopes all
- * reads/writes to a freshly generated `orgId`/`machineId` (never asserts on
+ * reads/writes to a freshly generated `orgId`/`deviceId` (never asserts on
  * unscoped/global row counts) and cleans up its own rows afterward.
  */
 export function connectTestDb(): {
@@ -37,18 +37,18 @@ export async function cleanupOrgRows(
 ): Promise<void> {
   await db.delete(events).where(eq(events.orgId, orgId));
   await db.delete(settingValues).where(eq(settingValues.scopeId, orgId));
-  // Scan rows reference machines, so they go first.
-  const orgMachines = db
-    .select({ id: machines.id })
-    .from(machines)
-    .where(eq(machines.orgId, orgId));
+  // Scan rows reference devices, so they go first.
+  const orgDevices = db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(eq(devices.orgId, orgId));
   await db
-    .delete(machineVulnerabilities)
-    .where(inArray(machineVulnerabilities.machineId, orgMachines));
+    .delete(deviceVulnerabilities)
+    .where(inArray(deviceVulnerabilities.deviceId, orgDevices));
   await db
-    .delete(machineVulnerabilityScans)
-    .where(inArray(machineVulnerabilityScans.machineId, orgMachines));
-  await db.delete(machines).where(eq(machines.orgId, orgId));
+    .delete(deviceVulnerabilityScans)
+    .where(inArray(deviceVulnerabilityScans.deviceId, orgDevices));
+  await db.delete(devices).where(eq(devices.orgId, orgId));
 }
 
 /** Fixed, arbitrary — must stay the same across every caller so concurrent

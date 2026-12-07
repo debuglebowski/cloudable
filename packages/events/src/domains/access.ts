@@ -6,7 +6,7 @@ import type { EventEnvelope } from "../envelope";
 export type AccessEvent =
   | (EventEnvelope & {
       type: "access.certificate_issued";
-      payload: { principal: string; expiresAt: string; machineScope: string };
+      payload: { principal: string; expiresAt: string; deviceScope: string };
     })
   | (EventEnvelope & {
       type: "access.certificate_revoked";
@@ -14,7 +14,7 @@ export type AccessEvent =
     })
   | (EventEnvelope & {
       // `method` gained `"snapshot_files"` — a read-only inspection of an archived
-      // machine's snapshot. Widening a payload union is additive and leaves the event
+      // device's snapshot. Widening a payload union is additive and leaves the event
       // TYPE untouched, so invariant 11 holds and the catalogue snapshot does not move.
       // A consumer that only knows the first three sees a value it does not recognise,
       // never a missing event.

@@ -10,11 +10,11 @@ describe("AgentSessionToken", () => {
     const identity = await run(
       Effect.gen(function* () {
         const sessions = yield* AgentSessionToken;
-        const { token } = sessions.mint({ orgId: "org-1", machineId: "machine-1" });
+        const { token } = sessions.mint({ orgId: "org-1", deviceId: "device-1" });
         return yield* sessions.verify(token);
       }),
     );
-    expect(identity).toEqual({ orgId: "org-1", machineId: "machine-1" });
+    expect(identity).toEqual({ orgId: "org-1", deviceId: "device-1" });
   });
 
   test("mint sets expiresAt in the future by the configured TTL", async () => {
@@ -22,7 +22,7 @@ describe("AgentSessionToken", () => {
     const expiresAt = await run(
       Effect.map(
         AgentSessionToken,
-        (sessions) => sessions.mint({ orgId: "org-1", machineId: "machine-1" }).expiresAt,
+        (sessions) => sessions.mint({ orgId: "org-1", deviceId: "device-1" }).expiresAt,
       ),
     );
     expect(expiresAt.getTime()).toBeGreaterThan(before);
@@ -44,7 +44,7 @@ describe("AgentSessionToken", () => {
     const token = await run(
       Effect.map(
         AgentSessionToken,
-        (sessions) => sessions.mint({ orgId: "org-1", machineId: "machine-1" }).token,
+        (sessions) => sessions.mint({ orgId: "org-1", deviceId: "device-1" }).token,
       ),
     );
     const tampered = `${token.slice(0, -4)}AAAA`;
@@ -69,7 +69,7 @@ describe("AgentSessionToken", () => {
           Effect.provide(
             Effect.gen(function* () {
               const sessions = yield* AgentSessionToken;
-              const { token } = sessions.mint({ orgId: "org-1", machineId: "machine-1" });
+              const { token } = sessions.mint({ orgId: "org-1", deviceId: "device-1" });
               return yield* sessions.verify(token);
             }),
             AgentSessionToken.Default,

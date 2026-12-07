@@ -41,8 +41,8 @@ const download: Downloader = async (path, dest) => {
   return { sha256: hash(data), bytes: data.length };
 };
 async function stage(u: AgentUpdater, r = release(), dl = download, arch = process.arch) {
-  await u.prepare(r, "old", "machine", dl, 0, arch, "linux");
-  return u.prepare(r, "old", "machine", dl, 900_001, arch, "linux");
+  await u.prepare(r, "old", "device", dl, 0, arch, "linux");
+  return u.prepare(r, "old", "device", dl, 900_001, arch, "linux");
 }
 
 describe("agent updates", () => {

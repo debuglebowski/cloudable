@@ -47,7 +47,7 @@ describe("estimateSnapshotCost", () => {
 // Sizing, which is what the estimate above is only as good as.
 //
 // The bug: `sizeBytes` is the PROVISIONED size of the disks a snapshot copied. Every
-// machine gets the same 64 GiB data disk, so every snapshot in the fleet reported an
+// device gets the same 64 GiB data disk, so every snapshot in the fleet reported an
 // identical figure whatever was on it — and the cost estimate then multiplied that
 // ceiling by a per-GB price. A provider bills a full snapshot on used data, so the
 // measured number is both the honest size and the billable one.

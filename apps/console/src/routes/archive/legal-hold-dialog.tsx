@@ -58,12 +58,12 @@ export function LegalHoldDialog({ snapshot, onOpenChange }: LegalHoldDialogProps
             {snapshot &&
               (snapshot.legalHold ? (
                 <>
-                  Clearing the hold on <strong>{snapshot.machineName}</strong> resumes its retention
+                  Clearing the hold on <strong>{snapshot.deviceName}</strong> resumes its retention
                   clock — the snapshot will expire on schedule again.
                 </>
               ) : (
                 <>
-                  A legal hold exempts <strong>{snapshot.machineName}</strong>'s snapshot from
+                  A legal hold exempts <strong>{snapshot.deviceName}</strong>'s snapshot from
                   retention expiry entirely, and renders as a documented exception, not an error.
                 </>
               ))}

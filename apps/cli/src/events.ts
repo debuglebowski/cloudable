@@ -16,7 +16,7 @@ interface EvidenceRecord {
   recordedAt: string;
   orgId: string;
   actor: { type: "person" | "system" | "agent" | "idp"; id: string };
-  machineId: string | null;
+  deviceId: string | null;
   correlationId: string;
   summary: string;
 }
@@ -39,12 +39,12 @@ export async function runEventsCommand(argv: ReadonlyArray<string>): Promise<voi
     return;
   }
   printTable(
-    ["occurred", "type", "actor", "machine", "summary"],
+    ["occurred", "type", "actor", "device", "summary"],
     page.data.map((event) => [
       shortTime(event.occurredAt),
       event.type,
       `${event.actor.type}:${event.actor.id}`,
-      dash(event.machineId),
+      dash(event.deviceId),
       event.summary,
     ]),
   );

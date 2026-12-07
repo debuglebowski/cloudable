@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import * as net from "node:net";
-import { idpRoleMode, machines, orgs, people, sessions } from "@cloudable/schema";
+import { idpRoleMode, devices, orgs, people, sessions } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
 import { BunHttpServer } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
@@ -25,7 +25,7 @@ import { type IdpRolesConfig, readIdpRolesConfig } from "./config";
  * The live-session deadline on the real attach route: a real HTTP server on a local port, the
  * real tunnel routes and registry, a fake tunnel daemon and a browser leg over real websockets,
  * and a real person whose role evidence runs out a few seconds after attach. Proves the session
- * closes at the deadline (not at the next sweep), and that nothing the machine sends after the
+ * closes at the deadline (not at the next sweep), and that nothing the device sends after the
  * deadline reaches the browser.
  */
 const BASE_URL =
@@ -135,8 +135,8 @@ describe.skipIf(!reachable)(
         })
         .returning();
       if (!person) throw new Error("person");
-      const [machine] = await iso.db
-        .insert(machines)
+      const [device] = await iso.db
+        .insert(devices)
         .values({
           orgId: org.id,
           ownerPersonId: person.id,
@@ -148,14 +148,14 @@ describe.skipIf(!reachable)(
           state: "running",
         })
         .returning();
-      if (!machine) throw new Error("machine");
+      if (!device) throw new Error("device");
       const token = issueCliToken({ personId: person.id });
 
       // The fake tunnel daemon: answers attach, then streams output every 100ms.
       const agent = await Effect.runPromise(
         Effect.map(AgentSessionToken, (s) => s).pipe(Effect.provide(AgentSessionToken.Default)),
       );
-      const daemonToken = agent.mint({ orgId: org.id, machineId: machine.id }).token;
+      const daemonToken = agent.mint({ orgId: org.id, deviceId: device.id }).token;
       const daemon = new WebSocket(`ws://127.0.0.1:${port}/api/v1/tunnel/connect`, {
         headers: { authorization: `Bearer ${daemonToken}` },
       } as unknown as string[]);
@@ -183,7 +183,7 @@ describe.skipIf(!reachable)(
       const minted = await fetch(`http://127.0.0.1:${port}/api/v1/access/sessions`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ targetMachineId: machine.id, method: "terminal" }),
+        body: JSON.stringify({ targetMachineId: device.id, method: "terminal" }),
       });
       expect(minted.status).toBe(200);
       const { sessionId } = (await minted.json()) as { sessionId: string };
@@ -219,7 +219,7 @@ describe.skipIf(!reachable)(
       // Closed at the deadline: not before, and well inside the 60s sweep.
       expect(closedAt).toBeGreaterThanOrEqual(deadlineMs);
       expect(closedAt - deadlineMs).toBeLessThan(1_000);
-      // Nothing from the machine reached the browser at or after the deadline.
+      // Nothing from the device reached the browser at or after the deadline.
       const lateData = toBrowser.filter((f) => f.kind === "data" && f.at >= deadlineMs);
       expect(lateData).toEqual([]);
       // Every data frame the browser got was generated before the deadline.

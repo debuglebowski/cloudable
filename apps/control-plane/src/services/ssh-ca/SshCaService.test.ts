@@ -52,7 +52,7 @@ describe("SshCaService (against local dev Postgres)", () => {
           orgId,
           personId,
           osUser: "ubuntu",
-          machineScope: "all",
+          deviceScope: "all",
           subjectPublicKeyRaw: rawSubjectKey(),
         });
       });
@@ -90,9 +90,9 @@ describe("SshCaService (against local dev Postgres)", () => {
       expect(readBack.eventRows).toHaveLength(1);
       expect(readBack.eventRows[0]?.type).toBe("access.certificate_issued");
       expect(readBack.eventRows[0]?.orgId).toBe(orgId);
-      const payload = readBack.eventRows[0]?.payload as { principal: string; machineScope: string };
+      const payload = readBack.eventRows[0]?.payload as { principal: string; deviceScope: string };
       expect(payload.principal).toBe("ubuntu");
-      expect(payload.machineScope).toBe("all");
+      expect(payload.deviceScope).toBe("all");
     });
   });
 
@@ -104,7 +104,7 @@ describe("SshCaService (against local dev Postgres)", () => {
           orgId,
           personId: crypto.randomUUID(),
           osUser: "ubuntu",
-          machineScope: "all",
+          deviceScope: "all",
           subjectPublicKeyRaw: new Uint8Array(10),
         });
       });
@@ -122,7 +122,7 @@ describe("SshCaService (against local dev Postgres)", () => {
           orgId,
           personId,
           osUser: "ubuntu",
-          machineScope: ["machine-1"],
+          deviceScope: ["device-1"],
           subjectPublicKeyRaw: rawSubjectKey(),
         });
       });
@@ -169,7 +169,7 @@ describe("SshCaService (against local dev Postgres)", () => {
             orgId: ownerOrgId,
             personId: crypto.randomUUID(),
             osUser: "ubuntu",
-            machineScope: "all",
+            deviceScope: "all",
             subjectPublicKeyRaw: rawSubjectKey(),
           });
         });
@@ -215,7 +215,7 @@ describe("SshCaService (against local dev Postgres)", () => {
               orgId,
               personId: crypto.randomUUID(),
               osUser: "ubuntu",
-              machineScope: "all",
+              deviceScope: "all",
               subjectPublicKeyRaw: rawSubjectKey(),
             });
           });

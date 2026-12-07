@@ -23,7 +23,7 @@
  * debugger, a project concept, running code. Still deliberately absent: multi-file tabs,
  * search across files, autocomplete, linting, anything executable.
  *
- * Every operation runs on the machine as the session's own OS user
+ * Every operation runs on the device as the session's own OS user
  * (`apps/tunnel-daemon/src/fs-helper.ts`). Nothing here is privileged, and a
  * `permission_denied` is a normal outcome to render rather than an error.
  */
@@ -31,7 +31,7 @@ import {
   FS_MAX_INLINE_BYTES,
   FS_MAX_TRANSFER_BYTES,
   type FsEntry,
-  MACHINE_OS_USER,
+  DEVICE_OS_USER,
 } from "@cloudable/contracts";
 import { useBlocker } from "@tanstack/react-router";
 import {
@@ -71,13 +71,13 @@ import { type NavigatorMode, useViewModes } from "./use-view-modes";
 
 /** Where the tree is rooted and the table opens. Derived from the contract constant so it
  * cannot drift from the OS user the control plane puts in the token's `targetOsUser`. */
-const DEFAULT_PATH = `/home/${MACHINE_OS_USER}`;
+const DEFAULT_PATH = `/home/${DEVICE_OS_USER}`;
 
 export interface FileBrowserProps {
   /**
    * The transport. Injected rather than opened here, because there are two:
-   * `useFileSession` talks to a live machine over the tunnel websocket, and
-   * `useSnapshotInspection` reads an archived machine's snapshot over HTTP. Both satisfy
+   * `useFileSession` talks to a live device over the tunnel websocket, and
+   * `useSnapshotInspection` reads an archived device's snapshot over HTTP. Both satisfy
    * this shape, and everything below is written against it rather than against either.
    */
   session: FileSession;
@@ -102,17 +102,17 @@ interface OpenFile {
   modifiedAt: string;
 }
 
-const GENERIC_FAILURE = "The machine couldn't complete that operation.";
+const GENERIC_FAILURE = "The device couldn't complete that operation.";
 
 const FAILURE_TEXT: Record<string, string> = {
   not_found: "That path no longer exists.",
-  permission_denied: "You don't have permission for that on this machine.",
+  permission_denied: "You don't have permission for that on this device.",
   not_a_directory: "That isn't a directory.",
   is_a_directory: "That's a directory, not a file.",
   too_large: "That file is too large to open here.",
   is_binary: "That looks like a binary file. Download it instead.",
   exists: "Something already exists at that path.",
-  changed_on_disk: "The file changed on the machine since you opened it.",
+  changed_on_disk: "The file changed on the device since you opened it.",
   invalid_path: "That path isn't valid.",
   io_error: GENERIC_FAILURE,
 };
@@ -208,7 +208,7 @@ export function FileBrowser({
   /**
    * Open whatever this entry turns out to be. A symlink's `lstat` describes the link and
    * not its target, so the only way to know is to try: list it, and fall back to reading it
-   * as a file when the machine says it is not a directory.
+   * as a file when the device says it is not a directory.
    */
   const activate = useCallback(
     async (entry: FsEntry, fullPath: string) => {
@@ -376,12 +376,12 @@ export function FileBrowser({
   );
 
   if (state === "connecting") {
-    return <p className="text-sm text-muted-foreground">Connecting to the machine…</p>;
+    return <p className="text-sm text-muted-foreground">Connecting to the device…</p>;
   }
   if (state === "rejected") {
     return (
       <p className="text-sm text-destructive">
-        The machine refused this session{closeReason ? `: ${closeReason}` : "."}
+        The device refused this session{closeReason ? `: ${closeReason}` : "."}
       </p>
     );
   }
@@ -389,7 +389,7 @@ export function FileBrowser({
     return (
       <p className="text-sm text-muted-foreground">
         This session has ended{closeReason ? ` (${closeReason})` : ""}. Start a new one from the
-        machine.
+        device.
       </p>
     );
   }
@@ -628,7 +628,7 @@ export function FileBrowser({
         open={newFolderOpen}
         onOpenChange={setNewFolderOpen}
         title="New folder"
-        description={`Created in ${cwd} on the machine.`}
+        description={`Created in ${cwd} on the device.`}
         label="Folder name"
         confirmLabel="Create"
         onConfirm={(name) => void createFolder(name)}
@@ -651,7 +651,7 @@ export function FileBrowser({
         title="Replace the existing file?"
         description={
           pendingReplace
-            ? `${pendingReplace.file.name} already exists on the machine. There is no undo — this interface has no delete, and the current contents will be gone.`
+            ? `${pendingReplace.file.name} already exists on the device. There is no undo — this interface has no delete, and the current contents will be gone.`
             : ""
         }
         confirmLabel="Replace"
@@ -665,7 +665,7 @@ export function FileBrowser({
         open={pendingDiscard !== null}
         onOpenChange={(next) => !next && setPendingDiscard(null)}
         title="Discard unsaved changes?"
-        description={`Your edits to ${open?.path ?? "this file"} have not been written to the machine.`}
+        description={`Your edits to ${open?.path ?? "this file"} have not been written to the device.`}
         confirmLabel="Discard"
         destructive
         onConfirm={() => {

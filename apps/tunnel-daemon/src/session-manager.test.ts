@@ -34,7 +34,7 @@ function mintToken(
   const now = new Date();
   const claims = {
     idpIdentity: "kalle@normain.com",
-    targetMachineId: overrides.targetMachineId ?? "machine-1",
+    targetMachineId: overrides.targetMachineId ?? "device-1",
     targetOsUser: overrides.targetOsUser ?? "ubuntu",
     method: overrides.method ?? ("terminal" as const),
     issuedAt: now.toISOString(),
@@ -72,7 +72,7 @@ function makeDeps(overrides: Partial<SessionManagerDeps> = {}): {
 } {
   const calls: string[] = [];
   const deps: SessionManagerDeps = {
-    machineId: "machine-1",
+    deviceId: "device-1",
     getSessionTokenPublicKeyBytes: async () => {
       calls.push("fetchKey");
       return publicKeyDer;
@@ -111,7 +111,7 @@ describe("SessionManager", () => {
     for (const sessionId of cleanupSessionIds) manager?.close(sessionId);
   });
 
-  test("a valid token for the right machine spawns a real PTY and returns ok", async () => {
+  test("a valid token for the right device spawns a real PTY and returns ok", async () => {
     const { deps } = makeDeps();
     manager = createSessionManager(deps);
     cleanupSessionIds.push("s1");
@@ -204,21 +204,21 @@ describe("SessionManager", () => {
     expect(manager.has("s1")).toBe(false);
   });
 
-  test("a token minted for a different machine is rejected as wrong_machine, even though the signature verifies", async () => {
+  test("a token minted for a different device is rejected as wrong_device, even though the signature verifies", async () => {
     const { deps } = makeDeps();
     manager = createSessionManager(deps);
 
     const outcome = await manager.attach(
       {
         sessionId: "s1",
-        sessionToken: mintToken({ targetMachineId: "some-other-machine" }),
+        sessionToken: mintToken({ targetMachineId: "some-other-device" }),
         cols: 80,
         rows: 24,
       },
       { onData: () => {}, onExit: () => {}, ...noFsCallbacks },
     );
 
-    expect(outcome).toEqual({ ok: false, reason: "wrong_machine" });
+    expect(outcome).toEqual({ ok: false, reason: "wrong_device" });
     expect(manager.has("s1")).toBe(false);
   });
 
@@ -283,12 +283,12 @@ describe("SessionManager", () => {
     expect(manager.has("s1")).toBe(false);
   });
 
-  // REGRESSION: this is the crash that ended every session on a machine "from time to time".
+  // REGRESSION: this is the crash that ended every session on a device "from time to time".
   // The key fetch carries the daemon's own bearer, which lived 15 minutes and was only
   // refreshed on reconnect, so any attach on a longer-lived connection fetched with an
   // expired token and got a 401. The rejection escaped `attach` into `connection.ts`'s
   // un-awaited call, Bun killed the process, systemd restarted it five seconds later, and
-  // the control plane closed every session on the machine because its daemon had dropped.
+  // the control plane closed every session on the device because its daemon had dropped.
   test("a rejecting key fetch is a refused attach, not a rejection out of attach", async () => {
     const { deps } = makeDeps({
       getSessionTokenPublicKeyBytes: async () => {
@@ -405,7 +405,7 @@ describe("SessionManager", () => {
       expect(spawned).toEqual(["pty"]);
     });
 
-    // Version skew: a machine runs a compiled daemon that can trail the control plane by
+    // Version skew: a device runs a compiled daemon that can trail the control plane by
     // weeks. This exact case shipped and was seen in production as
     // "This session has ended (malformed)" — a well-formed, correctly-signed token naming
     // `files`, rejected by an older daemon whose claims guard only knew terminal/ssh.
@@ -493,7 +493,7 @@ describe("createDefaultSessionManagerDeps: the bearer for the key fetch", () => 
 
     let minted = 0;
     const deps = createDefaultSessionManagerDeps({
-      machineId: "machine-1",
+      deviceId: "device-1",
       getBearerToken: async () => `bearer-${++minted}`,
       invalidateBearerToken: () => {},
     });
@@ -523,7 +523,7 @@ describe("createDefaultSessionManagerDeps: the bearer for the key fetch", () => 
     const queue = ["stale", "fresh"];
     let invalidated = 0;
     const deps = createDefaultSessionManagerDeps({
-      machineId: "machine-1",
+      deviceId: "device-1",
       getBearerToken: async () => queue.shift() ?? "fresh",
       invalidateBearerToken: () => {
         invalidated += 1;
@@ -543,7 +543,7 @@ describe("createDefaultSessionManagerDeps: the bearer for the key fetch", () => 
 
     let invalidated = 0;
     const deps = createDefaultSessionManagerDeps({
-      machineId: "machine-1",
+      deviceId: "device-1",
       getBearerToken: async () => "bearer-1",
       invalidateBearerToken: () => {
         invalidated += 1;

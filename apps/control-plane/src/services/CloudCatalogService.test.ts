@@ -56,7 +56,7 @@ describe("isRestrictedInLocation", () => {
   // Real data: `az vm list-skus --location northeurope --size Standard_B4as_v2 --all`
   // against the production subscription, seen live after a user hit
   // `quota_exceeded: ... currently not available in location 'northeurope'`
-  // creating a machine with this exact SKU.
+  // creating a device with this exact SKU.
   const b4asRestrictions = [
     {
       type: "Location",
@@ -111,7 +111,7 @@ describe("isOfferedArchitecture", () => {
 });
 
 // Real Postgres, not a fake — same convention/skip-guard as
-// `../config/config.test.ts` and `../domain/machine/MachineService.test.ts`.
+// `../config/config.test.ts` and `../domain/device/DeviceService.test.ts`.
 // This specific regression is a schema/column-type bug (memoryGb declared
 // `integer` when real Azure data — e.g. Standard_B1ls's "0.5" GB — is
 // sometimes fractional), which only a real insert against the real column
@@ -198,7 +198,7 @@ describe.skipIf(!postgresReachable)("upsertEntries (requires Postgres at DATABAS
   // The regression this guards: a size that stops matching a sync's filters (retired,
   // architecture no longer offered, or just synced under an older, less-strict version
   // of this filter) used to keep its row forever — null vcpus/memoryGb/architecture,
-  // but still fully selectable in the Add Machine wizard. Confirmed live against a real
+  // but still fully selectable in the Add Device wizard. Confirmed live against a real
   // subscription: 1434 stored sku rows, only 1056 actually returned by a real sync.
   test("a subsequent sync prunes a code the new sync no longer returns", async () => {
     const kind = "__test_kind_prune__" as CatalogKind;

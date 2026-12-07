@@ -96,7 +96,7 @@ export const readInode = async (
 /** `ls`-style permission triplet, e.g. `rw-r--r--`, for `FsEntry.mode`.
  *
  * Display only, and on a snapshot it is display only in a stronger sense than on a live
- * machine: there is no uid here for the kernel to check these against. See
+ * device: there is no uid here for the kernel to check these against. See
  * `filesystem.ts`'s header. */
 export const formatPermissions = (permissions: number): string => {
   const triplet = (bits: number): string =>

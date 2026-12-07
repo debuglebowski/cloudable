@@ -2,8 +2,8 @@
 import { generateKeyPairSync } from "node:crypto";
 /**
  * Dev-only demo seed: populates a coherent, realistic dataset across every
- * domain that has a real backend today (machines, approvals, SSH
- * certificates, sessions, elevations, one archived machine/snapshot).
+ * domain that has a real backend today (devices, approvals, SSH
+ * certificates, sessions, elevations, one archived device/snapshot).
  *
  * Org and people are inserted directly via Drizzle — there is no People or
  * Organisation HTTP surface in this build (no unit owns one yet), so a
@@ -33,7 +33,7 @@ const RESET = process.argv.includes("--reset") || process.env.SEED_RESET === "1"
  * to — deliberately an explicit array, not a wildcard walk of the schema
  * package's exports, matching that package's own "append-only, reviewable"
  * convention (see `packages/schema/src/index.ts`'s header comment). Most of
- * these have no DB-level foreign key back to `orgs`/`people`/`machines` (only
+ * these have no DB-level foreign key back to `orgs`/`people`/`devices` (only
  * a handful do — see `approvalDecisions`/`restoreRequests`), so `CASCADE`
  * alone would not reach them: this list is load-bearing, not decorative. Add
  * a new domain table here when it's added to `packages/schema/src/index.ts`.
@@ -45,10 +45,10 @@ const RESET = process.argv.includes("--reset") || process.env.SEED_RESET === "1"
 const RESET_TABLES = [
   schema.orgs,
   schema.people,
-  schema.machines,
+  schema.devices,
   schema.profiles,
   schema.aptRepositories,
-  schema.machinePackages,
+  schema.devicePackages,
   schema.approvals,
   schema.approvalDecisions,
   schema.certificates,
@@ -68,7 +68,7 @@ const RESET_TABLES = [
 
 /**
  * `cookie`, when given, is sent as the request's `Cookie` header — see
- * `signInAs` below for why this is needed at all now: `machines`,
+ * `signInAs` below for why this is needed at all now: `devices`,
  * `approvals`, `elevations`, and `archive` are wired to real session auth
  * (`CurrentUserAuthentication`, `http/middleware/auth.ts`), and derive the
  * acting org/person from that session, not from the payload. `access`
@@ -200,7 +200,7 @@ async function main() {
     { email: "elena.ruiz@acme.com", role: "member" as const },
     // Fixed id — matches `seed-functional.ts`'s
     // CURRENT_PERSON_ID, the same "no auth yet" stopgap CURRENT_ORG_ID
-    // above stands in for. Jordan owns staging-07, the machine the demo
+    // above stands in for. Jordan owns staging-07, the device the demo
     // elevation below targets, so a reseed leaves Jordan with one real
     // unread owner notification with zero further configuration.
     { id: CURRENT_PERSON_ID, email: "jordan.blake@acme.com", role: "member" as const },
@@ -236,33 +236,33 @@ async function main() {
   ]);
   console.log("people: signed in as all 5 (real BetterAuth sessions)");
 
-  // --- Machines (real POST /api/v1/machines) -------------------------------
-  // Enable "fake" for the seeded org first — a machine's `provider` must
+  // --- Devices (real POST /api/v1/devices) -------------------------------
+  // Enable "fake" for the seeded org first — a device's `provider` must
   // name one of the org's enabled cloud integrations (`POST /api/v1/
   // integrations`, `kind: "cloud"`). Fake has no region concept, so none is
-  // sent in the machine payloads below.
+  // sent in the device payloads below.
   await api(
     "POST",
     "/api/v1/integrations",
     { kind: "cloud", provider: "fake", identifier: "Fake", config: { provider: "fake" } },
     priyaCookie,
   );
-  const machineDefs = [
+  const deviceDefs = [
     { name: "db-prod-03", sizeSku: "Standard_D4s_v5", image: "ubuntu-22.04", owner: priya },
     { name: "build-runner-11", sizeSku: "Standard_D2s_v5", image: "ubuntu-22.04", owner: marcus },
     { name: "analytics-02", sizeSku: "Standard_D8s_v5", image: "ubuntu-22.04", owner: elena },
     { name: "staging-07", sizeSku: "Standard_D2s_v5", image: "ubuntu-22.04", owner: jordan },
     { name: "worker-04", sizeSku: "Standard_D4s_v5", image: "ubuntu-22.04", owner: sam },
   ];
-  const machines: { id: string; name: string; ownerPersonId: string }[] = [];
-  for (const m of machineDefs) {
+  const devices: { id: string; name: string; ownerPersonId: string }[] = [];
+  for (const m of deviceDefs) {
     // `orgId` is gone from this payload too (derived from the caller's
-    // session) — see `MachinesGroup`'s handler. Created as Priya (the org's
+    // session) — see `DevicesGroup`'s handler. Created as Priya (the org's
     // one seeded "owner"-role person); nothing here requires the creator to
-    // also be the machine's owner.
+    // also be the device's owner.
     const created = await api<{ id: string }>(
       "POST",
-      "/api/v1/machines",
+      "/api/v1/devices",
       {
         name: m.name,
         provider: "fake",
@@ -272,16 +272,16 @@ async function main() {
       },
       priyaCookie,
     );
-    machines.push({ id: created.id, name: m.name, ownerPersonId: m.owner.id });
+    devices.push({ id: created.id, name: m.name, ownerPersonId: m.owner.id });
   }
-  // `POST /api/v1/machines` now calls `ProvisioningService.create` itself
-  // (see `MachineService.create`), settling each row to `running` (or
+  // `POST /api/v1/devices` now calls `ProvisioningService.create` itself
+  // (see `DeviceService.create`), settling each row to `running` (or
   // `error`, against whichever adapter this control-plane was booted with)
   // synchronously — no manual state flip needed here anymore.
-  console.log(`machines: ${machines.length} created`);
-  const [dbProd, buildRunner, analytics, staging, worker] = machines;
+  console.log(`devices: ${devices.length} created`);
+  const [dbProd, buildRunner, analytics, staging, worker] = devices;
   if (!dbProd || !buildRunner || !analytics || !staging || !worker) {
-    throw new Error("failed to create machines");
+    throw new Error("failed to create devices");
   }
 
   // --- Approvals (real POST /api/v1/approvals, some decided via decide) ----
@@ -331,7 +331,7 @@ async function main() {
     `/api/v1/approvals/${restoreToDeny.id}/decide`,
     {
       decision: "rejected",
-      reason: "Secret bindings are stale — re-provision the machine instead of restoring them.",
+      reason: "Secret bindings are stale — re-provision the device instead of restoring them.",
     },
     priyaCookie,
   );
@@ -357,7 +357,7 @@ async function main() {
       orgId: org.id,
       personId: person.id,
       osUser,
-      machineScope: "all",
+      deviceScope: "all",
       publicKeyBase64: generateEd25519PublicKeyBase64(),
     });
   }
@@ -376,8 +376,8 @@ async function main() {
   console.log("sessions: 1 minted (active)");
 
   // --- Elevation request (real POST /api/v1/elevations) --------------------
-  // Elevation is specifically for admin access to a machine the requester does
-  // NOT own — a self-owned target is rejected with SelfOwnedMachineError, so
+  // Elevation is specifically for admin access to a device the requester does
+  // NOT own — a self-owned target is rejected with SelfOwnedDeviceError, so
   // this has to be someone other than staging's owner.
   // `personId` is gone from this payload too — Priya requesting it is now
   // expressed by calling as her (priyaCookie), not a client-supplied id.
@@ -385,7 +385,7 @@ async function main() {
     "POST",
     "/api/v1/elevations",
     {
-      machineId: staging.id,
+      deviceId: staging.id,
       level: "file_recovery",
       reason: "Pulling a log file for the SOC2 auditor's sample request while Jordan is out.",
     },
@@ -406,13 +406,13 @@ async function main() {
   await api("POST", `/api/v1/elevations/${elevation.id}/sync`, undefined, jordanCookie);
   console.log("elevations: 1 requested, approved, and granted (owner notified)");
 
-  // --- Archive one machine ---------------------------------------------------
-  // Goes through the real POST .../archive endpoint now — `MachineService.create`
-  // (above) registers every machine with `ProvisioningService` right away, so
-  // a machine created through the real HTTP API is no longer invisible to
+  // --- Archive one device ---------------------------------------------------
+  // Goes through the real POST .../archive endpoint now — `DeviceService.create`
+  // (above) registers every device with `ProvisioningService` right away, so
+  // a device created through the real HTTP API is no longer invisible to
   // archive/reconcile/upgrade (previously a genuine integration gap; see
-  // `MachineService.create`'s own comment). Archived as Sam, worker-04's owner.
-  await api("POST", `/api/v1/archive/machines/${worker.id}/archive`, {}, samCookie);
+  // `DeviceService.create`'s own comment). Archived as Sam, worker-04's owner.
+  await api("POST", `/api/v1/archive/devices/${worker.id}/archive`, {}, samCookie);
   console.log("archive: worker-04 archived (1 snapshot, via the real archive endpoint)");
 
   // --- Reconcile real logins to `people` -----------------------------------

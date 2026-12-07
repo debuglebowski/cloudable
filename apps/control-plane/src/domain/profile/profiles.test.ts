@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, integrations, machines, orgs, people, settingValues } from "@cloudable/schema";
+import { events, integrations, devices, orgs, people, settingValues } from "@cloudable/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -13,8 +13,8 @@ import { isDbReachable } from "../../testing/db-reachable";
 import { TunnelServer } from "../../tunnel/server";
 import { TunnelSignal } from "../../tunnel/signal";
 import { applySettingChange } from "../config/apply-setting-change";
-import { MachineService } from "../machine/MachineService";
-import { queryManifestHistory } from "../machine/manifest-history";
+import { DeviceService } from "../device/DeviceService";
+import { queryManifestHistory } from "../device/manifest-history";
 import { updateOrgPackages } from "../organisation/packages";
 import { EVENTS_RETENTION_DAYS_KEY } from "../retention/policy";
 import { archiveProfile, createProfile, getProfile, updateProfile } from "./ProfileService";
@@ -25,7 +25,7 @@ const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://cloudable:cloudable@localhost:5442/cloudable";
 const reachable = await isDbReachable(DATABASE_URL);
 
-type Env = Db | EventBus | TunnelServer | MachineService;
+type Env = Db | EventBus | TunnelServer | DeviceService;
 
 describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () => {
   let sql: ReturnType<typeof postgres>;
@@ -44,7 +44,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       dbLayer,
       eventBusLayer,
       tunnelLayer,
-      MachineService.Default.pipe(
+      DeviceService.Default.pipe(
         Layer.provide(Layer.mergeAll(dbLayer, FakeProvisioningServiceLive)),
       ),
     );
@@ -85,12 +85,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
   const newProfile = (orgId: string, fields: Partial<Parameters<typeof createProfile>[0]> = {}) =>
     run(createProfile({ orgId, name: `p-${crypto.randomUUID()}`, actor, ...fields }));
 
-  const createMachine = (
+  const createDevice = (
     orgId: string,
     ownerPersonId: string,
-    fields: Partial<Parameters<MachineService["create"]>[0]> = {},
+    fields: Partial<Parameters<DeviceService["create"]>[0]> = {},
   ) =>
-    Effect.flatMap(MachineService, (svc) =>
+    Effect.flatMap(DeviceService, (svc) =>
       svc.create({ orgId, ownerPersonId, actorPersonId: ownerPersonId, ...fields }),
     );
 
@@ -131,7 +131,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     expect(fakeRegion).toMatchObject({ code: "invalid_profile_field" });
   });
 
-  test("a machine created on a profile takes the fields it leaves out from the profile", async () => {
+  test("a device created on a profile takes the fields it leaves out from the profile", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, {
@@ -140,8 +140,8 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       image: "ubuntu-24.04",
     });
 
-    const machine = await run(createMachine(org.id, owner.id, { profileId: profile.id }));
-    expect(machine).toMatchObject({
+    const device = await run(createDevice(org.id, owner.id, { profileId: profile.id }));
+    expect(device).toMatchObject({
       profileId: profile.id,
       provider: "fake",
       sizeSku: "small",
@@ -150,11 +150,11 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     const [created] = await db
       .select()
       .from(events)
-      .where(and(eq(events.machineId, machine.id), eq(events.type, "machine.created")));
+      .where(and(eq(events.deviceId, device.id), eq(events.type, "device.created")));
     expect(created?.payload).toMatchObject({ profileId: profile.id });
   });
 
-  test("a machine cannot be created with a field that differs from a locked one", async () => {
+  test("a device cannot be created with a field that differs from a locked one", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, {
@@ -164,17 +164,17 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     });
 
     const error = await fail(
-      createMachine(org.id, owner.id, {
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         sizeSku: "large",
         image: "ubuntu-24.04",
       }),
     );
-    expect(error._tag).toBe("InvalidMachineRequestError");
+    expect(error._tag).toBe("InvalidDeviceRequestError");
     expect(JSON.stringify(error)).toContain('locks the size at \\"small\\"');
   });
 
-  test("an archived profile cannot take a new machine, but its machines keep reading from it", async () => {
+  test("an archived profile cannot take a new device, but its devices keep reading from it", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, { provider: "fake" });
@@ -190,8 +190,8 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
         correlationId: crypto.randomUUID(),
       }),
     );
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         sizeSku: "s",
         image: "ubuntu-24.04",
@@ -200,13 +200,13 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     await run(archiveProfile({ orgId: org.id, profileId: profile.id, actor }));
 
     const detail = await run(
-      Effect.flatMap(MachineService, (svc) => svc.getById(machine.id, org.id)),
+      Effect.flatMap(DeviceService, (svc) => svc.getById(device.id, org.id)),
     );
     expect(detail.loggingTier).toEqual({ tier: 2, source: "profile" });
 
     const other = await seedPerson(org.id);
     const refused = await fail(
-      createMachine(org.id, other.id, {
+      createDevice(org.id, other.id, {
         profileId: profile.id,
         sizeSku: "s",
         image: "ubuntu-24.04",
@@ -215,12 +215,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     expect(JSON.stringify(refused)).toContain("archived");
   });
 
-  test("profile settings resolve between org and machine, and locks hold at each level", async () => {
+  test("profile settings resolve between org and device, and locks hold at each level", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id);
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         provider: "fake",
         sizeSku: "s",
@@ -228,7 +228,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       }),
     );
     const set = (
-      scopeType: "org" | "profile" | "machine",
+      scopeType: "org" | "profile" | "device",
       scopeId: string,
       value: unknown,
       locked?: boolean,
@@ -245,7 +245,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
         correlationId: crypto.randomUUID(),
       });
     const tier = () =>
-      run(Effect.flatMap(MachineService, (svc) => svc.getById(machine.id, org.id))).then(
+      run(Effect.flatMap(DeviceService, (svc) => svc.getById(device.id, org.id))).then(
         (detail) => detail.loggingTier,
       );
 
@@ -253,14 +253,14 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     await run(set("profile", profile.id, 2));
     expect(await tier()).toEqual({ tier: 2, source: "profile" });
 
-    // Unlocked: one machine may override it.
-    await run(set("machine", machine.id, 1));
-    expect(await tier()).toEqual({ tier: 1, source: "machine" });
+    // Unlocked: one device may override it.
+    await run(set("device", device.id, 1));
+    expect(await tier()).toEqual({ tier: 1, source: "device" });
 
-    // Locked on the profile: a machine edit is refused.
+    // Locked on the profile: a device edit is refused.
     await run(set("profile", profile.id, 2, true));
-    const machineRefused = await fail(set("machine", machine.id, 2));
-    expect(machineRefused).toMatchObject({
+    const deviceRefused = await fail(set("device", device.id, 2));
+    expect(deviceRefused).toMatchObject({
       _tag: "LockedSettingError",
       lockedAtScopeType: "profile",
     });
@@ -277,12 +277,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     expect(changed?.payload).toMatchObject({ profileId: profile.id, key: LOGGING_TIER_KEY });
   });
 
-  test("clearing a profile's value sends its machines back to the org's", async () => {
+  test("clearing a profile's value sends its devices back to the org's", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, { provider: "fake" });
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         sizeSku: "s",
         image: "ubuntu-24.04",
@@ -311,7 +311,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     expect(cleared).toMatchObject({ previous: 2, current: null });
 
     const detail = await run(
-      Effect.flatMap(MachineService, (svc) => svc.getById(machine.id, org.id)),
+      Effect.flatMap(DeviceService, (svc) => svc.getById(device.id, org.id)),
     );
     expect(detail.loggingTier).toEqual({ tier: 1, source: "org" });
     // Clearing again finds nothing, and records nothing.
@@ -350,12 +350,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     expect(rows).toEqual([]);
   });
 
-  test("a profile's packages reach its machines, and an org lock blocks the profile", async () => {
+  test("a profile's packages reach its devices, and an org lock blocks the profile", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, { provider: "fake" });
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         sizeSku: "s",
         image: "ubuntu-24.04",
@@ -371,7 +371,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       }),
     );
     const detail = await run(
-      Effect.flatMap(MachineService, (svc) => svc.getById(machine.id, org.id)),
+      Effect.flatMap(DeviceService, (svc) => svc.getById(device.id, org.id)),
     );
     expect(detail.manifest.find((entry) => entry.packageName === "jq")).toMatchObject({
       source: "profile",
@@ -408,12 +408,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     });
   });
 
-  test("a machine's package history includes edits to its profile", async () => {
+  test("a device's package history includes edits to its profile", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, { provider: "fake" });
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         profileId: profile.id,
         sizeSku: "s",
         image: "ubuntu-24.04",
@@ -428,7 +428,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       }),
     );
     const page = await Effect.runPromise(
-      queryManifestHistory(db, { orgId: org.id, machineId: machine.id }),
+      queryManifestHistory(db, { orgId: org.id, deviceId: device.id }),
     );
     expect(page.items[0]).toMatchObject({
       scope: "profile",
@@ -437,7 +437,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     });
   });
 
-  test("a locked creation field is fixed while a machine uses the profile", async () => {
+  test("a locked creation field is fixed while a device uses the profile", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, {
@@ -446,9 +446,9 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       sizeLocked: true,
     });
 
-    // No machines yet: allowed.
+    // No devices yet: allowed.
     await run(updateProfile({ orgId: org.id, profileId: profile.id, sizeSku: "medium", actor }));
-    await run(createMachine(org.id, owner.id, { profileId: profile.id, image: "ubuntu-24.04" }));
+    await run(createDevice(org.id, owner.id, { profileId: profile.id, image: "ubuntu-24.04" }));
 
     const refused = await fail(
       updateProfile({ orgId: org.id, profileId: profile.id, sizeSku: "large", actor }),
@@ -460,14 +460,14 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       updateProfile({ orgId: org.id, profileId: profile.id, description: "data team", actor }),
     );
     expect(renamed.description).toBe("data team");
-    expect(renamed.machineCount).toBe(1);
+    expect(renamed.deviceCount).toBe(1);
   });
 
-  test("moving a machine is recorded, and refused when the profile's fields do not match", async () => {
+  test("moving a device is recorded, and refused when the profile's fields do not match", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
-    const machine = await run(
-      createMachine(org.id, owner.id, {
+    const device = await run(
+      createDevice(org.id, owner.id, {
         provider: "fake",
         sizeSku: "small",
         image: "ubuntu-24.04",
@@ -479,12 +479,12 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       sizeSku: "large",
       sizeLocked: true,
     });
-    // An unlocked size is only a starting value: a machine of another size may move onto it.
+    // An unlocked size is only a starting value: a device of another size may move onto it.
     const loose = await newProfile(org.id, { provider: "fake", sizeSku: "large" });
     await run(
-      Effect.flatMap(MachineService, (svc) =>
+      Effect.flatMap(DeviceService, (svc) =>
         svc.setProfile({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           profileId: loose.id,
           actorPersonId: owner.id,
@@ -493,9 +493,9 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     );
 
     const moved = await run(
-      Effect.flatMap(MachineService, (svc) =>
+      Effect.flatMap(DeviceService, (svc) =>
         svc.setProfile({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           profileId: fits.id,
           actorPersonId: owner.id,
@@ -503,32 +503,32 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       ),
     );
     expect(moved.profileId).toBe(fits.id);
-    expect(moved.desiredStateVersion).toBeGreaterThan(machine.desiredStateVersion);
+    expect(moved.desiredStateVersion).toBeGreaterThan(device.desiredStateVersion);
 
     const refused = await fail(
-      Effect.flatMap(MachineService, (svc) =>
+      Effect.flatMap(DeviceService, (svc) =>
         svc.setProfile({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           profileId: misfit.id,
           actorPersonId: owner.id,
         }),
       ),
     );
-    expect(refused._tag).toBe("InvalidMachineRequestError");
+    expect(refused._tag).toBe("InvalidDeviceRequestError");
 
     const [assigned] = await db
       .select()
       .from(events)
-      .where(and(eq(events.machineId, machine.id), eq(events.type, "machine.profile_assigned")))
+      .where(and(eq(events.deviceId, device.id), eq(events.type, "device.profile_assigned")))
       .orderBy(desc(events.occurredAt))
       .limit(1);
     expect(assigned?.payload).toEqual({ profileId: fits.id, previousProfileId: loose.id });
 
-    const [row] = await db.select().from(machines).where(eq(machines.id, machine.id));
+    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
     expect(row?.profileId).toBe(fits.id);
   });
-  test("an unlocked creation field is a starting value: the machine may differ", async () => {
+  test("an unlocked creation field is a starting value: the device may differ", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, {
@@ -543,13 +543,13 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       fromProfileId: profile.id,
     });
 
-    const machine = await run(
-      createMachine(org.id, owner.id, { profileId: profile.id, sizeSku: "large" }),
+    const device = await run(
+      createDevice(org.id, owner.id, { profileId: profile.id, sizeSku: "large" }),
     );
-    expect(machine).toMatchObject({ sizeSku: "large", image: "ubuntu-24.04" });
+    expect(device).toMatchObject({ sizeSku: "large", image: "ubuntu-24.04" });
   });
 
-  test("an unlocked creation field can change while machines use the profile, and they keep theirs", async () => {
+  test("an unlocked creation field can change while devices use the profile, and they keep theirs", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const profile = await newProfile(org.id, {
@@ -557,21 +557,21 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       sizeSku: "small",
       image: "ubuntu-24.04",
     });
-    const machine = await run(createMachine(org.id, owner.id, { profileId: profile.id }));
+    const device = await run(createDevice(org.id, owner.id, { profileId: profile.id }));
 
     const updated = await run(
       updateProfile({ orgId: org.id, profileId: profile.id, sizeSku: "large", actor }),
     );
     expect(updated.sizeSku).toBe("large");
-    const [row] = await db.select().from(machines).where(eq(machines.id, machine.id));
+    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
     expect(row?.sizeSku).toBe("small");
 
-    // Locking it now would leave the machine different from a locked value.
+    // Locking it now would leave the device different from a locked value.
     const refused = await fail(
       updateProfile({ orgId: org.id, profileId: profile.id, sizeLocked: true, actor }),
     );
     expect(refused).toMatchObject({ code: "profile_in_use" });
-    // Locking the image the machine has is fine.
+    // Locking the image the device has is fine.
     const locked = await run(
       updateProfile({ orgId: org.id, profileId: profile.id, imageLocked: true, actor }),
     );

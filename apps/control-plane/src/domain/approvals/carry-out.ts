@@ -13,10 +13,10 @@ import type { ApprovalResult } from "../../services/ApprovalService";
 import type { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import type { TunnelServer } from "../../tunnel/server";
-import type { MachineService } from "../machine/MachineService";
-import { applyApprovedEnsureEdit } from "../machine/package-ensure";
-import { decodePackageInstallPayload, queuePackageAction } from "../machine/package-request";
-import { applyApprovedResize } from "../machine/resize";
+import type { DeviceService } from "../device/DeviceService";
+import { applyApprovedEnsureEdit } from "../device/package-ensure";
+import { decodePackageInstallPayload, queuePackageAction } from "../device/package-request";
+import { applyApprovedResize } from "../device/resize";
 import { applyApprovalSettingsChange } from "../organisation/approval-settings-change";
 import { applyApprovedAptRepositoryChange } from "../organisation/apt-repositories";
 
@@ -25,7 +25,7 @@ export const carryOutApproved = (
 ): Effect.Effect<
   void,
   never,
-  Db | EventBus | TunnelServer | MachineService | ProvisioningServiceTag
+  Db | EventBus | TunnelServer | DeviceService | ProvisioningServiceTag
 > => {
   if (approval.status !== "approved") return Effect.void;
   switch (approval.actionType) {
@@ -35,7 +35,7 @@ export const carryOutApproved = (
         return Effect.logError(`approval ${approval.id}: package_install payload unreadable`);
       }
       return queuePackageAction({
-        machineId: approval.targetMachineId,
+        deviceId: approval.targetMachineId,
         orgId: approval.orgId,
         requestedByPersonId: approval.requestedByPersonId,
         payload: payload.value,
@@ -53,7 +53,7 @@ export const carryOutApproved = (
     }
     case "package_ensure":
       return applyApprovedEnsureEdit(approval);
-    case "machine_resize":
+    case "device_resize":
       return applyApprovedResize(approval);
     case "apt_repository":
       return applyApprovedAptRepositoryChange(approval);

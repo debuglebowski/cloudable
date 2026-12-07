@@ -6,7 +6,7 @@
 #
 #     ./build-fixture.sh
 #
-# The image is made the same way a real machine's persistent disk is made:
+# The image is made the same way a real device's persistent disk is made:
 # `mkfs.ext4` on a RAW DEVICE with no partition table, matching
 # `homeVolumeSection()` in `services/ProvisioningService.azure.ts`. If that
 # command ever changes, change this one with it — a reader tested against a
@@ -59,7 +59,7 @@ docker run --rm -v "$PWD:/out" debian:bookworm-slim bash -euo pipefail -c '
   mkdir -p many
   for i in $(seq 1 12000); do : > "many/f$i"; done
 
-  # Unreadable-by-others on a live machine. There is no uid to enforce it against
+  # Unreadable-by-others on a live device. There is no uid to enforce it against
   # here, which is the honest property the reader has to state rather than fake:
   # the mode is reported, not applied.
   echo "not actually secret to this reader" > private.txt
@@ -67,7 +67,7 @@ docker run --rm -v "$PWD:/out" debian:bookworm-slim bash -euo pipefail -c '
 
   chown -R 1000:1000 "$STAGE/cloudable"
 
-  # -b 4096 because that is what mke2fs picks for a real machine volume; left to
+  # -b 4096 because that is what mke2fs picks for a real device volume; left to
   # itself it would choose 1024 for an image this small and the fixture would
   # stop resembling production. -N 16000 because the default one-inode-per-16KiB
   # would not cover 12k files on a volume this size.

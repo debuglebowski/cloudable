@@ -57,7 +57,7 @@ const AppLive = buildAppLive({
 
 // Not part of `Api`/`ApiLive` above — `wake` is a raw route on the same shared
 // `HttpApiBuilder.Router`, not an `HttpApiEndpoint` (see agent-wake.ts) — but it needs the
-// same `AgentSessionToken`/`MachineDirectory` singletons `AgentProtocolLive` uses, which
+// same `AgentSessionToken`/`DeviceDirectory` singletons `AgentProtocolLive` uses, which
 // `AppLive` (provided to `ServerLive` below) already supplies.
 const AgentWakeLive = AgentWakeRouteLive.pipe(Layer.provide(WakeRegistry.Default));
 
@@ -69,7 +69,7 @@ const TunnelRoutesLive = Layer.mergeAll(TunnelConnectRouteLive, AccessAttachRout
 );
 
 // Forks `status-refresh/daemon.ts`'s `startStatusRefreshDaemon` as a background fiber sharing
-// this same layer graph's `Db`/`ProvisioningServiceTag`/`MachineService`/`EventBus`
+// this same layer graph's `Db`/`ProvisioningServiceTag`/`DeviceService`/`EventBus`
 // (all supplied by `AppLive` below) — no second connection pool for the reconcile
 // work itself, only the dedicated advisory-lock connection the daemon opens on its
 // own. `forkDaemon`, not `fork`: this must outlive whatever effect happens to be
@@ -158,7 +158,7 @@ const ServerLive = HttpApiBuilder.serve((httpApp) =>
 // `ProvisioningService.azure.ts`'s own `UBUNTU_IMAGES` map. Nothing else
 // ever called `seedAzureImages()` — without this, an org's Azure image
 // catalog would stay permanently empty (no button, no boot hook) and every
-// azure machine-creation request would fail image validation forever.
+// azure device-creation request would fail image validation forever.
 // Idempotent upsert, safe to run unconditionally on every boot; logged and
 // swallowed on failure (e.g. a fresh DB whose migrations haven't run yet)
 // rather than blocking the server from starting over a non-essential seed.

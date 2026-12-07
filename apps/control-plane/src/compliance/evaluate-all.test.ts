@@ -51,7 +51,7 @@ describe("evaluateAllChecks: applicability gating", () => {
           {
             checkId: "dirty",
             orgId: "org-1",
-            machineId: null,
+            deviceId: null,
             firstSeenAt: new Date(),
             detail: {},
           },

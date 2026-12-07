@@ -16,7 +16,7 @@ import { usageFor } from "./program";
 const CONTROL_STATUSES = ["implemented", "manual_action_required", "not_covered"] as const;
 
 interface Finding {
-  machineId: string | null;
+  deviceId: string | null;
   firstSeenAt: string;
   ageDays: number;
   detail: Record<string, unknown>;
@@ -101,9 +101,9 @@ export async function runComplianceFindingsCommand(argv: ReadonlyArray<string>):
   for (const check of failing) {
     console.log(`\n${check.checkId} — ${check.label}`);
     printTable(
-      ["machine", "first seen", "age", "detail"],
+      ["device", "first seen", "age", "detail"],
       check.findings.map((finding) => [
-        dash(finding.machineId),
+        dash(finding.deviceId),
         finding.firstSeenAt.slice(0, 10),
         `${finding.ageDays}d`,
         JSON.stringify(finding.detail),

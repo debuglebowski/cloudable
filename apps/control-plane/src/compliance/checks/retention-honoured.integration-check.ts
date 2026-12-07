@@ -30,7 +30,7 @@ describe("retentionHonouredCheck", () => {
 
   const insertSnapshot = async (opts: {
     orgId: string;
-    machineId: string;
+    deviceId: string;
     expiresAt: Date;
     expiredAt: Date | null;
     legalHold: boolean;
@@ -39,7 +39,7 @@ describe("retentionHonouredCheck", () => {
       .insert(snapshots)
       .values({
         orgId: opts.orgId,
-        machineId: opts.machineId,
+        deviceId: opts.deviceId,
         trigger: "archive",
         region: "eastus",
         retentionDays: 30,
@@ -54,10 +54,10 @@ describe("retentionHonouredCheck", () => {
 
   test("snapshot past retention with no legal hold -> finding", async () => {
     const orgId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const snapshot = await insertSnapshot({
       orgId,
-      machineId,
+      deviceId,
       expiresAt: daysAgo(5),
       expiredAt: null,
       legalHold: false,
@@ -66,16 +66,16 @@ describe("retentionHonouredCheck", () => {
     const findings = await evaluate(orgId);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.checkId).toBe("retention-honoured");
-    expect(findings[0]?.machineId).toBe(machineId);
+    expect(findings[0]?.deviceId).toBe(deviceId);
     expect(findings[0]?.detail).toMatchObject({ snapshotId: snapshot.id, daysOverdue: 5 });
   });
 
   test("snapshot past retention WITH legal hold -> no finding (documented exception)", async () => {
     const orgId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     await insertSnapshot({
       orgId,
-      machineId,
+      deviceId,
       expiresAt: daysAgo(5),
       expiredAt: null,
       legalHold: true,
@@ -86,10 +86,10 @@ describe("retentionHonouredCheck", () => {
 
   test("snapshot already expired (expiredAt set) -> no finding", async () => {
     const orgId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     await insertSnapshot({
       orgId,
-      machineId,
+      deviceId,
       expiresAt: daysAgo(5),
       expiredAt: daysAgo(4),
       legalHold: false,
@@ -100,10 +100,10 @@ describe("retentionHonouredCheck", () => {
 
   test("snapshot not yet past retention -> no finding", async () => {
     const orgId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     await insertSnapshot({
       orgId,
-      machineId,
+      deviceId,
       expiresAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
       expiredAt: null,
       legalHold: false,
@@ -121,10 +121,10 @@ describe("retentionHonouredCheck", () => {
   // the finding without ever touching `events`.
   test("closes and reopens -> firstSeenAt resets, not the stale original", async () => {
     const orgId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const snapshot = await insertSnapshot({
       orgId,
-      machineId,
+      deviceId,
       expiresAt: daysAgo(5),
       expiredAt: null,
       legalHold: false,

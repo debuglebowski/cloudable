@@ -43,12 +43,12 @@ function statusAndCodeFor(error: unknown): { status: number; code: string } {
   return { status: 500, code: "internal_error" };
 }
 
-const toWireOutcome = <A extends { machineFailures: { machineId: string; cause: unknown }[] }>(
+const toWireOutcome = <A extends { deviceFailures: { deviceId: string; cause: unknown }[] }>(
   outcome: A,
 ) => ({
   ...outcome,
-  machineFailures: outcome.machineFailures.map((f) => ({
-    machineId: f.machineId,
+  deviceFailures: outcome.deviceFailures.map((f) => ({
+    deviceId: f.deviceId,
     reason: describeError(f.cause),
   })),
 });

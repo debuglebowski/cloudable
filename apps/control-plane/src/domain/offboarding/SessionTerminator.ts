@@ -2,19 +2,19 @@ import { Context, type Effect } from "effect";
 import type { TunnelError } from "../../tunnel/server";
 
 /**
- * Port wrapping `TunnelRelay.terminateSessionsForMachine` — must
+ * Port wrapping `TunnelRelay.terminateSessionsForDevice` — must
  * terminate live sessions on policy change, and disabling
- * terminates live sessions — archiving a machine, whether directly via
+ * terminates live sessions — archiving a device, whether directly via
  * the Archive page or as part of offboarding, ends any live terminal/SSH
  * session on it, not merely blocks new ones from starting. Narrow port,
- * same reasoning as `MachineArchiver`/`CertificateRevoker`: lets
+ * same reasoning as `DeviceArchiver`/`CertificateRevoker`: lets
  * `offboardPerson` be unit-tested against a mock without needing
- * `TunnelServer`'s Db/EventBus/Signer machinery pulled into every test.
+ * `TunnelServer`'s Db/EventBus/Signer devicery pulled into every test.
  */
 export interface SessionTerminator {
-  terminateForMachine: (
+  terminateForDevice: (
     orgId: string,
-    machineId: string,
+    deviceId: string,
     reason: string,
   ) => Effect.Effect<void, TunnelError>;
 }

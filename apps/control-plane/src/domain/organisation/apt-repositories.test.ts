@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APT_REPOSITORIES_POLL_KEY } from "@cloudable/contracts";
 import * as schema from "@cloudable/schema";
-import { events, aptRepositories, machines, orgs, settingValues } from "@cloudable/schema";
+import { events, aptRepositories, devices, orgs, settingValues } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -133,9 +133,9 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
     return org;
   }
 
-  async function seedMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -145,8 +145,8 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
   const typesFor = async (orgId: string) =>
@@ -154,7 +154,7 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
 
   test("adding waits for its approval, then writes the row, records it and reaches the poll", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
 
     const asked = await run(
       requestAptRepositoryAdd({ orgId: org.id, personId: requester, ...NODESOURCE }),
@@ -181,8 +181,8 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
     expect(row).toMatchObject({ name: "NodeSource", fingerprint: FINGERPRINT, removedAt: null });
     expect(await typesFor(org.id)).toContain("org.apt_repository_added");
 
-    const [after] = await db.select().from(machines).where(eq(machines.id, machine.id));
-    expect(after?.desiredStateVersion).toBeGreaterThan(machine.desiredStateVersion);
+    const [after] = await db.select().from(devices).where(eq(devices.id, device.id));
+    expect(after?.desiredStateVersion).toBeGreaterThan(device.desiredStateVersion);
 
     const settings = await Effect.runPromise(pollSettingsFor(db, org.id, null));
     expect(settings[APT_REPOSITORIES_POLL_KEY]).toEqual([
@@ -251,7 +251,7 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
 
   test("a report records repositories put in place, and unexplained sources as drift until they go", async () => {
     const org = await seedOrg("none");
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
     await run(requestAptRepositoryAdd({ orgId: org.id, personId: requester, ...NODESOURCE }));
     const [repo] = await db.select().from(aptRepositories).where(eq(aptRepositories.orgId, org.id));
     if (!repo) throw new Error("not added");
@@ -259,7 +259,7 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
       run(
         recordReportedAptState(db, {
           orgId: org.id,
-          machineId: machine.id,
+          deviceId: device.id,
           aptRepositoryIds: [repo.id],
           aptSources: [
             {
@@ -280,24 +280,24 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
     ]);
     await report([]);
 
-    const machineEvents = await db
+    const deviceEvents = await db
       .select()
       .from(events)
-      .where(and(eq(events.orgId, org.id), eq(events.machineId, machine.id)));
-    const byType = (type: string) => machineEvents.filter((e) => e.type === type);
-    expect(byType("machine.apt_repository_configured")).toHaveLength(1);
+      .where(and(eq(events.orgId, org.id), eq(events.deviceId, device.id)));
+    const byType = (type: string) => deviceEvents.filter((e) => e.type === type);
+    expect(byType("device.apt_repository_configured")).toHaveLength(1);
     // Once for the new source, not again for the repeat report, then resolved once.
-    expect(byType("machine.drift_detected").map((e) => e.payload)).toEqual([
+    expect(byType("device.drift_detected").map((e) => e.payload)).toEqual([
       {
         undeclaredPackages: [],
         undeclaredPorts: [],
         undeclaredAptSources: ["https://example.com/apt"],
       },
     ]);
-    expect(byType("machine.drift_resolved").map((e) => e.payload)).toEqual([
+    expect(byType("device.drift_resolved").map((e) => e.payload)).toEqual([
       { removed: [], approvalId: null, removedAptSources: ["https://example.com/apt"] },
     ]);
-    const [stored] = await db.select().from(machines).where(eq(machines.id, machine.id));
+    const [stored] = await db.select().from(devices).where(eq(devices.id, device.id));
     expect(stored?.undeclaredAptSources).toEqual([]);
   });
 });

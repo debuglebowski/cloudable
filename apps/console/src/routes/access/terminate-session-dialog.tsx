@@ -44,7 +44,7 @@ export function TerminateSessionDialog({ session, onOpenChange }: TerminateSessi
           <DialogTitle>Terminate session</DialogTitle>
           <DialogDescription>
             {session &&
-              `Ends ${session.personName}'s ${session.method} session on ${session.machineName} as ${session.osUser}.`}
+              `Ends ${session.personName}'s ${session.method} session on ${session.deviceName} as ${session.osUser}.`}
           </DialogDescription>
         </DialogHeader>
         <p className="rounded-md bg-drift-soft px-3 py-2 text-sm text-drift">

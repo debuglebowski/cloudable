@@ -37,11 +37,12 @@ export interface AttestResponse {
   /** ISO 8601. The agent re-attests once a call is rejected past this time. */
   readonly expiresAt: string;
   readonly orgId: string;
+  /** Wire name, kept: agents already deployed read this key. */
   readonly machineId: string;
 }
 
 /**
- * A package operation the control plane is asking this machine to perform.
+ * A package operation the control plane is asking this device to perform.
  *
  * Handed out by the poll, performed by the agent, and reported back on the
  * next report. Each one was asked for by a person, or required by a package's
@@ -85,7 +86,7 @@ export const isValidPackageName = (value: string): boolean =>
  * apt names cannot contain a colon, so the two never collide.
  *
  * `npm`, `pipx` and `cargo` mean globally installed tools, and `nix` a package in
- * the machine user's Nix profile, named by its nixpkgs attribute (`nix:ripgrep`,
+ * the device user's Nix profile, named by its nixpkgs attribute (`nix:ripgrep`,
  * `nix:python3Packages.black`). The agent reports all four. `home` is declaration
  * only: software in the owner's home folder that no package manager knows about
  * (Playwright's Chromium). Nothing scans for it, so it is a record of what is
@@ -140,7 +141,7 @@ export const isInstallablePackageName = (value: string): boolean => {
 
 /**
  * The grammar a version pin must follow, per manager. Pins end up as package
- * manager arguments on the machine (never through a shell), and the `nix` one is
+ * manager arguments on the device (never through a shell), and the `nix` one is
  * spliced into a flake reference, so each is held to what its manager means by a
  * version and nothing more.
  *
@@ -179,7 +180,7 @@ export const isValidDeclaredPackageName = (value: string): boolean => {
  * `GET /api/v1/agent/poll` response body (200 only — a 304 has none).
  * Additive fields only, never a breaking reshape.
  *
- * `version` is the machine's `desiredStateVersion`, so an unchanged poll is a
+ * `version` is the device's `desiredStateVersion`, so an unchanged poll is a
  * 304 with no body. It used to be the constant `"v0-stub"`, which meant the
  * 304 path was real but could never fire.
  */
@@ -187,7 +188,7 @@ export interface DesiredStateResponse {
   readonly agentRelease?: AgentRelease;
   readonly version: string;
   /**
-   * Package names this machine is ALLOWED to have. The agent does not install
+   * Package names this device is ALLOWED to have. The agent does not install
    * these; it installs what `pendingActions` asks for, which for an *Ensure*
    * package the control plane queues on its own. Sent so the agent can tell an
    * allowed package from an undeclared one locally, and so it knows which
@@ -264,28 +265,28 @@ export interface AgentReportRequest {
    * Versions are needed for exactly one thing: telling whether a pinned
    * package is at the version it was pinned to. Only declared entries carry
    * pins, so the declared set is the whole set of rows a version could matter
-   * for. Sending versions for all ~800 packages on the machine instead would
+   * for. Sending versions for all ~800 packages on the device instead would
    * be tens of KB every 30 seconds to answer a question about a handful.
    */
   readonly declaredPackageVersions?: Readonly<Record<string, string>>;
   /**
-   * For the same allowed set: the newest version the machine's package
+   * For the same allowed set: the newest version the device's package
    * repository offers (apt's "Candidate"), read from the lists the OS already
    * keeps. The agent never refreshes those lists for this. The control plane
    * compares it with the installed version to decide whether an *Ensure latest
    * version* package needs updating. Optional: an older agent omits it, and
-   * its machine simply gets no updates.
+   * its device simply gets no updates.
    */
   readonly availablePackageVersions?: Readonly<Record<string, string>>;
   readonly openPorts: readonly number[];
   readonly configState: ConfigState;
   /**
    * Bytes in use and provisioned on the persistent volume
-   * (`MACHINE_PERSISTENT_VOLUME_PATH`), as the machine itself measures them.
+   * (`DEVICE_PERSISTENT_VOLUME_PATH`), as the device itself measures them.
    *
    * The control plane cannot get this from the cloud: a provider reports a snapshot's
    * PROVISIONED size, never its stored bytes, which is why every snapshot in the fleet
-   * reported an identical 64 GiB regardless of content. Optional because a machine that
+   * reported an identical 64 GiB regardless of content. Optional because a device that
    * cannot measure it must still be able to report everything else.
    */
   readonly volumeUsage?: {
@@ -295,15 +296,15 @@ export interface AgentReportRequest {
     readonly root?: { readonly usedBytes: number; readonly totalBytes: number };
   };
   /**
-   * The security baseline label read from the machine's own stamp file
-   * (`HARDENING_STAMP_PATH`). Absent means the machine carries none: it predates the
+   * The security baseline label read from the device's own stamp file
+   * (`HARDENING_STAMP_PATH`). Absent means the device carries none: it predates the
    * baseline, or its baseline failed. Never "none" on the wire; the export says that.
    */
   readonly hardeningBaseline?: string;
   /** Outcomes for actions collected since the last report. Absent when none ran. */
   readonly actionResults?: readonly PackageActionResult[];
   /**
-   * Every apt source the agent found on the machine. The control plane decides which
+   * Every apt source the agent found on the device. The control plane decides which
    * are allowed (Ubuntu's own, and the org's approved repositories) and flags the
    * rest as drift. Absent from an older agent, or where there is no apt.
    */
@@ -314,14 +315,14 @@ export interface AgentReportRequest {
    */
   readonly aptRepositories?: readonly string[];
   /**
-   * The vulnerability scanner as installed on this machine. Absent when none is. The
+   * The vulnerability scanner as installed on this device. Absent when none is. The
    * control plane compares it with what it last stored and records
-   * `machine.scanner_installed` when it changed; the agent never says "I installed it".
+   * `device.scanner_installed` when it changed; the agent never says "I installed it".
    */
   readonly scanner?: InstalledScanner;
   /**
-   * The other scan tools on this machine (cargo-auditable, vulnix), as found. Compared the
-   * same way as `scanner`, each change recorded as `machine.scanner_installed`.
+   * The other scan tools on this device (cargo-auditable, vulnix), as found. Compared the
+   * same way as `scanner`, each change recorded as `device.scanner_installed`.
    */
   readonly scanTools?: readonly InstalledScanTool[];
   /**

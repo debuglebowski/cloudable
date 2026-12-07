@@ -6,7 +6,7 @@ import {
   authUser,
   certificates,
   idpRoleMode,
-  machines,
+  devices,
   orgs,
   people,
   sessions,
@@ -169,11 +169,11 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
     personId: string;
     email: string;
     authUserId: string;
-    machineId: string;
+    deviceId: string;
   }
 
   /** An org with one person who already signed in once: a BetterAuth user, a console session,
-   * and a running machine they own. */
+   * and a running device they own. */
   const seed = async (
     role = "member",
     over: { approver?: boolean; verifiedAt?: Date | null } = {},
@@ -213,8 +213,8 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
       createdAt: now,
       updatedAt: now,
     });
-    const [machine] = await iso.db
-      .insert(machines)
+    const [device] = await iso.db
+      .insert(devices)
       .values({
         orgId: org.id,
         ownerPersonId: person.id,
@@ -226,9 +226,9 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("machine");
+    if (!device) throw new Error("device");
     await tick();
-    return { orgId: org.id, personId: person.id, email, authUserId, machineId: machine.id };
+    return { orgId: org.id, personId: person.id, email, authUserId, deviceId: device.id };
   };
 
   /** What BetterAuth's SSO plugin does after verifying an assertion: call the provisioning hook. */
@@ -305,7 +305,7 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
       .from(events)
       .where(and(eq(events.orgId, orgId), ...(type ? [eq(events.type, type)] : [])));
 
-  /** A machine (automation) credential, minted and verified by the real service. */
+  /** A device (automation) credential, minted and verified by the real service. */
   const agentToken = () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -326,7 +326,7 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
     call("unused", "POST", "/api/v1/access/certificates", {
       code,
       osUser: "cloudable",
-      machineScope: "all",
+      deviceScope: "all",
       publicKeyBase64: ed25519Raw(),
     });
 
@@ -670,7 +670,7 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
       .insert(sessions)
       .values({
         orgId: who.orgId,
-        machineId: who.machineId,
+        deviceId: who.deviceId,
         personId: who.personId,
         method: "ssh",
         osUser: "cloudable",
@@ -759,13 +759,13 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
     await forceModeRow(null);
     const who = await seed("owner", { verifiedAt: new Date() });
     const token = issueCliToken({ personId: who.personId });
-    const machineCred = (await agentToken()).mint({ orgId: who.orgId, machineId: who.machineId });
+    const deviceCred = (await agentToken()).mint({ orgId: who.orgId, deviceId: who.deviceId });
     const [cert] = await iso.db
       .insert(certificates)
       .values({
         orgId: who.orgId,
         personId: who.personId,
-        machineScope: [who.machineId],
+        deviceScope: [who.deviceId],
         fingerprint: `SHA256:${crypto.randomUUID()}`,
         expiresAt: new Date(Date.now() + 3600_000),
       })
@@ -784,11 +784,11 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
       .from(certificates)
       .where(eq(certificates.id, cert?.id ?? ""));
     expect(certAfter?.revokedReason).toBe("idp_roles_activation");
-    // Machine (automation) credentials are not human credentials: untouched.
+    // Device (automation) credentials are not human credentials: untouched.
     const agent = await agentToken();
-    expect(await Effect.runPromise(agent.verify(machineCred.token))).toEqual({
+    expect(await Effect.runPromise(agent.verify(deviceCred.token))).toEqual({
       orgId: who.orgId,
-      machineId: who.machineId,
+      deviceId: who.deviceId,
     });
 
     // A restart with the same config does nothing.
@@ -906,9 +906,9 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
             verifiedAt: new Date(Date.now() - 60_000),
           });
           const oldToken = issueCliToken({ personId: who.personId });
-          const machineCred = (await agentToken()).mint({
+          const deviceCred = (await agentToken()).mint({
             orgId: who.orgId,
-            machineId: who.machineId,
+            deviceId: who.deviceId,
           });
           await tick();
           const claim =
@@ -916,7 +916,7 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
           const { refused } = await signIn(who, claim);
           const row = await personRow(who.personId);
           const agentStillValid = await Effect.runPromise(
-            (await agentToken()).verify(machineCred.token).pipe(
+            (await agentToken()).verify(deviceCred.token).pipe(
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             ),
@@ -999,9 +999,9 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
           await forceModeRow(null);
           const who = await seed("owner", { verifiedAt: new Date() });
           const oldToken = issueCliToken({ personId: who.personId });
-          const machineCred = (await agentToken()).mint({
+          const deviceCred = (await agentToken()).mint({
             orgId: who.orgId,
-            machineId: who.machineId,
+            deviceId: who.deviceId,
           });
           await tick();
           const first = await reconcileActivation(iso.db, MANAGED);
@@ -1029,7 +1029,7 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
             humanSessionsRevoked,
             userCredentialsRevoked,
             automationCredentialsPreserved: await Effect.runPromise(
-              (await agentToken()).verify(machineCred.token).pipe(
+              (await agentToken()).verify(deviceCred.token).pipe(
                 Effect.as(true),
                 Effect.orElseSucceed(() => false),
               ),

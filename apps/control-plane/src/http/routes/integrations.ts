@@ -20,7 +20,7 @@ const Integration = Schema.Struct({
   // IDP_METADATA_URL/IDP_METADATA_XML (`config.ts`). There is no row behind
   // it — the provider lives in BetterAuth's options, not the database — so
   // the console uses this to render the card as configured rather than
-  // editable, the same way `lockedRegion` makes the machine dialog show a
+  // editable, the same way `lockedRegion` makes the device dialog show a
   // fixed value instead of a picker. Always false for real rows.
   managedByConfig: Schema.Boolean,
 });

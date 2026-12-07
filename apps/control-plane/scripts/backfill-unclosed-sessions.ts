@@ -38,7 +38,7 @@
  *
  * DATABASE_URL must point at the database to repair.
  */
-import { machines, sessions } from "@cloudable/schema";
+import { devices, sessions } from "@cloudable/schema";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../src/db/layer";
@@ -74,15 +74,15 @@ const program = Effect.gen(function* () {
       .select({
         id: sessions.id,
         orgId: sessions.orgId,
-        machineId: sessions.machineId,
-        machineName: machines.name,
+        deviceId: sessions.deviceId,
+        deviceName: devices.name,
         personId: sessions.personId,
         method: sessions.method,
         osUser: sessions.osUser,
         startedAt: sessions.startedAt,
       })
       .from(sessions)
-      .innerJoin(machines, eq(sessions.machineId, machines.id))
+      .innerJoin(devices, eq(sessions.deviceId, devices.id))
       .where(
         and(
           isNull(sessions.endedAt),
@@ -106,7 +106,7 @@ const program = Effect.gen(function* () {
   for (const row of stranded) {
     const ageHours = ((now.getTime() - row.startedAt.getTime()) / 3_600_000).toFixed(1);
     yield* Effect.logInfo(
-      `  ${row.id}  ${row.machineName}  ${row.method}/${row.osUser}  started ${row.startedAt.toISOString()}  (${ageHours}h ago)`,
+      `  ${row.id}  ${row.deviceName}  ${row.method}/${row.osUser}  started ${row.startedAt.toISOString()}  (${ageHours}h ago)`,
     );
   }
 
@@ -140,7 +140,7 @@ const program = Effect.gen(function* () {
           orgId: row.orgId,
           actorType: "system",
           actorId: "session-backfill",
-          machineId: row.machineId,
+          deviceId: row.deviceId,
           correlationId: row.id,
           schemaVersion: 1,
           payload: { durationSeconds: 0, reason: REASON },

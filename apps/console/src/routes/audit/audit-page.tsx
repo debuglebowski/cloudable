@@ -40,7 +40,7 @@ export function AuditPage() {
   return (
     // h-full min-h-0 + the Tabs below: bounds this page to `main`'s real
     // available height instead of an arbitrary vh fraction — see
-    // machines-page.tsx's comment on the same pattern. The Evidence-export
+    // devices-page.tsx's comment on the same pattern. The Evidence-export
     // tab (a variable-length stack of Cards, not one table) deliberately
     // opts out below and just flows/scrolls normally — this treatment is for
     // "one table is the whole view" tabs.
@@ -81,7 +81,7 @@ export function AuditPage() {
 
 function TimelineView() {
   const { data: entries, isLoading, isError } = useAuditTimeline();
-  // Same query key `machine-detail-page.tsx`/`machines-page.tsx`/`add-machine-dialog.tsx`
+  // Same query key `device-detail-page.tsx`/`devices-page.tsx`/`add-device-dialog.tsx`
   // already use for this exact directory lookup — one shared cache entry app-wide.
   const peopleQuery = useQuery({
     queryKey: ["people-directory"],
@@ -116,7 +116,7 @@ function TimelineView() {
                 <TableHead>
                   <span className="flex items-center gap-1.5">
                     <TableHeaderIcon icon={Server} />
-                    Machine
+                    Device
                   </span>
                 </TableHead>
                 <TableHead>
@@ -159,7 +159,7 @@ function TimelineView() {
               {!isLoading &&
                 entries?.map((entry) => (
                   // align-top on every cell, not the TableCell default align-middle —
-                  // Summary regularly wraps to several lines while Event/Actor/Machine/
+                  // Summary regularly wraps to several lines while Event/Actor/Device/
                   // When stay single-line; centering those against a multi-line
                   // neighbor left them floating disconnected from their own row's
                   // first line. Harmless everywhere a row's cells already share one
@@ -174,7 +174,7 @@ function TimelineView() {
                       <ActorCell entry={entry} people={peopleQuery.data} />
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-top font-mono text-xs text-muted-foreground">
-                      {entry.machineId ?? "—"}
+                      {entry.deviceId ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-top">
                       <Freshness occurredAt={entry.occurredAt} recordedAt={entry.recordedAt} />
@@ -262,7 +262,7 @@ function EvidenceExportView() {
         </p>
         {/* Buttons, not `<a download>` links: these endpoints are session-gated, and a
           cross-origin anchor is not a credentialed request (see `apiGetText`). Disabled
-          together while either is in flight — both hit the same export machinery, and a
+          together while either is in flight — both hit the same export devicery, and a
           second click before the first returns just queues a duplicate fetch. */}
         <div className="flex shrink-0 gap-2">
           <Button

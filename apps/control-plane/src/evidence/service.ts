@@ -16,8 +16,8 @@ export interface EvidencePageParams {
   orgId: string;
   cursor?: string | undefined;
   limit?: number | undefined;
-  /** Narrows the page to one machine's own events. Omitted means org-wide. */
-  machineId?: string | undefined;
+  /** Narrows the page to one device's own events. Omitted means org-wide. */
+  deviceId?: string | undefined;
 }
 
 export interface EvidencePage {
@@ -39,10 +39,10 @@ export const EVIDENCE_MAX_PAGE_LIMIT = 100;
  * "newest first" cursor without needing a separate offset or timestamp tie
  * -breaker.
  *
- * `machineId`, when given, is an equality predicate on the same table — the
- * console's per-machine Activity view needs *that machine's* newest events, and
+ * `deviceId`, when given, is an equality predicate on the same table — the
+ * console's per-device Activity view needs *that device's* newest events, and
  * paging an org-wide feed until enough of them turn up is not the same thing.
- * `events_org_machine_id_idx` covers this predicate and the id ordering below.
+ * `events_org_device_id_idx` covers this predicate and the id ordering below.
  */
 export const queryEvidencePage = (
   db: DbHandle,
@@ -55,11 +55,11 @@ export const queryEvidencePage = (
     );
 
     // Built as a list rather than nested ternaries: org scope, cursor, and the
-    // machine filter are independent, and `and()` ignores the undefined gaps.
+    // device filter are independent, and `and()` ignores the undefined gaps.
     const conditions = [
       eq(events.orgId, params.orgId),
       params.cursor ? lt(events.id, params.cursor) : undefined,
-      params.machineId ? eq(events.machineId, params.machineId) : undefined,
+      params.deviceId ? eq(events.deviceId, params.deviceId) : undefined,
     ];
 
     const rows = yield* Effect.tryPromise({

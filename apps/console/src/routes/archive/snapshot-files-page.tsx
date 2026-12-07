@@ -9,7 +9,7 @@ import { useSearch } from "@tanstack/react-router";
  *
  * Reached from the Archive page after `POST .../inspections` has already decided the
  * caller may look — this page attaches to a session that exists, exactly as
- * `access/session-files-page.tsx` does for a live machine. The difference is the
+ * `access/session-files-page.tsx` does for a live device. The difference is the
  * transport underneath (`useSnapshotInspection`, plain HTTP, no daemon) and that nothing
  * here can write.
  */
@@ -34,7 +34,7 @@ export function SnapshotFilesPage() {
         // Said plainly rather than left to be discovered by a missing directory. A
         // snapshot holds the persistent disk; /etc and /var/log were on the OS disk and
         // are not in here.
-        notice="This is the machine's persistent disk as it was when the snapshot was taken — the volume mounted at /home. The OS disk is not included, and nothing here can be changed."
+        notice="This is the device's persistent disk as it was when the snapshot was taken — the volume mounted at /home. The OS disk is not included, and nothing here can be changed."
       />
     </div>
   );

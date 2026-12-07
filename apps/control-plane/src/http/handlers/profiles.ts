@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "@effect/platform";
 import { Effect } from "effect";
 import { requireAdminUser } from "../../domain/authz";
-import { requestOrgManifestEdit } from "../../domain/machine/package-ensure";
+import { requestOrgManifestEdit } from "../../domain/device/package-ensure";
 import type { OrgPackagesError } from "../../domain/organisation/packages";
 import {
   archiveProfile,
@@ -20,7 +20,7 @@ const rethrowPackagesInfraAsDefect = (e: OrgPackagesError) =>
     ? Effect.fail(e)
     : Effect.die(e);
 
-// Reading profiles is open to anyone in the org: a member can see what their machine inherits.
+// Reading profiles is open to anyone in the org: a member can see what their device inherits.
 // Every write is configuration, so admin only.
 export const ProfilesLive = HttpApiBuilder.group(Api, "profiles", (handlers) =>
   handlers

@@ -7,13 +7,13 @@ import { connect, schema } from "../setup/db";
 import { E2E_PASSWORD } from "../setup/global-setup";
 
 /**
- * Browsing an archived machine's snapshot, end to end through the console.
+ * Browsing an archived device's snapshot, end to end through the console.
  *
  * Seeds its OWN org and login rather than reusing `global-setup.ts`'s shared one, because
- * this needs archived machines and `login.spec.ts` asserts that its org has none. Tests
+ * this needs archived devices and `login.spec.ts` asserts that its org has none. Tests
  * share that fixture and run serially, so seeding into it would break an unrelated test.
  *
- * Three archived machines, because the interesting behaviour is the difference between
+ * Three archived devices, because the interesting behaviour is the difference between
  * them:
  *
  *   owned     — the signed-in person owns it, so they may look
@@ -35,15 +35,15 @@ if (imagePath && !hasImage) {
   );
 }
 
-// Suffixed per run so a machine name can never collide with a previous run's leftovers.
+// Suffixed per run so a device name can never collide with a previous run's leftovers.
 const suffix = randomUUID().slice(0, 8);
 const NAMES = {
   owned: `insp-owned-${suffix}`,
   orphaned: `insp-orphaned-${suffix}`,
   empty: `insp-empty-${suffix}`,
-  // A RUNNING machine holding a manual snapshot. The Archive page lists archived machines
+  // A RUNNING device holding a manual snapshot. The Archive page lists archived devices
   // and picks each one's archive-trigger snapshot, so this row appears only on the
-  // machine's own Snapshots tab -- the case that had no way into the browser at all.
+  // device's own Snapshots tab -- the case that had no way into the browser at all.
   live: `insp-live-${suffix}`,
 };
 
@@ -51,7 +51,7 @@ let email = "";
 let orgId = "";
 let personId = "";
 let authUserId = "";
-/** Machine ids by role. Every test drives a machine's own Snapshots tab now: the Archive
+/** Device ids by role. Every test drives a device's own Snapshots tab now: the Archive
  * page is a read-only fleet overview and carries no actions at all. */
 const ids: Record<keyof typeof NAMES, string> = {
   owned: "",
@@ -87,9 +87,9 @@ test.beforeAll(async () => {
     if (!res.ok) throw new Error(`sign-up failed: ${res.status} ${await res.text()}`);
     authUserId = ((await res.json()) as { user: { id: string } }).user.id;
 
-    const machine = async (name: string, ownerPersonId: string | null, live = false) => {
+    const device = async (name: string, ownerPersonId: string | null, live = false) => {
       const [row] = await db
-        .insert(schema.machines)
+        .insert(schema.devices)
         .values({
           orgId,
           name,
@@ -106,13 +106,13 @@ test.beforeAll(async () => {
       return row;
     };
     const snapshot = async (
-      machineId: string,
+      deviceId: string,
       disks: unknown[],
       trigger: "archive" | "manual" = "archive",
     ) => {
       await db.insert(schema.snapshots).values({
         orgId,
-        machineId,
+        deviceId,
         trigger,
         retentionDays: 30,
         expiresAt: new Date(Date.now() + 20 * 86_400_000),
@@ -121,21 +121,21 @@ test.beforeAll(async () => {
     };
 
     const disk = [{ kind: "data", externalId: `e2e-${randomUUID()}`, sizeBytes: 1024 }];
-    ids.owned = (await machine(NAMES.owned, personId)).id;
+    ids.owned = (await device(NAMES.owned, personId)).id;
     await snapshot(ids.owned, disk);
-    ids.orphaned = (await machine(NAMES.orphaned, null)).id;
+    ids.orphaned = (await device(NAMES.orphaned, null)).id;
     await snapshot(ids.orphaned, disk);
-    ids.empty = (await machine(NAMES.empty, personId)).id;
+    ids.empty = (await device(NAMES.empty, personId)).id;
     await snapshot(ids.empty, []);
-    ids.live = (await machine(NAMES.live, personId, true)).id;
+    ids.live = (await device(NAMES.live, personId, true)).id;
     await snapshot(ids.live, disk, "manual");
 
-    // An open session on the live machine, so its Sessions tab has something to list.
+    // An open session on the live device, so its Sessions tab has something to list.
     // No daemon is behind it -- attaching would fail -- but every assertion here is about
     // the console listing and addressing the session, not about the wire.
     await db.insert(schema.sessions).values({
       orgId,
-      machineId: ids.live,
+      deviceId: ids.live,
       personId,
       method: "terminal",
       osUser: "cloudable",
@@ -151,7 +151,7 @@ test.afterAll(async () => {
   const { client, db } = connect();
   try {
     await db.delete(schema.snapshots).where(eq(schema.snapshots.orgId, orgId));
-    await db.delete(schema.machines).where(eq(schema.machines.orgId, orgId));
+    await db.delete(schema.devices).where(eq(schema.devices.orgId, orgId));
     if (authUserId) await db.delete(schema.authUser).where(eq(schema.authUser.id, authUserId));
     if (personId) await db.delete(schema.people).where(eq(schema.people.id, personId));
     if (orgId) await db.delete(schema.orgs).where(eq(schema.orgs.id, orgId));
@@ -168,19 +168,19 @@ test.beforeEach(async ({ page }) => {
   await expect(page).toHaveURL("/");
 });
 
-/** The snapshot row on a machine's own Snapshots tab, located by its trigger badge.
- * Each seeded machine has exactly one snapshot, so the badge identifies it uniquely. */
+/** The snapshot row on a device's own Snapshots tab, located by its trigger badge.
+ * Each seeded device has exactly one snapshot, so the badge identifies it uniquely. */
 const snapshotRow = async (
   page: import("@playwright/test").Page,
-  machineId: string,
+  deviceId: string,
   trigger: "Archive" | "Manual" = "Archive",
 ) => {
-  await page.goto(`/machines/${machineId}`);
+  await page.goto(`/devices/${deviceId}`);
   await page.getByRole("tab", { name: "Snapshots" }).click();
   return page.getByRole("row").filter({ hasText: trigger });
 };
 
-test("the owner can browse their own archived machine's files", async ({ page }) => {
+test("the owner can browse their own archived device's files", async ({ page }) => {
   test.skip(!hasImage, "needs FAKE_SNAPSHOT_IMAGE_PATH set to an existing ext4 image");
 
   const row = await snapshotRow(page, ids.owned);
@@ -227,10 +227,10 @@ test("a file too large to read inline can still be downloaded", async ({ page })
   expect(file.suggestedFilename()).toBe("big.bin");
 });
 
-test("an offboarded machine's snapshot is refused, with what to do about it", async ({ page }) => {
+test("an offboarded device's snapshot is refused, with what to do about it", async ({ page }) => {
   // The case the gate exists for: offboarding cleared the owner, so nobody may look. The
   // signed-in person is an admin, and that does not help: admins have no access to anyone
-  // else's machine (ADMIN_ACCESS_POLICY defaults to never).
+  // else's device (ADMIN_ACCESS_POLICY defaults to never).
   const row = await snapshotRow(page, ids.orphaned);
   await row.getByRole("button", { name: "Browse files" }).click();
 
@@ -247,24 +247,24 @@ test("a snapshot that captured nothing greys the action out rather than hiding i
   await expect(button).toBeDisabled();
 });
 
-test("a manual snapshot is browsable from the machine's own Snapshots tab", async ({ page }) => {
+test("a manual snapshot is browsable from the device's own Snapshots tab", async ({ page }) => {
   test.skip(!hasImage, "needs FAKE_SNAPSHOT_IMAGE_PATH set to an existing ext4 image");
 
-  // A manual snapshot of a RUNNING machine — a row the Archive page never listed even
+  // A manual snapshot of a RUNNING device — a row the Archive page never listed even
   // when it had actions, because it only ever showed one archive-trigger snapshot per
-  // archived machine.
+  // archived device.
   const row = await snapshotRow(page, ids.live, "Manual");
   await row.getByRole("button", { name: "Browse files" }).click();
 
   await expect(page).toHaveURL(/\/inspections\//);
-  // Real contents of the checked-in ext4 fixture, same as the archived-machine path --
+  // Real contents of the checked-in ext4 fixture, same as the archived-device path --
   // proving the tab's button reaches the same reader, not just the same route.
   await expect(page.getByText("notes.txt").first()).toBeVisible();
 });
 
 test("the Archive page is an overview and offers no actions", async ({ page }) => {
   // It governs nothing now: no Browse files, no legal hold, no row menu. Both of those
-  // moved to a machine's Snapshots tab, which lists every snapshot rather than only the
+  // moved to a device's Snapshots tab, which lists every snapshot rather than only the
   // one archiving took -- a manual or upgrade snapshot is retained and billed the same
   // way and could never be held from here.
   await page.goto("/archive");
@@ -280,18 +280,18 @@ test("the Archive page is an overview and offers no actions", async ({ page }) =
   await expect(row.getByText("Not held")).toBeVisible();
 });
 
-test("legal hold can be placed from a machine's Snapshots tab", async ({ page }) => {
+test("legal hold can be placed from a device's Snapshots tab", async ({ page }) => {
   const row = await snapshotRow(page, ids.owned);
   await row.getByRole("button", { name: "Place legal hold" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("a machine's Sessions tab lists who is connected to it", async ({ page }) => {
-  await page.goto(`/machines/${ids.live}`);
+test("a device's Sessions tab lists who is connected to it", async ({ page }) => {
+  await page.goto(`/devices/${ids.live}`);
   await page.getByRole("tab", { name: "Sessions" }).click();
 
   // Narrowed to the terminal row on purpose: the browse tests above leave `snapshot_files`
-  // sessions on this same machine, and those belong in this list too -- an inspection is a
+  // sessions on this same device, and those belong in this list too -- an inspection is a
   // real session that can be terminated. Matching on the email alone finds both.
   const row = page.getByRole("row").filter({ hasText: email }).filter({ hasText: "terminal" });
   await expect(row).toBeVisible();
@@ -300,18 +300,18 @@ test("a machine's Sessions tab lists who is connected to it", async ({ page }) =
   await expect(row.getByRole("link", { name: "Connect" })).toBeVisible();
 });
 
-test("a session page says which machine it is on", async ({ page }) => {
-  // The whole point of moving these under /machines: arriving from a machine used to land
+test("a session page says which device it is on", async ({ page }) => {
+  // The whole point of moving these under /devices: arriving from a device used to land
   // on /access/sessions/... under a breadcrumb reading "Access / Terminal", linking back
   // to a page the person had never been on.
-  await page.goto(`/machines/${ids.live}`);
+  await page.goto(`/devices/${ids.live}`);
   await page.getByRole("tab", { name: "Sessions" }).click();
   await page.getByRole("link", { name: "Connect" }).first().click();
 
-  await expect(page).toHaveURL(new RegExp(`/machines/${ids.live}/sessions/[^/]+/terminal`));
-  // Scoped to `main`: the sidebar has its own "Machines" link, and the breadcrumb is the
+  await expect(page).toHaveURL(new RegExp(`/devices/${ids.live}/sessions/[^/]+/terminal`));
+  // Scoped to `main`: the sidebar has its own "Devices" link, and the breadcrumb is the
   // one being asserted.
   const crumb = page.getByRole("main");
-  await expect(crumb.getByRole("link", { name: "Machines" })).toBeVisible();
+  await expect(crumb.getByRole("link", { name: "Devices" })).toBeVisible();
   await expect(crumb.getByRole("link", { name: NAMES.live })).toBeVisible();
 });

@@ -20,27 +20,27 @@ import { AzureProvisioningServiceLive } from "./ProvisioningService.azure";
  * and Azure rejects the whole create with `InvalidResourceReference`.
  *
  * This was hardcoded `eastus`, which meant the test could only ever have passed against a
- * deployment whose machines vnet happened to be there. `config.azureMachinesLocation` is
- * the same knob the control plane itself uses to override a machine's region, so the
+ * deployment whose devices vnet happened to be there. `config.azureDevicesLocation` is
+ * the same knob the control plane itself uses to override a device's region, so the
  * deployment's own answer is the right one to take.
  */
-const REGION = config.azureMachinesLocation ?? "eastus";
+const REGION = config.azureDevicesLocation ?? "eastus";
 
 const azureConfigured =
-  config.azureSubscriptionId !== null && config.azureMachinesSubnetId !== null;
+  config.azureSubscriptionId !== null && config.azureDevicesSubnetId !== null;
 
 describe.skipIf(!azureConfigured)(
   "AzureProvisioningService (requires a real Azure subscription)",
   () => {
-    const machineId = crypto.randomUUID();
+    const deviceId = crypto.randomUUID();
 
     const run = <A, E>(effect: Effect.Effect<A, E, ProvisioningServiceTag>) =>
       Effect.runPromise(Effect.provide(effect, AzureProvisioningServiceLive));
 
-    // 600s, not bun's 5s default for hooks. Tearing a machine down is a deallocate plus
+    // 600s, not bun's 5s default for hooks. Tearing a device down is a deallocate plus
     // five ARM deletes and takes minutes — at the default this hook times out every run
     // and leaks a VM, its two disks, a NIC and a public IP, which is how this check left
-    // a live machine behind the first time it was run against a real subscription.
+    // a live device behind the first time it was run against a real subscription.
     afterAll(async () => {
       // Best-effort cleanup regardless of test outcome — archive() tears
       // down every resource create() made (VM, both disks, NIC, public IP).
@@ -49,7 +49,7 @@ describe.skipIf(!azureConfigured)(
       await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          yield* provisioning.archive(machineId, "azure", null);
+          yield* provisioning.archive(deviceId, "azure", null);
         }),
       ).catch(() => {});
     }, 600_000);
@@ -59,7 +59,7 @@ describe.skipIf(!azureConfigured)(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
           return yield* provisioning.create({
-            machineId,
+            deviceId,
             orgId: "integration-check",
             provider: "azure",
             region: REGION,
@@ -82,7 +82,7 @@ describe.skipIf(!azureConfigured)(
       const reconciled = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          return yield* provisioning.reconcile(machineId, "azure", created.externalId);
+          return yield* provisioning.reconcile(deviceId, "azure", created.externalId);
         }),
       );
       expect(["running", "error"]).toContain(reconciled.state);
@@ -97,7 +97,7 @@ describe.skipIf(!azureConfigured)(
           await run(
             Effect.gen(function* () {
               const provisioning = yield* ProvisioningServiceTag;
-              return yield* provisioning.reconcile(machineId, "azure", created.externalId);
+              return yield* provisioning.reconcile(deviceId, "azure", created.externalId);
             }),
           )
         ).state;
@@ -109,12 +109,12 @@ describe.skipIf(!azureConfigured)(
       const restarted = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          return yield* provisioning.restart(machineId, "azure", created.externalId);
+          return yield* provisioning.restart(deviceId, "azure", created.externalId);
         }),
       );
       expect(restarted.state).toBe("running");
       // Same VM, same identity: a reboot must not mint new infrastructure. If this ever
-      // changes the machine's agent would re-attest as something else.
+      // changes the device's agent would re-attest as something else.
       expect(restarted.externalId).toBe(created.externalId);
 
       // Capture BEFORE the teardown, the same order `createSnapshot` uses — archive
@@ -123,7 +123,7 @@ describe.skipIf(!azureConfigured)(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
           return yield* provisioning.snapshot({
-            machineId,
+            deviceId,
             provider: "azure",
             externalId: created.externalId,
             scope: "full",
@@ -140,12 +140,12 @@ describe.skipIf(!azureConfigured)(
       const archived = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          return yield* provisioning.archive(machineId, "azure", reconciled.externalId);
+          return yield* provisioning.archive(deviceId, "azure", reconciled.externalId);
         }),
       );
       expect(archived.state).toBe("archived");
 
-      // The case this whole feature exists for: the machine's VM, both disks, NIC and
+      // The case this whole feature exists for: the device's VM, both disks, NIC and
       // public IP are gone, and a restore has to rebuild it around the captured data disk.
       // Nothing resolves any more, so this also exercises the adapter probing for what
       // exists rather than being told.
@@ -210,7 +210,7 @@ describe.skipIf(!azureConfigured)(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
           return yield* provisioning.restoreDataDisk({
-            machineId,
+            deviceId,
             orgId: "integration-check",
             provider: "azure",
             region: REGION,
@@ -225,13 +225,13 @@ describe.skipIf(!azureConfigured)(
       expect(restored.externalId).toContain("/providers/Microsoft.Compute/virtualMachines/");
     }, 900_000);
 
-    test("restoreDataDisk refuses a snapshot id that names nothing, rather than building an empty machine", async () => {
+    test("restoreDataDisk refuses a snapshot id that names nothing, rather than building an empty device", async () => {
       const result = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
           return yield* Effect.either(
             provisioning.restoreDataDisk({
-              machineId: crypto.randomUUID(),
+              deviceId: crypto.randomUUID(),
               orgId: "integration-check",
               provider: "azure",
               region: REGION,
@@ -251,7 +251,7 @@ describe.skipIf(!azureConfigured)(
       }
     }, 60_000);
 
-    test("restart on an unknown machine fails with not_found, not a false success", async () => {
+    test("restart on an unknown device fails with not_found, not a false success", async () => {
       const result = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
@@ -265,8 +265,8 @@ describe.skipIf(!azureConfigured)(
       }
     }, 30_000);
 
-    test("reconcile on an unknown machine fails with not_found", async () => {
-      // externalId: null and a machineId nothing was ever tagged with —
+    test("reconcile on an unknown device fails with not_found", async () => {
+      // externalId: null and a deviceId nothing was ever tagged with —
       // both resolveVmNames paths (direct lookup, tag self-heal) come up
       // empty, so this also covers the "genuinely nothing exists" outcome.
       const result = await run(

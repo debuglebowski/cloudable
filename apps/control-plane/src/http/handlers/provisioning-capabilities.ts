@@ -12,8 +12,8 @@ export const ProvisioningCapabilitiesLive = HttpApiBuilder.group(
         azure: {
           available: config.azureSubscriptionId !== null,
           subscriptionId: config.azureSubscriptionId,
-          resourceGroup: config.azureSubscriptionId ? config.azureMachinesResourceGroup : null,
-          lockedRegion: config.azureMachinesLocation,
+          resourceGroup: config.azureSubscriptionId ? config.azureDevicesResourceGroup : null,
+          lockedRegion: config.azureDevicesLocation,
         },
         docker: { available: true },
         fake: { available: true },

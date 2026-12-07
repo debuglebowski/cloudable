@@ -80,7 +80,7 @@ describe("applyPackageAction", () => {
 
     const remove = runner.calls.find((call) => call.args[0] === "remove");
     expect(remove?.args).toEqual(["remove", "-y", "ripgrep"]);
-    // Config and data a person put on the machine are not ours to delete
+    // Config and data a person put on the device are not ours to delete
     // because a package went away.
     expect(runner.calls.some((call) => call.args.includes("purge"))).toBe(false);
     expect(result.outcome).toBe("succeeded");

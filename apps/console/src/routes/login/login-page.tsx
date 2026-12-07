@@ -27,7 +27,7 @@ const TRUST_POINTS = [
   },
   {
     icon: UserCheck,
-    text: "Exactly one owner per machine, always a person.",
+    text: "Exactly one owner per device, always a person.",
   },
 ] as const;
 
@@ -70,7 +70,7 @@ function BrandPanel() {
 
       <div className="max-w-md">
         <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white">
-          Persistent, governed cloud Linux machines.
+          Persistent, governed cloud Linux devices.
         </h1>
         <p className="mt-4 max-w-sm text-base text-white/70">
           One per person, provisioned from identity, controlled by policy, evidenced for audit.

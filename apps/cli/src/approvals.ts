@@ -11,7 +11,7 @@ import { UsageError } from "./errors";
 import { authenticatedApiRequest, postJson, query } from "./http-client";
 import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
-import { machineId } from "./resolve";
+import { deviceId } from "./resolve";
 
 const ACTION_TYPES = ["snapshot_restore", "break_glass", "admin_access", "offboarding"] as const;
 const STATUSES = ["pending", "approved", "rejected", "expired"] as const;
@@ -41,7 +41,7 @@ function printApproval(approval: Approval): void {
     ["mode", approval.mode],
     ["approvals", `${approval.approvedCount} of ${approval.requiredApprovals}`],
     ["requested by", approval.requestedByPersonId],
-    ["target machine", dash(approval.targetMachineId)],
+    ["target device", dash(approval.targetMachineId)],
     ["target person", dash(approval.targetPersonId)],
     ["reason", approval.reason],
     ["created", shortTime(approval.createdAt)],
@@ -124,11 +124,11 @@ export async function runApprovalsDecideCommand(argv: ReadonlyArray<string>): Pr
 
 export async function runApprovalsCreateCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    `approvals create --action ${ACTION_TYPES.join("|")} --reason <reason> [--machine <machine>]`,
+    `approvals create --action ${ACTION_TYPES.join("|")} --reason <reason> [--device <device>]`,
   );
-  const args = parseArgs(argv, readSpec({ values: ["action", "reason", "machine"] }));
+  const args = parseArgs(argv, readSpec({ values: ["action", "reason", "device"] }));
   const actionType = oneOf(requiredFlag(args, "action", usage), ACTION_TYPES, "action");
-  const targetMachineId = args.flags.machine ? await machineId(args.flags.machine) : null;
+  const targetMachineId = args.flags.device ? await deviceId(args.flags.device) : null;
 
   const approval = await authenticatedApiRequest<Approval>(
     "/api/v1/approvals",

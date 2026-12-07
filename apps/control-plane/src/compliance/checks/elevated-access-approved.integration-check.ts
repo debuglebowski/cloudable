@@ -29,7 +29,7 @@ describe("elevatedAccessApprovedCheck", () => {
 
   const insertElevationGranted = (opts: {
     orgId: string;
-    machineId: string;
+    deviceId: string;
     correlationId: string;
     approvalId: string | null;
   }) =>
@@ -40,7 +40,7 @@ describe("elevatedAccessApprovedCheck", () => {
       orgId: opts.orgId,
       actorType: "person",
       actorId: "person-1",
-      machineId: opts.machineId,
+      deviceId: opts.deviceId,
       correlationId: opts.correlationId,
       schemaVersion: 1,
       payload: { level: "shell", expiresAt: new Date().toISOString(), approvalId: opts.approvalId },
@@ -54,7 +54,7 @@ describe("elevatedAccessApprovedCheck", () => {
       orgId: opts.orgId,
       actorType: "person",
       actorId: "approver-1",
-      machineId: null,
+      deviceId: null,
       correlationId: opts.correlationId,
       schemaVersion: 1,
       payload: { approverIds: ["approver-1"], actionType: "break_glass" },
@@ -83,9 +83,9 @@ describe("elevatedAccessApprovedCheck", () => {
   test("elevation with a matching, reasoned, approved approval -> no finding", async () => {
     const orgId = randomUUID();
     const correlationId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const approval = await insertApproval({ orgId, reason: "on-call incident #123" });
-    await insertElevationGranted({ orgId, machineId, correlationId, approvalId: approval.id });
+    await insertElevationGranted({ orgId, deviceId, correlationId, approvalId: approval.id });
     await insertApprovalGranted({ orgId, correlationId });
 
     expect(await evaluate(orgId)).toEqual([]);
@@ -94,24 +94,24 @@ describe("elevatedAccessApprovedCheck", () => {
   test("elevation with no matching approval.granted event -> finding", async () => {
     const orgId = randomUUID();
     const correlationId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const approval = await insertApproval({ orgId, reason: "on-call incident #124" });
-    await insertElevationGranted({ orgId, machineId, correlationId, approvalId: approval.id });
+    await insertElevationGranted({ orgId, deviceId, correlationId, approvalId: approval.id });
     // Deliberately no approval.granted event sharing this correlationId.
 
     const findings = await evaluate(orgId);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.checkId).toBe("elevated-access-approved");
-    expect(findings[0]?.machineId).toBe(machineId);
+    expect(findings[0]?.deviceId).toBe(deviceId);
     expect(findings[0]?.detail).toMatchObject({ missingApproval: true, missingReason: false });
   });
 
   test("elevation with an approval that has an empty reason -> finding", async () => {
     const orgId = randomUUID();
     const correlationId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const approval = await insertApproval({ orgId, reason: "" });
-    await insertElevationGranted({ orgId, machineId, correlationId, approvalId: approval.id });
+    await insertElevationGranted({ orgId, deviceId, correlationId, approvalId: approval.id });
     await insertApprovalGranted({ orgId, correlationId });
 
     const findings = await evaluate(orgId);
@@ -134,9 +134,9 @@ describe("elevatedAccessApprovedCheck", () => {
   test("closes and reopens -> firstSeenAt resets, not the stale original", async () => {
     const orgId = randomUUID();
     const correlationId = randomUUID();
-    const machineId = randomUUID();
+    const deviceId = randomUUID();
     const approval = await insertApproval({ orgId, reason: "" });
-    await insertElevationGranted({ orgId, machineId, correlationId, approvalId: approval.id });
+    await insertElevationGranted({ orgId, deviceId, correlationId, approvalId: approval.id });
     await insertApprovalGranted({ orgId, correlationId });
 
     const opened = await evaluate(orgId);

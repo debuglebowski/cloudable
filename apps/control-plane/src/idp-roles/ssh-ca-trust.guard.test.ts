@@ -5,23 +5,23 @@ import * as path from "node:path";
 
 /**
  * A tripwire, not a proof. It keeps one fact true about THIS REPOSITORY: nothing Cloudable ships
- * configures a machine to trust its SSH certificate authority. As long as that holds, a
+ * configures a device to trust its SSH certificate authority. As long as that holds, a
  * certificate Cloudable issued authenticates to nothing Cloudable set up, and revoking a
  * person's control-plane credentials (and closing their tunnels) is what revokes their access.
  *
- * What it cannot see, and does not claim: machines or images configured outside this code, an
+ * What it cannot see, and does not claim: devices or images configured outside this code, an
  * operator adding the CA key by hand (the CA public key is inside every certificate), or a
- * deployment whose machines subnet is not the one this repo's Terraform locks down (the Azure
- * provisioner takes any `AZURE_MACHINES_SUBNET_ID` and gives each machine a public IP). Those
+ * deployment whose devices subnet is not the one this repo's Terraform locks down (the Azure
+ * provisioner takes any `AZURE_MACHINES_SUBNET_ID` and gives each device a public IP). Those
  * are deployment assumptions, listed in `docs/access.md` ("SSH certificates and revocation").
  *
- * If machines are ever meant to trust the CA, this test has to change in the same commit as a
- * working revocation path (a KRL distributed to every machine and kept current from
+ * If devices are ever meant to trust the CA, this test has to change in the same commit as a
+ * working revocation path (a KRL distributed to every device and kept current from
  * `certificates.revoked_at`), with tests of that path. It has no escape hatch on purpose.
  */
 const REPO = path.resolve(import.meta.dir, "../../../..");
 
-/** Everywhere machine setup could come from: the agent, the tunnel daemon, provisioning, the
+/** Everywhere device setup could come from: the agent, the tunnel daemon, provisioning, the
  * hardening baseline, cloud-init, Docker images, Terraform, scripts. */
 const SCOPE = [
   "apps/agent",
@@ -72,7 +72,7 @@ const inventory = (): string[] => {
 describe("SSH CA trust (repository tripwire)", () => {
   const files = inventory();
 
-  test("covers the files that set up machines", () => {
+  test("covers the files that set up devices", () => {
     expect(files.length).toBeGreaterThan(200);
     for (const required of [
       "apps/control-plane/src/services/hardening.ts",
@@ -85,7 +85,7 @@ describe("SSH CA trust (repository tripwire)", () => {
     }
   });
 
-  test("nothing in it tells a machine to trust a user CA", () => {
+  test("nothing in it tells a device to trust a user CA", () => {
     const offenders: string[] = [];
     for (const file of files.filter((f) => !EXCLUDED(f))) {
       const full = path.join(REPO, file);

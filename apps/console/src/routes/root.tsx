@@ -49,7 +49,7 @@ function NavBadge({ item }: { item: NavItem }) {
   );
 }
 
-/** A route is "current" for nav purposes on an exact match or on any of its sub-routes (e.g. a machine detail page keeps "Machines" highlighted). */
+/** A route is "current" for nav purposes on an exact match or on any of its sub-routes (e.g. a device detail page keeps "Devices" highlighted). */
 function isNavItemActive(pathname: string, to: string): boolean {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
@@ -297,7 +297,7 @@ export function RootLayout() {
         {/* Centered column, not full-bleed: every page (forms, tables, detail
             views alike) renders through this one wrapper rather than each
             picking its own width. max-w-7xl (1280px) is wide enough that the
-            denser tables (audit, machines) still have room to breathe; h-full
+            denser tables (audit, devices) still have room to breathe; h-full
             so height-driven pages (e.g. approvals-page.tsx's `h-full min-h-0
             flex-col`) keep filling `main`'s actual available height instead
             of losing that percentage chain through an extra wrapper level. */}

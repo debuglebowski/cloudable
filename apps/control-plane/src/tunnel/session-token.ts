@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Signed session tokens: the control plane mints a short-lived
-// token carrying IdP identity, target machine and target OS user, signed
+// token carrying IdP identity, target device and target OS user, signed
 // via the same Key Vault sign operation as the SSH CA. The agent validates
 // the signature before attaching.
 //
@@ -41,7 +41,7 @@ export const SESSION_TOKEN_TTL_SECONDS = 15 * 60;
  * second, independent copy of the same union; the daemon verifies tokens against the
  * package's definition, so a copy that drifted would mean the control plane minting a
  * `method` the daemon's own claims guard rejects as malformed — a whole class of session
- * that fails only on the machine, after the token is already signed and persisted.
+ * that fails only on the device, after the token is already signed and persisted.
  */
 export type { SessionMethod } from "@cloudable/session-token";
 

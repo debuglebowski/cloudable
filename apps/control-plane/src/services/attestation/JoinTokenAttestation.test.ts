@@ -13,13 +13,13 @@ describe("JoinTokenAttestation", () => {
         const attestation = yield* AttestationMethodTag;
         const credential = yield* attestation.issueCredential({
           orgId: "org-1",
-          machineId: "machine-1",
+          deviceId: "device-1",
         });
         return yield* attestation.verifyCredential(credential);
       }),
     );
 
-    expect(identity).toEqual({ orgId: "org-1", machineId: "machine-1" });
+    expect(identity).toEqual({ orgId: "org-1", deviceId: "device-1" });
   });
 
   test("reports its method as join_token", async () => {
@@ -43,7 +43,7 @@ describe("JoinTokenAttestation", () => {
     expect(error._tag).toBe("AttestationError");
     expect(error.reason).toBe("malformed_credential");
     expect(error.claimedOrgId).toBeUndefined();
-    expect(error.claimedMachineId).toBeUndefined();
+    expect(error.claimedDeviceId).toBeUndefined();
   });
 
   test("rejects an empty string credential", async () => {
@@ -66,7 +66,7 @@ describe("JoinTokenAttestation", () => {
             const attestation = yield* AttestationMethodTag;
             const credential = yield* attestation.issueCredential({
               orgId: "org-1",
-              machineId: "machine-1",
+              deviceId: "device-1",
             });
             const tampered = `${credential.slice(0, -4)}AAAA`;
             return yield* attestation.verifyCredential(tampered);
@@ -78,13 +78,13 @@ describe("JoinTokenAttestation", () => {
 
     expect(error.reason).toBe("invalid_signature");
     expect(error.claimedOrgId).toBe("org-1");
-    expect(error.claimedMachineId).toBe("machine-1");
+    expect(error.claimedDeviceId).toBe("device-1");
   });
 
   test("rejects a credential signed under a different secret", async () => {
     const credential = await run(
       Effect.flatMap(AttestationMethodTag, (a) =>
-        a.issueCredential({ orgId: "org-1", machineId: "machine-1" }),
+        a.issueCredential({ orgId: "org-1", deviceId: "device-1" }),
       ),
     );
 

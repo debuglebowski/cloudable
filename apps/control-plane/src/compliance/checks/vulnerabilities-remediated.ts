@@ -1,4 +1,4 @@
-import { machines } from "@cloudable/schema";
+import { devices } from "@cloudable/schema";
 import { and, eq, notInArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -39,21 +39,21 @@ export type VulnerabilityFindingReason =
 /**
  * Check #7 — "Vulnerabilities are fixed on time".
  *
- * One finding per machine, with the reasons it fails in `detail.reasons`. It evidences
+ * One finding per device, with the reasons it fails in `detail.reasons`. It evidences
  * vulnerability management: that scans happen on schedule against a current database, and that
  * known vulnerabilities with a fix available are fixed inside the window the org set.
  *
- * What makes a machine fail:
+ * What makes a device fail:
  * - `fix_overdue`: a Critical or High vulnerability with a fix available has been open longer
  *   than its window (7 and 30 days by default). The clock starts when a fix first exists, so a
  *   fix published for something found long ago does not read as that long of neglect.
  *   Vulnerabilities with no fix are shown everywhere else but never fail this: there is nothing
- *   the admin can do about them. Medium and Low never fail it either. Applies to every machine
+ *   the admin can do about them. Medium and Low never fail it either. Applies to every device
  *   that is not archived, running or not, because the vulnerability is on the disk either way.
  * - `scan_overdue`, `never_scanned`, `database_stale`: the scan itself is not keeping up. These
- *   apply to RUNNING machines only. A stopped machine cannot be scanned, so it is not failed for
- *   it. It scans after its next boot, and `machines-reporting` is the check that notices it has
- *   gone quiet. A machine that has never been scanned gets 24 hours from the later of its
+ *   apply to RUNNING devices only. A stopped device cannot be scanned, so it is not failed for
+ *   it. It scans after its next boot, and `devices-reporting` is the check that notices it has
+ *   gone quiet. A device that has never been scanned gets 24 hours from the later of its
  *   creation and the moment scanning was switched on.
  *
  * Not applicable while scanning is off for the org. Severity is `high`: severity here is per
@@ -86,29 +86,29 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
 
       const fleet = yield* Effect.tryPromise(() =>
         db
-          .select({ id: machines.id, state: machines.state, createdAt: machines.createdAt })
-          .from(machines)
-          .where(and(eq(machines.orgId, orgId), notInArray(machines.state, ARCHIVED_STATES))),
+          .select({ id: devices.id, state: devices.state, createdAt: devices.createdAt })
+          .from(devices)
+          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
       ).pipe(Effect.orDie);
-      const ids = fleet.map((machine) => machine.id);
+      const ids = fleet.map((device) => device.id);
 
       const completed = yield* latestCompletedScans(db, ids).pipe(Effect.orDie);
       const open = yield* openFindingsFor(db, ids).pipe(Effect.orDie);
-      const openByMachine = new Map<string, typeof open>();
+      const openByDevice = new Map<string, typeof open>();
       for (const row of open) {
-        const list = openByMachine.get(row.machineId);
+        const list = openByDevice.get(row.deviceId);
         if (list) list.push(row);
-        else openByMachine.set(row.machineId, [row]);
+        else openByDevice.set(row.deviceId, [row]);
       }
 
       const findings: ComplianceFinding[] = [];
-      const failingMachineIds: string[] = [];
+      const failingDeviceIds: string[] = [];
 
-      for (const machine of fleet) {
+      for (const device of fleet) {
         const reasons: VulnerabilityFindingReason[] = [];
-        const lastScan = toLastCompleted(completed.get(machine.id));
+        const lastScan = toLastCompleted(completed.get(device.id));
         const overdue = overdueFixes(
-          (openByMachine.get(machine.id) ?? []).map((row) => ({
+          (openByDevice.get(device.id) ?? []).map((row) => ({
             vulnerabilityId: row.vulnerabilityId,
             severity: row.severity,
             fixedVersion: row.fixedVersion,
@@ -119,13 +119,13 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
         );
         if (overdue.length > 0) reasons.push("fix_overdue");
 
-        if (machine.state === "running") {
+        if (device.state === "running") {
           if (lastScan) {
             if (!isScanFresh(lastScan, settings.scanDays, now)) reasons.push("scan_overdue");
             else if (isDbStale(lastScan)) reasons.push("database_stale");
           } else {
             const since = new Date(
-              Math.max(machine.createdAt.getTime(), enabledSince?.getTime() ?? 0),
+              Math.max(device.createdAt.getTime(), enabledSince?.getTime() ?? 0),
             );
             if (now.getTime() > neverScannedGraceEndsAt(since).getTime()) {
               reasons.push("never_scanned");
@@ -135,18 +135,18 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
 
         if (reasons.length === 0) continue;
 
-        failingMachineIds.push(machine.id);
+        failingDeviceIds.push(device.id);
         const firstSeenAt = yield* upsertFindingFirstSeen({
           checkId: CHECK_ID,
           orgId,
-          machineId: machine.id,
-          detailKey: machine.id,
+          deviceId: device.id,
+          detailKey: device.id,
         }).pipe(Effect.orDie);
 
         findings.push({
           checkId: CHECK_ID,
           orgId,
-          machineId: machine.id,
+          deviceId: device.id,
           firstSeenAt,
           detail: {
             reasons,
@@ -159,7 +159,7 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
         });
       }
 
-      yield* clearResolvedFindings(CHECK_ID, orgId, failingMachineIds).pipe(Effect.orDie);
+      yield* clearResolvedFindings(CHECK_ID, orgId, failingDeviceIds).pipe(Effect.orDie);
       return findings;
     }),
 };

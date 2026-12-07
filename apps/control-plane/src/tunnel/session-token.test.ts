@@ -11,7 +11,7 @@ import {
 
 const baseInput = {
   idpIdentity: "kalle@normain.com",
-  targetMachineId: "machine-1",
+  targetMachineId: "device-1",
   targetOsUser: "ubuntu",
   method: "terminal" as const,
 };

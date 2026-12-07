@@ -20,26 +20,26 @@ type DbHandle = PostgresJsDatabase<typeof schema>;
  * Logging tier and retention location.
  *
  * Both are stored as ordinary rows in the existing `settingValues` table
- * (org → profile → machine chain, `resolveSetting`'s pattern — see
+ * (org → profile → device chain, `resolveSetting`'s pattern — see
  * `@cloudable/schema`) rather than a dedicated table: the resolution
  * mechanism these two settings need already exists and is the single
  * source of truth for every other setting in the product, so a parallel
  * table would just be a second, divergence-prone place to look.
  *
  * The two settings differ in how far down the chain they resolve:
- *  - Logging tier has real profile- and machine-level overrides: "per-profile
- *    tier; cost follows". It resolves org → profile → machine, the
+ *  - Logging tier has real profile- and device-level overrides: "per-profile
+ *    tier; cost follows". It resolves org → profile → device, the
  *    exact same `resolveSetting()` mechanism every other chain-resolved
- *    setting uses. Writing a machine-scoped `logging_tier` row goes through
+ *    setting uses. Writing a device-scoped `logging_tier` row goes through
  *    the generic `applySettingChange` (`PATCH /api/v1/config/settings`) —
  *    there's nothing logging-tier-specific to write, only to *read*
  *    correctly, which is what `getEffectiveLoggingTier` below does.
- *  - Retention location remains a single org-wide value with NO per-machine
+ *  - Retention location remains a single org-wide value with NO per-device
  *    override — a DPA matter, not a toggle. `setOrgRetentionLocation` and
  *    `getOrgRetentionLocation` below take an `orgId` and nothing else — no
- *    `scopeType`/`machineId` parameter to pass, so it is structurally
- *    impossible to call them with a machine scope. If a settings API is
- *    ever added on top of this, it must not expose a machine-scoped writer
+ *    `scopeType`/`deviceId` parameter to pass, so it is structurally
+ *    impossible to call them with a device scope. If a settings API is
+ *    ever added on top of this, it must not expose a device-scoped writer
  *    for retention location.
  */
 
@@ -124,17 +124,17 @@ export interface EffectiveLoggingTier {
 }
 
 /**
- * The logging tier actually in effect for a given machine: its own
- * machine-scoped override if it has one, else the org default —
+ * The logging tier actually in effect for a given device: its own
+ * device-scoped override if it has one, else the org default —
  * `resolveSetting()`'s chain walk, the same algorithm every other
  * chain-resolved setting uses (see docs/inheritance.md).
  *
- * `profileId` is the machine's profile, if any: its row sits between the org's and the
- * machine's. The profile's base, if it has one, sits between the org and the profile. It is
+ * `profileId` is the device's profile, if any: its row sits between the org's and the
+ * device's. The profile's base, if it has one, sits between the org and the profile. It is
  * read from the profile when the chain leaves `baseProfileId` out.
  *
  * Falls back to `{ tier: DEFAULT_LOGGING_TIER, source: "org" }` when
- * neither the machine nor the org has ever set a `logging_tier` row —
+ * neither the device nor the org has ever set a `logging_tier` row —
  * matching `getOrgLoggingTier`'s own default, just with a `source`
  * attached.
  *
@@ -142,7 +142,7 @@ export interface EffectiveLoggingTier {
  * by hand-edited data — the write paths reject anything else) is
  * treated as though it weren't there, falling through to the next scope
  * down the chain rather than resolving to a bad value: every caller of
- * this function (the tier filter, the machine detail HTTP response) needs
+ * this function (the tier filter, the device detail HTTP response) needs
  * a real `LoggingTier`, not whatever a hand-edited import document
  * happened to contain.
  */
@@ -152,7 +152,7 @@ export const getEffectiveLoggingTier = (
   db: DbHandle,
   partialChain: {
     orgId: string;
-    machineId: string;
+    deviceId: string;
     profileId?: string | null;
     baseProfileId?: string | null;
   },
@@ -160,7 +160,7 @@ export const getEffectiveLoggingTier = (
   Effect.tryPromise({
     try: async () => {
       const chain = await withBaseProfile(db, partialChain);
-      const scopeIds = [chain.orgId, chain.machineId, ...chainProfileIds(chain)];
+      const scopeIds = [chain.orgId, chain.deviceId, ...chainProfileIds(chain)];
       const rows = await db
         .select({
           scopeType: settingValues.scopeType,
@@ -202,7 +202,7 @@ export const getOrgRetentionLocation = (
 /**
  * Writes the setting row and records an `org.setting_changed` event in the
  * same transaction — `org.setting_changed` is tier 1 (`EVENT_METADATA`:
- * "an org- or machine-level default setting was changed"), the compliance
+ * "an org- or device-level default setting was changed"), the compliance
  * floor, so it is always recorded regardless of the org's own logging-tier
  * configuration.
  *
@@ -252,7 +252,7 @@ const writeOrgSettingAndRecord = (
           orgId,
           actorType: actor.actorType,
           actorId: actor.actorId,
-          machineId: null,
+          deviceId: null,
           correlationId: actor.correlationId ?? crypto.randomUUID(),
           schemaVersion: 1,
           payload: { key, previous, current, level: "org" },

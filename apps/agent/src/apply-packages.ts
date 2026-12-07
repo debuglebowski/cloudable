@@ -1,5 +1,5 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { MACHINE_OS_USER, isValidPackageName } from "@cloudable/contracts";
+import { DEVICE_OS_USER, isValidPackageName } from "@cloudable/contracts";
 import type { PackageActionResult, PendingPackageAction } from "@cloudable/contracts";
 import type { UserManager } from "./global-tools";
 import { type CommandRunner, bunCommandRunner } from "./installed-packages";
@@ -11,7 +11,7 @@ import {
 } from "./user-package-actions";
 
 /**
- * The agent's only ability to change the machine it runs on.
+ * The agent's only ability to change the device it runs on.
  *
  * Everything else in this binary observes: `installed-packages.ts` asks dpkg
  * what is there, `open-ports.ts` reads /proc, `access-methods.ts` reads
@@ -28,7 +28,7 @@ import {
  * - It never reports events, only outcomes. What those outcomes mean is the
  *   control plane's to decide and record (invariant 12).
  * - It runs as root, because the systemd unit has no `User=`. apt runs as root;
- *   npm, pipx, cargo and Nix run as the machine user (`user-package-actions.ts`).
+ *   npm, pipx, cargo and Nix run as the device user (`user-package-actions.ts`).
  *   Nothing here builds a shell string. Every call is an argv array through `Bun.spawn`, and
  *   the package name is re-validated here even though the control plane
  *   validated it twice already — this is the last line before the exec, and it
@@ -56,7 +56,7 @@ const APT: PackageManagerOps = {
     "--no-install-recommends",
     versionPin ? `${name}=${versionPin}` : name,
   ],
-  // `remove`, never `purge`: configuration and data a person put on the machine
+  // `remove`, never `purge`: configuration and data a person put on the device
   // is not ours to delete because a package was uninstalled.
   remove: (name) => ["remove", "-y", name],
   queryVersion: (name) => ["-W", "-f=${Version}", name],
@@ -90,7 +90,7 @@ async function detectManager(runner: CommandRunner): Promise<PackageManagerOps |
   return null;
 }
 
-/** True when this machine's package manager is apt. Same detection as the package actions use. */
+/** True when this device's package manager is apt. Same detection as the package actions use. */
 export async function hasApt(runner: CommandRunner = bunCommandRunner): Promise<boolean> {
   return (await detectManager(runner)) === APT;
 }
@@ -122,7 +122,7 @@ const tail = (text: string): string => {
  * is not quite enough on its own, so the same action does two more things, and
  * undoes them on uninstall:
  *
- * - The daemon's socket folder is `root:nix-users`, mode 770, so the machine user
+ * - The daemon's socket folder is `root:nix-users`, mode 770, so the device user
  *   cannot use Nix until it is in `nix-users`.
  * - The package adds no shell hook, so nothing a person installs with Nix would be
  *   on their PATH. A one-line file in `/etc/profile.d` adds `~/.nix-profile/bin`.
@@ -219,13 +219,13 @@ export async function applyPackageAction(
       return {
         id: action.id,
         outcome: "failed",
-        detail: "no supported package manager found on this machine",
+        detail: "no supported package manager found on this device",
       };
     }
 
     if (action.op === "install" && pm.refresh) {
       // A stale package list is the most common cause of "unable to locate
-      // package" on a machine that has been up for a while. A refresh failure
+      // package" on a device that has been up for a while. A refresh failure
       // is not itself fatal — the install below may still succeed from cache,
       // and if it does not, its own error is the more useful one to report.
       await runner.run(pm.binary, pm.refresh);
@@ -254,7 +254,7 @@ export async function applyPackageAction(
             action.op,
             runner,
             options.files ?? realFiles,
-            options.user ?? MACHINE_OS_USER,
+            options.user ?? DEVICE_OS_USER,
           )
         : null;
     const note = setupNote ? { detail: setupNote } : {};
@@ -285,7 +285,7 @@ export async function applyPackageAction(
 /**
  * Runs the actions from one poll, in order and one at a time.
  *
- * Sequential on purpose: two `apt-get` processes on one machine collide on the
+ * Sequential on purpose: two `apt-get` processes on one device collide on the
  * dpkg lock, and the second fails with a lock error that has nothing to do
  * with the package it was asked about.
  */
@@ -302,7 +302,7 @@ export async function applyPackageActions(
 }
 
 /**
- * Versions of the packages this machine is allowed to have.
+ * Versions of the packages this device is allowed to have.
  *
  * Only the allowed set, not the whole inventory: versions exist to check pins,
  * pins only live on declared entries, and sending ~600 versions every 30

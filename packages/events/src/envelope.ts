@@ -11,7 +11,7 @@ export interface EventEnvelope {
   orgId: string;
   actorType: "person" | "system" | "agent" | "idp";
   actorId: string;
-  machineId: string | null;
+  deviceId: string | null;
   correlationId: string;
   schemaVersion: number;
 }

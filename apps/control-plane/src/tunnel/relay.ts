@@ -2,15 +2,15 @@
 // Composes the unmodified `TunnelServer` (DB rows + events — the "policy"
 // layer) with `TunnelRegistry` (the actual live connections — the
 // "transport" layer). Neither is touched by this file: `TunnelServer`'s
-// `endSession`/`terminateSessionsForMachine` keep doing exactly what they
+// `endSession`/`terminateSessionsForDevice` keep doing exactly what they
 // did before this file existed (persist, emit), and `TunnelRegistry` keeps
 // knowing nothing about the database. This is the piece that makes ending
 // a session in the database actually end the live connection too — before
-// this existed, `terminateSessionsForMachine` had zero production call
+// this existed, `terminateSessionsForDevice` had zero production call
 // sites and, even called directly, would have left a live browser<->daemon
 // relay running with a database row saying the session was over.
 // ---------------------------------------------------------------------------
-import { machines, people, sessions } from "@cloudable/schema";
+import { devices, people, sessions } from "@cloudable/schema";
 import { eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
 import { config } from "../config";
@@ -22,15 +22,15 @@ import { TunnelRegistry } from "./registry";
 import { type EndSessionInput, TunnelError, TunnelServer } from "./server";
 
 /**
- * Deliberately has NO `methods` filter, unlike `TunnelServer.terminateSessionsForMachine`
+ * Deliberately has NO `methods` filter, unlike `TunnelServer.terminateSessionsForDevice`
  * which this wraps.
  *
- * Every caller of this wrapper (archive, restart, offboarding) is a whole-machine event
+ * Every caller of this wrapper (archive, restart, offboarding) is a whole-device event
  * that wants every session gone, so nothing needs one. More to the point, adding one would
- * be half-working: `TunnelRegistry.closeAllForMachine` below keys on machine id alone and
+ * be half-working: `TunnelRegistry.closeAllForDevice` below keys on device id alone and
  * has no idea which method a live relay belongs to, so a filtered call would end the right
  * DB rows and then tear down every socket anyway. If a method-scoped caller ever needs the
- * registry teardown too, `closeAllForMachine` has to learn about methods first.
+ * registry teardown too, `closeAllForDevice` has to learn about methods first.
  *
  * The access-method policy path (`domain/config/apply-setting-change.ts`) does pass a
  * filter — it calls `TunnelServer` directly rather than going through here.
@@ -44,14 +44,14 @@ import { type EndSessionInput, TunnelError, TunnelServer } from "./server";
  * precise about which sessions it ends; it does not make it reach the transport.
  *
  * Closing it means routing that path through `TunnelRelay` AND teaching the registry to
- * close a specific set of sessions: `closeAllForMachine` keys on machine id alone, so a
+ * close a specific set of sessions: `closeAllForDevice` keys on device id alone, so a
  * method-scoped call through here today would end the right rows and then drop every
- * socket on the machine anyway. The natural shape is `TunnelServer.terminateSessionsForMachine`
+ * socket on the device anyway. The natural shape is `TunnelServer.terminateSessionsForDevice`
  * returning the session ids it ended, with this wrapper closing exactly those.
  */
-export interface TerminateSessionsForMachineInput {
+export interface TerminateSessionsForDeviceInput {
   orgId: string;
-  machineId: string;
+  deviceId: string;
   reason: string;
 }
 
@@ -84,20 +84,20 @@ export class TunnelRelay extends Effect.Service<TunnelRelay>()("TunnelRelay", {
     /**
      * Policy-triggered termination — must terminate live sessions on
      * policy change; disabling terminates live sessions.
-     * Ends every live session on `machineId` in the database
-     * first, then tears down every live connection for that machine —
+     * Ends every live session on `deviceId` in the database
+     * first, then tears down every live connection for that device —
      * same ordering rationale as `endSession`.
      */
-    const terminateSessionsForMachine = (
-      input: TerminateSessionsForMachineInput,
+    const terminateSessionsForDevice = (
+      input: TerminateSessionsForDeviceInput,
     ): Effect.Effect<number, TunnelError> =>
       Effect.gen(function* () {
-        const count = yield* tunnelServer.terminateSessionsForMachine(input);
-        yield* registry.closeAllForMachine(input.machineId, input.reason);
+        const count = yield* tunnelServer.terminateSessionsForDevice(input);
+        yield* registry.closeAllForDevice(input.deviceId, input.reason);
         return count;
       });
 
-    return { endSession, terminateSessionsForMachine } as const;
+    return { endSession, terminateSessionsForDevice } as const;
   }),
 }) {}
 
@@ -108,7 +108,7 @@ export class TunnelRelay extends Effect.Service<TunnelRelay>()("TunnelRelay", {
  * opened on the strength of a valid elevation stayed live — both the DB row and, more to
  * the point, the actual registered tunnel connection — straight through that elevation's
  * `expiresAt`, until the person happened to end it themselves or some unrelated
- * machine-level event closed it. A break-glass grant that "expires on its own"
+ * device-level event closed it. A break-glass grant that "expires on its own"
  * is not much of a boundary if the session it authorized keeps running afterward regardless.
  *
  * Runs on the same pass as its sibling sweeps
@@ -125,9 +125,9 @@ export class TunnelRelay extends Effect.Service<TunnelRelay>()("TunnelRelay", {
  * Reuses `isAuthorizedForInteractiveAccess` from `access-authorization.ts` verbatim — the
  * mint-time gate and this steady-state re-check are the same authorization question, asked
  * at two different moments, and must never drift apart into two separately-maintained
- * copies of "who's allowed on this machine". That question is per-method, so the select
- * carries `sessions.method` through to the gate. A null-owner machine, or a session
- * belonging to the machine's current owner, is exempt for the identical reason it's exempt
+ * copies of "who's allowed on this device". That question is per-method, so the select
+ * carries `sessions.method` through to the gate. A null-owner device, or a session
+ * belonging to the device's current owner, is exempt for the identical reason it's exempt
  * at mint time.
  */
 export const closeSessionsWithLapsedAuthorization = (): Effect.Effect<
@@ -146,10 +146,10 @@ export const closeSessionsWithLapsedAuthorization = (): Effect.Effect<
             sessionId: sessions.id,
             orgId: sessions.orgId,
             personId: sessions.personId,
-            machineId: sessions.machineId,
+            deviceId: sessions.deviceId,
             method: sessions.method,
             startedAt: sessions.startedAt,
-            ownerPersonId: machines.ownerPersonId,
+            ownerPersonId: devices.ownerPersonId,
             person: {
               active: people.active,
               credentialsRevokedAt: people.credentialsRevokedAt,
@@ -157,7 +157,7 @@ export const closeSessionsWithLapsedAuthorization = (): Effect.Effect<
             },
           })
           .from(sessions)
-          .innerJoin(machines, eq(sessions.machineId, machines.id))
+          .innerJoin(devices, eq(sessions.deviceId, devices.id))
           .leftJoin(people, eq(sessions.personId, people.id))
           .where(isNull(sessions.endedAt)),
       catch: (cause) => new TunnelError({ reason: "lookup_failed", cause }),
@@ -191,21 +191,21 @@ export const closeSessionsWithLapsedAuthorization = (): Effect.Effect<
       // the session would mint successfully and then die seconds later, for no visible
       // reason, and only for the non-owner case that elevation exists to serve.
       // Snapshot inspection is governed by its own gate, which reaches the opposite
-      // conclusion about a machine with no owner — see
+      // conclusion about a device with no owner — see
       // `domain/archive/inspect-authorization.ts`. Asking the interactive question about
       // an inspection session would re-open, once a minute, exactly the hole that gate
-      // exists to close: every offboarded machine has a null owner, and the interactive
+      // exists to close: every offboarded device has a null owner, and the interactive
       // gate answers `true` for one.
       const authorized = yield* (
         row.method === "snapshot_files"
           ? isAuthorizedToInspectSnapshot(db, {
               personId: row.personId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               ownerPersonId: row.ownerPersonId,
             })
           : isAuthorizedForInteractiveAccess(db, {
               personId: row.personId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               ownerPersonId: row.ownerPersonId,
               method: row.method,
             })

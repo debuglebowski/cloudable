@@ -29,61 +29,61 @@ export const HANDLERS: Readonly<Record<string, CommandHandler>> = {
     await runWhoamiCommand(rest);
   },
 
-  "machines list": async (rest) => {
-    const { runMachinesListCommand } = await import("./machines");
-    await runMachinesListCommand(rest);
+  "devices list": async (rest) => {
+    const { runDevicesListCommand } = await import("./devices");
+    await runDevicesListCommand(rest);
   },
-  "machines get": async (rest) => {
-    const { runMachinesGetCommand } = await import("./machines");
-    await runMachinesGetCommand(rest);
+  "devices get": async (rest) => {
+    const { runDevicesGetCommand } = await import("./devices");
+    await runDevicesGetCommand(rest);
   },
-  "machines create": async (rest) => {
-    const { runMachinesCreateCommand } = await import("./machines");
-    await runMachinesCreateCommand(rest);
+  "devices create": async (rest) => {
+    const { runDevicesCreateCommand } = await import("./devices");
+    await runDevicesCreateCommand(rest);
   },
-  "machines restart": async (rest) => {
-    const { runMachinesRestartCommand } = await import("./machines");
-    await runMachinesRestartCommand(rest);
+  "devices restart": async (rest) => {
+    const { runDevicesRestartCommand } = await import("./devices");
+    await runDevicesRestartCommand(rest);
   },
-  "machines stop": async (rest) => {
-    const { runMachinesStopCommand } = await import("./machines");
-    await runMachinesStopCommand(rest);
+  "devices stop": async (rest) => {
+    const { runDevicesStopCommand } = await import("./devices");
+    await runDevicesStopCommand(rest);
   },
-  "machines start": async (rest) => {
-    const { runMachinesStartCommand } = await import("./machines");
-    await runMachinesStartCommand(rest);
+  "devices start": async (rest) => {
+    const { runDevicesStartCommand } = await import("./devices");
+    await runDevicesStartCommand(rest);
   },
-  "machines upgrade": async (rest) => {
-    const { runMachinesUpgradeCommand } = await import("./machines");
-    await runMachinesUpgradeCommand(rest);
+  "devices upgrade": async (rest) => {
+    const { runDevicesUpgradeCommand } = await import("./devices");
+    await runDevicesUpgradeCommand(rest);
   },
-  "machines archive": async (rest) => {
-    const { runMachinesArchiveCommand } = await import("./machines");
-    await runMachinesArchiveCommand(rest);
+  "devices archive": async (rest) => {
+    const { runDevicesArchiveCommand } = await import("./devices");
+    await runDevicesArchiveCommand(rest);
   },
-  "machines vulnerabilities": async (rest) => {
-    const { runMachinesVulnerabilitiesCommand } = await import("./vulnerability-scan");
-    await runMachinesVulnerabilitiesCommand(rest);
+  "devices vulnerabilities": async (rest) => {
+    const { runDevicesVulnerabilitiesCommand } = await import("./vulnerability-scan");
+    await runDevicesVulnerabilitiesCommand(rest);
   },
-  "machines compute": async (rest) => {
-    const { runMachinesComputeCommand } = await import("./machines");
-    await runMachinesComputeCommand(rest);
+  "devices compute": async (rest) => {
+    const { runDevicesComputeCommand } = await import("./devices");
+    await runDevicesComputeCommand(rest);
   },
-  "machines resize": async (rest) => {
-    const { runMachinesResizeCommand } = await import("./machines");
-    await runMachinesResizeCommand(rest);
+  "devices resize": async (rest) => {
+    const { runDevicesResizeCommand } = await import("./devices");
+    await runDevicesResizeCommand(rest);
   },
-  "machines set-profile": async (rest) => {
-    const { runMachinesSetProfileCommand } = await import("./machines");
-    await runMachinesSetProfileCommand(rest);
+  "devices set-profile": async (rest) => {
+    const { runDevicesSetProfileCommand } = await import("./devices");
+    await runDevicesSetProfileCommand(rest);
   },
-  "machines packages list": async (rest) => {
-    const { runMachinesPackagesListCommand } = await import("./machines");
-    await runMachinesPackagesListCommand(rest);
+  "devices packages list": async (rest) => {
+    const { runDevicesPackagesListCommand } = await import("./devices");
+    await runDevicesPackagesListCommand(rest);
   },
-  "machines packages set": async (rest) => {
-    const { runMachinesPackagesSetCommand } = await import("./machines");
-    await runMachinesPackagesSetCommand(rest);
+  "devices packages set": async (rest) => {
+    const { runDevicesPackagesSetCommand } = await import("./devices");
+    await runDevicesPackagesSetCommand(rest);
   },
 
   "profiles list": async (rest) => {

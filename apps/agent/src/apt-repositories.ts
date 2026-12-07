@@ -1,5 +1,5 @@
 /**
- * The org's approved apt repositories, and the apt sources a machine really has.
+ * The org's approved apt repositories, and the apt sources a device really has.
  *
  * Two halves:
  *
@@ -187,7 +187,7 @@ export interface ApplyAptRepositoriesResult {
 }
 
 /**
- * Makes the machine's `cloudable-*` apt files match `repos`, which must already be
+ * Makes the device's `cloudable-*` apt files match `repos`, which must already be
  * validated (`aptRepositoriesFrom`). Writes only what differs. Removes `cloudable-*`
  * files whose id is not listed. Runs `apt-get update` once when anything changed.
  */
@@ -359,7 +359,7 @@ function isFile(path: string): boolean {
 }
 
 /**
- * Every enabled apt source on the machine: `sources.list`, and the `.list` and
+ * Every enabled apt source on the device: `sources.list`, and the `.list` and
  * `.sources` files in `sources.list.d`, the files apt itself reads. One entry per
  * file and URI. Unreadable files are skipped.
  */

@@ -40,7 +40,7 @@ function formatAddedAt(iso: string): string {
 }
 
 /**
- * People — the system of record for who can own machines. Fully editable while no
+ * People — the system of record for who can own devices. Fully editable while no
  * IdP is connected; `source: "scim"` rows render as read-only. Real backend — see
  * `src/api/people.ts`. "Offboard" (any active person) is distinct from "Deactivate"
  * (manual people only) — see `offboard-person-dialog.tsx`'s own doc comment.
@@ -92,13 +92,13 @@ export function PeoplePage() {
   return (
     // h-full min-h-0 + the table wrapper below: bounds this page to `main`'s
     // real available height instead of an arbitrary vh fraction — see
-    // machines-page.tsx's identical comment.
+    // devices-page.tsx's identical comment.
     <div className="flex h-full min-h-0 flex-col gap-4">
       <div className="flex shrink-0 items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">People</h1>
           <p className="max-w-prose text-sm text-muted-foreground">
-            System of record for who can own machines. With no IdP connected this list is fully
+            System of record for who can own devices. With no IdP connected this list is fully
             editable; once SCIM is connected, synced people become read-only here.
           </p>
           {rolesFromIdp && (
@@ -123,7 +123,7 @@ export function PeoplePage() {
           exact value and why there's no border alongside it. min-h-0, no
           flex-1: shrinks to the real available space when content
           overflows, collapses to content otherwise — see
-          machines-page.tsx's identical comment. */}
+          devices-page.tsx's identical comment. */}
       <div className="min-h-0 overflow-hidden rounded-2xl border border-muted-foreground/20 bg-card shadow-[0_4px_12px_0_rgba(0,0,0,0.08)]">
         {isLoading || isError || (people?.length ?? 0) > 0 ? (
           <Table containerClassName="h-full max-h-none">
@@ -244,7 +244,7 @@ export function PeoplePage() {
                     </TableCell>
                     <TableCell>
                       {/* A flag on top of the role. Approvers decide approval requests, but
-                          never their own, one about themselves, or one about their machine. */}
+                          never their own, one about themselves, or one about their device. */}
                       <Checkbox
                         aria-label={`${person.email} is an approver`}
                         checked={person.approver}
@@ -329,7 +329,7 @@ export function PeoplePage() {
           <EmptyState
             icon={Users}
             title="No people yet"
-            description="People who can own machines will appear here."
+            description="People who can own devices will appear here."
           />
         )}
       </div>

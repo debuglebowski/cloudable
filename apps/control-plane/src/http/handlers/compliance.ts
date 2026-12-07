@@ -78,7 +78,7 @@ const ComplianceGroupLive = HttpApiBuilder.group(Api, "compliance", (handlers) =
             const findings = evaluation.findings.map((finding) => {
               firstSeenAts.push(finding.firstSeenAt);
               return {
-                machineId: finding.machineId,
+                deviceId: finding.deviceId,
                 firstSeenAt: finding.firstSeenAt.toISOString(),
                 ageDays: ageInDays(finding.firstSeenAt, now),
                 detail: finding.detail,

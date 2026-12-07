@@ -9,7 +9,7 @@ const envelope = {
   orgId: "org-1",
   actorType: "person" as const,
   actorId: "admin-1",
-  machineId: null,
+  deviceId: null,
   correlationId: "correlation-1",
   schemaVersion: 1,
 };

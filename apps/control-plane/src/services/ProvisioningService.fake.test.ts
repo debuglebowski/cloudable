@@ -13,7 +13,7 @@ describe("ProvisioningService.fake", () => {
       const provisioning = yield* ProvisioningServiceTag;
 
       const created = yield* provisioning.create({
-        machineId: "m-1",
+        deviceId: "m-1",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -48,7 +48,7 @@ describe("ProvisioningService.fake", () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       yield* provisioning.create({
-        machineId: "m-snap",
+        deviceId: "m-snap",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -56,7 +56,7 @@ describe("ProvisioningService.fake", () => {
       });
 
       const full = yield* provisioning.snapshot({
-        machineId: "m-snap",
+        deviceId: "m-snap",
         provider: "fake",
         externalId: null,
         scope: "full",
@@ -69,7 +69,7 @@ describe("ProvisioningService.fake", () => {
       // OS is rebuilt from its image. It is a complete copy of the only part that
       // cannot be recreated, not a lesser copy of the same thing.
       const shallow = yield* provisioning.snapshot({
-        machineId: "m-snap",
+        deviceId: "m-snap",
         provider: "fake",
         externalId: null,
         scope: "shallow",
@@ -89,7 +89,7 @@ describe("ProvisioningService.fake", () => {
       expect(full.sizeBytes).toBe(full.disks.reduce((sum, disk) => sum + disk.sizeBytes, 0));
 
       // REGRESSION: the azure adapter named every snapshot `<disk>-snap`, the same name
-      // for a given disk every time, so a machine's second snapshot overwrote its first
+      // for a given disk every time, so a device's second snapshot overwrote its first
       // through beginCreateOrUpdate. An upgrade and an archive twenty minutes apart left
       // two database rows pointing at one pair of Azure resources. The id belongs in the
       // provider's name, and two captures of the same disk must never collide.
@@ -102,15 +102,15 @@ describe("ProvisioningService.fake", () => {
     await Effect.runPromise(Effect.provide(program, makeFakeProvisioningServiceLive()));
   });
 
-  test("snapshot fails with not_found for an unknown machine", async () => {
+  test("snapshot fails with not_found for an unknown device", async () => {
     // createSnapshot treats this one reason as "nothing to copy" and records a row
-    // with no captured disks, rather than letting a machine whose infrastructure is
+    // with no captured disks, rather than letting a device whose infrastructure is
     // already gone block its own archive.
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       const result = yield* Effect.either(
         provisioning.snapshot({
-          machineId: "missing",
+          deviceId: "missing",
           provider: "fake",
           externalId: null,
           scope: "full",
@@ -125,7 +125,7 @@ describe("ProvisioningService.fake", () => {
     await Effect.runPromise(Effect.provide(program, makeFakeProvisioningServiceLive()));
   });
 
-  test("archive and reconcile fail with not_found for an unknown machine", async () => {
+  test("archive and reconcile fail with not_found for an unknown device", async () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       const archiveError = yield* Effect.flip(provisioning.archive("does-not-exist", "fake", null));
@@ -150,7 +150,7 @@ describe("ProvisioningService.fake", () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       const created = yield* provisioning.create({
-        machineId: "m-1",
+        deviceId: "m-1",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -171,7 +171,7 @@ describe("ProvisioningService.fake", () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       yield* provisioning.create({
-        machineId: "m-2",
+        deviceId: "m-2",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -191,7 +191,7 @@ describe("ProvisioningService.fake", () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       yield* provisioning.create({
-        machineId: "m-reimage-1",
+        deviceId: "m-reimage-1",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -199,7 +199,7 @@ describe("ProvisioningService.fake", () => {
       });
 
       const reimaged = yield* provisioning.reimage({
-        machineId: "m-reimage-1",
+        deviceId: "m-reimage-1",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -220,7 +220,7 @@ describe("ProvisioningService.fake", () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       yield* provisioning.create({
-        machineId: "m-reimage-2",
+        deviceId: "m-reimage-2",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -228,7 +228,7 @@ describe("ProvisioningService.fake", () => {
       });
 
       const reimaged = yield* provisioning.reimage({
-        machineId: "m-reimage-2",
+        deviceId: "m-reimage-2",
         orgId: "org-1",
         provider: "fake",
         region: "eastus",
@@ -245,12 +245,12 @@ describe("ProvisioningService.fake", () => {
     await Effect.runPromise(Effect.provide(program, FakeProvisioningServiceLive));
   });
 
-  test("reimage fails with not_found for an unknown machine", async () => {
+  test("reimage fails with not_found for an unknown device", async () => {
     const program = Effect.gen(function* () {
       const provisioning = yield* ProvisioningServiceTag;
       return yield* Effect.flip(
         provisioning.reimage({
-          machineId: "does-not-exist",
+          deviceId: "does-not-exist",
           orgId: "org-1",
           provider: "fake",
           region: "eastus",

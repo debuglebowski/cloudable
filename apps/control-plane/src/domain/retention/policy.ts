@@ -13,11 +13,11 @@ import {
  * different settings.
  *
  * Org scope only. Events are an org-wide stream and nothing resolves a window per
- * machine, so there is no machine-level chain to read.
+ * device, so there is no device-level chain to read.
  *
  * Pure on purpose, with no database or Effect dependencies: `applySettingChange`
  * validates writes against it and the sweep reads through it, and neither should have to
- * import the other's machinery.
+ * import the other's devicery.
  */
 
 export const EVENTS_RETENTION_DAYS_KEY = EVENTS_RETENTION_SETTING_KEY;

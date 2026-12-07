@@ -1,6 +1,6 @@
 import { DefaultAzureCredential } from "@azure/identity";
 import type * as schema from "@cloudable/schema";
-import { machines } from "@cloudable/schema";
+import { devices } from "@cloudable/schema";
 import { sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
@@ -10,16 +10,16 @@ import { Db } from "../../db/layer";
 import {
   AttestationError,
   type AttestationMethod,
-  type MachineIdentity,
+  type DeviceIdentity,
 } from "./AttestationMethod";
 
 /**
  * Azure claim carrying the managed identity's ARM resource id (`xms_mirid`)
  * on an IMDS-issued access token for a VM's system-assigned identity — e.g.
  * `/subscriptions/.../resourceGroups/.../providers/Microsoft.Compute/
- * virtualMachines/<name>`. This is what `machines.externalResourceId` is
+ * virtualMachines/<name>`. This is what `devices.externalResourceId` is
  * populated with at provisioning time (see `ProvisioningService.azure.ts`),
- * so it's the natural join key back to a machine row.
+ * so it's the natural join key back to a device row.
  */
 const MANAGED_IDENTITY_RESOURCE_CLAIM = "xms_mirid";
 
@@ -59,7 +59,7 @@ let cachedOwnTenantId: string | undefined;
  * application ID, no subscription ID"). Nothing was ever built to populate
  * that per-org field — no UI field on the Integrations page, no write path
  * anywhere in `domain/integrations/integrations.ts` — so it was always
- * `null`, and tenant pinning failed closed for every single machine on
+ * `null`, and tenant pinning failed closed for every single device on
  * every real (self-hosted, single-tenant) deployment: confirmed live,
  * `tenant_mismatch` on every attestation attempt. Since this deployment
  * only ever has one Azure tenant — its own — that's also the only
@@ -99,7 +99,7 @@ const resolveOwnTenantId = (): Effect.Effect<string | null> =>
     // That is not hypothetical. It happened in production: the managed
     // identity is not always ready the instant the container starts serving
     // (the same window that produced a burst of failed auth_session queries),
-    // and the result was 720 tenant_mismatch failures an hour from a machine
+    // and the result was 720 tenant_mismatch failures an hour from a device
     // whose token was perfectly valid — with the reason pointing at the
     // token rather than at us. Agents retry every few seconds, so simply
     // re-resolving costs nothing and self-heals within one poll.
@@ -127,13 +127,13 @@ const classifyJwtError = (cause: unknown): string => {
 export interface ManagedIdentityAttestationOptions {
   readonly jwksUrl: string;
   readonly audience: string;
-  /** Resolves a verified token's claims to a machine identity — injected so this is unit-testable without a database. */
-  readonly resolveMachine: (claims: JWTPayload) => Effect.Effect<MachineIdentity, AttestationError>;
+  /** Resolves a verified token's claims to a device identity — injected so this is unit-testable without a database. */
+  readonly resolveDevice: (claims: JWTPayload) => Effect.Effect<DeviceIdentity, AttestationError>;
   /**
-   * Resolves the one Azure AD tenant id every machine token is expected to
+   * Resolves the one Azure AD tenant id every device token is expected to
    * present — this deployment's own (see `resolveOwnTenantId`). `null`
    * means it couldn't be resolved, which is treated as a rejection (fail
-   * closed), not as "skip the check". Injected, like `resolveMachine`, so
+   * closed), not as "skip the check". Injected, like `resolveDevice`, so
    * this is unit-testable without hitting a real IMDS endpoint.
    */
   readonly resolveExpectedTenantId: Effect.Effect<string | null>;
@@ -144,7 +144,7 @@ export interface ManagedIdentityAttestationOptions {
  * directly (rather than only as an Effect `Layer`), so the JWKS-verification
  * logic is unit-testable against a local mock JWKS server without a real
  * database — `managedIdentityAttestationEffect` below supplies the real,
- * database-backed `resolveMachine`.
+ * database-backed `resolveDevice`.
  */
 export const makeManagedIdentityAttestation = (
   options: ManagedIdentityAttestationOptions,
@@ -174,11 +174,11 @@ export const makeManagedIdentityAttestation = (
         catch: (cause) => new AttestationError({ reason: classifyJwtError(cause) }),
       });
 
-      const identity = yield* options.resolveMachine(payload);
+      const identity = yield* options.resolveDevice(payload);
 
       // Tenant pinning: a token that's signature-valid and correctly
-      // resolves to a real machine can still have been minted by some
-      // *other* Azure AD tenant — `resolveMachine`'s `xms_mirid` lookup
+      // resolves to a real device can still have been minted by some
+      // *other* Azure AD tenant — `resolveDevice`'s `xms_mirid` lookup
       // says nothing about which tenant issued the token (Azure resource
       // ids across different subscriptions can't collide, but this check
       // costs nothing and rejects a bad token at verification time instead
@@ -200,7 +200,7 @@ export const makeManagedIdentityAttestation = (
           new AttestationError({
             reason: "tenant_mismatch",
             claimedOrgId: identity.orgId,
-            claimedMachineId: identity.machineId,
+            claimedDeviceId: identity.deviceId,
           }),
         );
       }
@@ -224,7 +224,7 @@ export const makeManagedIdentityAttestation = (
 };
 
 /**
- * Looks up the machine owning a given Azure resource id — extracted and
+ * Looks up the device owning a given Azure resource id — extracted and
  * exported (rather than an inline closure) so it's directly testable against
  * a real database without needing a signed JWT to drive it through
  * `verifyCredential`.
@@ -235,31 +235,31 @@ export const makeManagedIdentityAttestation = (
  * `xms_mirid` claim reads "resourcegroups" (all lowercase), while
  * `virtualMachines.get`/`.list()` (ARM read paths) return "resourceGroups".
  * A plain `eq()` here is exact-string, so it silently never matches whichever
- * machines had their `externalResourceId` recorded via a differently-cased
+ * devices had their `externalResourceId` recorded via a differently-cased
  * ARM response than the one IMDS happens to issue at attestation time — this
- * masqueraded as `unknown_machine` in production.
+ * masqueraded as `unknown_device` in production.
  */
-export const resolveMachineByResourceId = (
+export const resolveDeviceByResourceId = (
   db: PostgresJsDatabase<typeof schema>,
   resourceId: string,
-): Effect.Effect<MachineIdentity, AttestationError> =>
+): Effect.Effect<DeviceIdentity, AttestationError> =>
   Effect.gen(function* () {
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
           .select()
-          .from(machines)
-          .where(sql`lower(${machines.externalResourceId}) = lower(${resourceId})`)
+          .from(devices)
+          .where(sql`lower(${devices.externalResourceId}) = lower(${resourceId})`)
           .limit(1),
       catch: (cause) => new AttestationError({ reason: "lookup_failed", cause }),
     });
 
-    const machine = rows[0];
-    if (!machine) {
-      return yield* Effect.fail(new AttestationError({ reason: "unknown_machine" }));
+    const device = rows[0];
+    if (!device) {
+      return yield* Effect.fail(new AttestationError({ reason: "unknown_device" }));
     }
 
-    return { machineId: machine.id, orgId: machine.orgId } satisfies MachineIdentity;
+    return { deviceId: device.id, orgId: device.orgId } satisfies DeviceIdentity;
   });
 
 /**
@@ -271,20 +271,20 @@ export const managedIdentityAttestationEffect: Effect.Effect<AttestationMethod, 
   Effect.gen(function* () {
     const db = yield* Db;
 
-    const resolveMachine = (claims: JWTPayload): Effect.Effect<MachineIdentity, AttestationError> =>
+    const resolveDevice = (claims: JWTPayload): Effect.Effect<DeviceIdentity, AttestationError> =>
       Effect.gen(function* () {
         const resourceId = claims[MANAGED_IDENTITY_RESOURCE_CLAIM];
         if (typeof resourceId !== "string" || resourceId.length === 0) {
           return yield* Effect.fail(new AttestationError({ reason: "missing_identity_claim" }));
         }
 
-        return yield* resolveMachineByResourceId(db, resourceId);
+        return yield* resolveDeviceByResourceId(db, resourceId);
       });
 
     return makeManagedIdentityAttestation({
       jwksUrl: config.managedIdentityJwksUrl,
       audience: config.managedIdentityAudience,
-      resolveMachine,
+      resolveDevice,
       resolveExpectedTenantId: resolveOwnTenantId(),
     });
   });

@@ -114,14 +114,14 @@ export const elevatedAccessApprovedCheck: ComplianceCheck = {
         const firstSeenAt = yield* upsertFindingFirstSeen({
           checkId: CHECK_ID,
           orgId,
-          machineId: event.machineId,
+          deviceId: event.deviceId,
           detailKey: event.id,
         }).pipe(Effect.orDie);
 
         findings.push({
           checkId: CHECK_ID,
           orgId,
-          machineId: event.machineId,
+          deviceId: event.deviceId,
           firstSeenAt,
           detail: { elevationEventId: event.id, missingReason, missingApproval },
         });

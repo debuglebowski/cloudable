@@ -364,7 +364,7 @@ export async function runAgentLoop(
           // look" and "there is nothing there" are different answers, and a snapshot
           // sized from the second one would be a new way of lying about the same thing.
           ...(Object.keys(volumeUsage).length > 0 ? { volumeUsage } : {}),
-          // The scanner as it sits on this machine, so the control plane can notice when it
+          // The scanner as it sits on this device, so the control plane can notice when it
           // changes. The agent never says "I installed it": that is the control plane's call.
           ...(installedScanner ? { scanner: installedScanner } : {}),
           // cargo-auditable and vulnix, the same way.
@@ -382,7 +382,7 @@ export async function runAgentLoop(
           (await updater.prepare(
             agentRelease,
             AGENT_VERSION,
-            session.machineId,
+            session.deviceId,
             httpDownloader(config.controlPlaneUrl),
           ))
         )

@@ -14,7 +14,7 @@ export const approvals = pgTable("approvals", {
       "package_ensure",
       "approval_settings_change",
       "apt_repository",
-      "machine_resize",
+      "device_resize",
     ],
   }).notNull(),
   mode: text("mode", { enum: ["none", "single", "dual"] }).notNull(),
@@ -22,7 +22,7 @@ export const approvals = pgTable("approvals", {
     .notNull()
     .default("pending"),
   requestedByPersonId: uuid("requested_by_person_id").notNull(),
-  targetMachineId: uuid("target_machine_id"),
+  targetMachineId: uuid("target_device_id"),
   // Nullable, like `targetMachineId` — a person-targeted action type (today: only
   // `offboarding`) sets this instead. An approval has at most one real target; both
   // columns existing lets the generic approval object point at either
@@ -33,7 +33,7 @@ export const approvals = pgTable("approvals", {
   reason: text("reason").notNull(),
   // What exactly was asked for, for the action types whose target alone does not say it:
   // `package_install` stores `{ packageName, op, versionPin }`, `package_ensure` stores
-  // the manifest edit (`{ scope, machineId, edit }`), `approval_settings_change` stores
+  // the manifest edit (`{ scope, deviceId, edit }`), `approval_settings_change` stores
   // `{ approvalModes }`, `apt_repository` stores `{ op, repository }` (or `{ op, repositoryId }` to remove). Written once at request time and never changed, so what the approver saw
   // is what gets carried out. Null for every other action type.
   payload: jsonb("payload"),

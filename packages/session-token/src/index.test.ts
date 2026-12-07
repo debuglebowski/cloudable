@@ -14,7 +14,7 @@ const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 const baseClaims = {
   idpIdentity: "kalle@normain.com",
-  targetMachineId: "machine-1",
+  targetMachineId: "device-1",
   targetOsUser: "ubuntu",
   method: "terminal" as const,
 };
@@ -121,7 +121,7 @@ describe("verifySessionToken (pure)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Forward compatibility. The claim set is additive and machines run compiled
+// Forward compatibility. The claim set is additive and devices run compiled
 // daemons that trail the control plane, so a token naming a method this build
 // has never heard of must still VERIFY — it was signed by a control plane that
 // did know it. Calling it "malformed" sent an operator chasing a corrupt token

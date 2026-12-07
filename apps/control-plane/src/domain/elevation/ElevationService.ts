@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import { ApprovalService } from "../../services/ApprovalService";
 import { EventBus, toEventRows } from "../../services/EventBus";
-import { ElevationRepoTag, type MachineRecord } from "./ElevationRepo";
+import { ElevationRepoTag, type DeviceRecord } from "./ElevationRepo";
 import {
   type EventContext,
   buildAutoApprovalGrantedEvent,
@@ -34,24 +34,24 @@ import {
   ElevationStateError,
   type ElevationStatus,
   ElevationValidationError,
-  MachineNotFoundError,
+  DeviceNotFoundError,
   PersonNotFoundError,
   type RequestElevationInput,
-  SelfOwnedMachineError,
+  SelfOwnedDeviceError,
 } from "./types";
 
 type RequestElevationError =
   | ElevationValidationError
-  | MachineNotFoundError
+  | DeviceNotFoundError
   | PersonNotFoundError
-  | SelfOwnedMachineError
+  | SelfOwnedDeviceError
   | ElevationPolicyDeniedError
   | ApprovalServiceCallError
   | ElevationInfraError;
 
 type SyncApprovalError =
   | ElevationNotFoundError
-  | MachineNotFoundError
+  | DeviceNotFoundError
   | ApprovalServiceCallError
   | ElevationInfraError;
 
@@ -107,7 +107,7 @@ const toApprovalServiceCallError = (cause: unknown): ApprovalServiceCallError =>
 };
 
 function scopeIdsFor(chain: SettingsChain): ReadonlyArray<string> {
-  return [chain.orgId, chain.machineId, ...chainProfileIds(chain)];
+  return [chain.orgId, chain.deviceId, ...chainProfileIds(chain)];
 }
 
 /**
@@ -124,11 +124,11 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
     const eventBus = yield* EventBus;
     const approvalService = yield* ApprovalService;
 
-    const loadMachine = (machineId: string) =>
-      repo.findMachine(machineId).pipe(
-        Effect.mapError(toInfraError("machine_lookup_failed")),
+    const loadDevice = (deviceId: string) =>
+      repo.findDevice(deviceId).pipe(
+        Effect.mapError(toInfraError("device_lookup_failed")),
         Effect.flatMap((row) =>
-          row ? Effect.succeed(row) : Effect.fail(new MachineNotFoundError({ machineId })),
+          row ? Effect.succeed(row) : Effect.fail(new DeviceNotFoundError({ deviceId })),
         ),
       );
 
@@ -146,7 +146,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
     // `orgId` is the authenticated caller's own org (see `CurrentUserTag`) —
     // an elevation belonging to a DIFFERENT org resolves to the same
     // `ElevationNotFoundError` as one that doesn't exist, same masking
-    // rationale `request()` already applies to a cross-org person/machine
+    // rationale `request()` already applies to a cross-org person/device
     // pair above.
     const loadElevation = (elevationId: string, orgId: string) =>
       repo.findElevation(elevationId).pipe(
@@ -179,21 +179,21 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
      * same elevation, rather than the owner silently never being notified.
      */
     const notifyIfOwned = (
-      machine: Pick<MachineRecord, "id" | "name" | "ownerPersonId">,
+      device: Pick<DeviceRecord, "id" | "name" | "ownerPersonId">,
       elevationRow: Elevation,
     ) =>
-      machine.ownerPersonId
+      device.ownerPersonId
         ? notifyOwnerOfElevation(
             repo.insertNotification,
-            machine.ownerPersonId,
-            machine.name,
+            device.ownerPersonId,
+            device.name,
             elevationRow,
           ).pipe(
             Effect.catchAll((error) =>
               Effect.logError(
                 "owner notification failed — the elevation grant itself still stands; " +
                   "POST /api/v1/elevations/:id/sync retries just the notification",
-                { elevationId: elevationRow.id, ownerPersonId: machine.ownerPersonId, error },
+                { elevationId: elevationRow.id, ownerPersonId: device.ownerPersonId, error },
               ),
             ),
           )
@@ -208,7 +208,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
     const finalizeGrant = (
       elevationRow: Elevation,
       ctx: EventContext,
-      machine: Pick<MachineRecord, "id" | "name" | "ownerPersonId">,
+      device: Pick<DeviceRecord, "id" | "name" | "ownerPersonId">,
       includeRequestedEvent: boolean,
       extraEvents: ReadonlyArray<DomainEvent> = [],
     ) =>
@@ -221,13 +221,13 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
             ]
           : [buildElevationGrantedEvent(elevationRow, ctx), ...extraEvents];
         yield* publishEvents(batch);
-        yield* notifyIfOwned(machine, elevationRow);
+        yield* notifyIfOwned(device, elevationRow);
       });
 
     /**
-     * `personId` actually owns `machineId` → no elevation needed at all. Not
+     * `personId` actually owns `deviceId` → no elevation needed at all. Not
      * an error path in the "denied" sense; this whole flow only exists for
-     * admin access to a machine you *don't* own.
+     * admin access to a device you *don't* own.
      */
     const request = (
       input: RequestElevationInput,
@@ -238,29 +238,29 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
           return yield* Effect.fail(new ElevationValidationError({ reason: "reason is required" }));
         }
 
-        const [machine, person] = yield* Effect.all(
-          [loadMachine(input.machineId), loadPerson(input.personId)],
+        const [device, person] = yield* Effect.all(
+          [loadDevice(input.deviceId), loadPerson(input.personId)],
           {
             concurrency: "unbounded",
           },
         );
-        if (person.orgId !== machine.orgId) {
+        if (person.orgId !== device.orgId) {
           // Deliberately reported as not-found, not cross-org — never leak that a
-          // machine/person pair exists in another org.
+          // device/person pair exists in another org.
           return yield* Effect.fail(new PersonNotFoundError({ personId: input.personId }));
         }
 
-        if (machine.ownerPersonId === input.personId) {
+        if (device.ownerPersonId === input.personId) {
           return yield* Effect.fail(
-            new SelfOwnedMachineError({ machineId: machine.id, personId: input.personId }),
+            new SelfOwnedDeviceError({ deviceId: device.id, personId: input.personId }),
           );
         }
 
         const chain: SettingsChain = {
-          orgId: machine.orgId,
-          profileId: machine.profileId,
-          baseProfileId: machine.baseProfileId ?? null,
-          machineId: machine.id,
+          orgId: device.orgId,
+          profileId: device.profileId,
+          baseProfileId: device.baseProfileId ?? null,
+          deviceId: device.id,
         };
         const settingRows = yield* loadSettingRows(chain);
         const adminAccessPolicy = resolveAdminAccessPolicy(settingRows, chain);
@@ -268,7 +268,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
         if (adminAccessPolicy === "never") {
           return yield* Effect.fail(
             new ElevationPolicyDeniedError({
-              reason: `org "${ADMIN_ACCESS_POLICY_SETTING_KEY}" is "never" — admin access to a machine you don't own is not permitted`,
+              reason: `org "${ADMIN_ACCESS_POLICY_SETTING_KEY}" is "never" — admin access to a device you don't own is not permitted`,
             }),
           );
         }
@@ -280,7 +280,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
           // Still one generic approval object — mode "none" is an
           // auto-approved, fully logged, time-boxed grant, not a free-for-all.
           // (Note: "always" is the org's own explicit decision to skip
-          // approval entirely for admin access to unowned machines — that
+          // approval entirely for admin access to unowned devices — that
           // decision applies to both elevation levels. The dual-control
           // floor in `requiredApprovalModeFloor` below only governs the
           // `with_approval` branch, which is the only branch that has an
@@ -293,19 +293,19 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
           // its own.
           const approvalResult = yield* approvalService
             .requestAutoApproved({
-              orgId: machine.orgId,
+              orgId: device.orgId,
               actionType: "admin_access",
               requestedByPersonId: input.personId,
-              targetMachineId: machine.id,
+              targetMachineId: device.id,
               reason,
             })
             .pipe(Effect.mapError(toApprovalServiceCallError));
 
           const elevationRow = yield* repo
             .insertElevation({
-              orgId: machine.orgId,
+              orgId: device.orgId,
               personId: input.personId,
-              machineId: machine.id,
+              deviceId: device.id,
               level: input.level,
               reason,
               approvalId: approvalResult.id,
@@ -316,10 +316,10 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
             .pipe(Effect.mapError(toInfraError("elevation_insert_failed")));
 
           const ctx: EventContext = {
-            orgId: machine.orgId,
+            orgId: device.orgId,
             actorType: "person",
             actorId: input.personId,
-            machineId: machine.id,
+            deviceId: device.id,
             // The elevation's own id doubles as the correlation id, so every
             // event about this elevation — requested now, granted now or
             // later via `syncApproval`, eventually expired — shares one
@@ -335,7 +335,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
           // permanently flag every `"always"`-policy elevation as unapproved. Shares `ctx`'s
           // correlationId (the elevation's own id) specifically so that check can join the
           // two events (see that check's own doc comment).
-          yield* finalizeGrant(elevationRow, ctx, machine, true, [
+          yield* finalizeGrant(elevationRow, ctx, device, true, [
             buildAutoApprovalGrantedEvent(ctx, "admin_access"),
           ]);
           return elevationRow;
@@ -356,10 +356,10 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
 
         const approvalResult = yield* approvalService
           .request({
-            orgId: machine.orgId,
+            orgId: device.orgId,
             actionType: "admin_access",
             requestedByPersonId: input.personId,
-            targetMachineId: machine.id,
+            targetMachineId: device.id,
             reason,
           })
           .pipe(Effect.mapError(toApprovalServiceCallError));
@@ -373,9 +373,9 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
 
         const elevationRow = yield* repo
           .insertElevation({
-            orgId: machine.orgId,
+            orgId: device.orgId,
             personId: input.personId,
-            machineId: machine.id,
+            deviceId: device.id,
             level: input.level,
             reason,
             approvalId: approvalResult.id,
@@ -387,16 +387,16 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
           .pipe(Effect.mapError(toInfraError("elevation_insert_failed")));
 
         const ctx: EventContext = {
-          orgId: machine.orgId,
+          orgId: device.orgId,
           actorType: "person",
           actorId: input.personId,
-          machineId: machine.id,
+          deviceId: device.id,
           correlationId: elevationRow.id,
           occurredAt: now,
         };
 
         if (initialStatus === "granted") {
-          yield* finalizeGrant(elevationRow, ctx, machine, true);
+          yield* finalizeGrant(elevationRow, ctx, device, true);
         } else {
           yield* publishEvents([buildElevationRequestedEvent(elevationRow, ctx)]);
         }
@@ -427,8 +427,8 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
       Effect.gen(function* () {
         const elevation = yield* loadElevation(elevationId, orgId);
         if (elevation.status === "granted") {
-          const machine = yield* loadMachine(elevation.machineId);
-          yield* notifyIfOwned(machine, elevation);
+          const device = yield* loadDevice(elevation.deviceId);
+          yield* notifyIfOwned(device, elevation);
           return elevation;
         }
         if (elevation.status !== "requested") return elevation;
@@ -447,12 +447,12 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
         if (approvalResult.status === "pending") return elevation;
 
         if (approvalResult.status === "approved") {
-          const machine = yield* loadMachine(elevation.machineId);
+          const device = yield* loadDevice(elevation.deviceId);
           const chain: SettingsChain = {
-            orgId: machine.orgId,
-            profileId: machine.profileId,
-            baseProfileId: machine.baseProfileId ?? null,
-            machineId: machine.id,
+            orgId: device.orgId,
+            profileId: device.profileId,
+            baseProfileId: device.baseProfileId ?? null,
+            deviceId: device.id,
           };
           const settingRows = yield* loadSettingRows(chain);
           const ttlMinutes = resolveElevationTtlMinutes(settingRows, chain);
@@ -465,13 +465,13 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
             orgId: elevation.orgId,
             actorType: "person",
             actorId: elevation.personId,
-            machineId: elevation.machineId,
+            deviceId: elevation.deviceId,
             // Same elevation id as the original `elevation_requested` event's
             // correlationId — see the comment in `request()`.
             correlationId: elevation.id,
             occurredAt: now,
           };
-          yield* finalizeGrant(updated, ctx, machine, false);
+          yield* finalizeGrant(updated, ctx, device, false);
           return updated;
         }
 
@@ -531,7 +531,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
             orgId: elevation.orgId,
             actorType: "system",
             actorId: "elevation-expiry",
-            machineId: elevation.machineId,
+            deviceId: elevation.deviceId,
             correlationId: elevation.id,
             occurredAt: now,
           }),
@@ -575,7 +575,7 @@ export const expireOverdueElevations: Effect.Effect<number, ElevationInfraError,
                 orgId: row.orgId,
                 actorType: "system",
                 actorId: "elevation-expiry",
-                machineId: row.machineId,
+                deviceId: row.deviceId,
                 correlationId: row.id,
                 occurredAt: now,
               }),

@@ -51,7 +51,7 @@ const indexHtmlPath = path.join(config.consoleDistDir, "index.html");
 
 /**
  * The SPA-fallback response: served for any path that isn't a real file
- * under `consoleDistDir` (a client-side route like `/machines`, or a
+ * under `consoleDistDir` (a client-side route like `/devices`, or a
  * rejected traversal attempt below) so `@tanstack/react-router` can take
  * over client-side. Falls through to a plain 404 if even `index.html` is
  * missing — e.g. this image was built/run without ever running

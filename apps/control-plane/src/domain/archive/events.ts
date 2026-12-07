@@ -5,7 +5,7 @@ import type { EventEnvelope } from "@cloudable/events";
  * actual write time, regardless of what's passed in (see `services/EventBus.ts`). */
 export function makeEnvelope(input: {
   orgId: string;
-  machineId: string | null;
+  deviceId: string | null;
   correlationId: string;
   actorType: EventEnvelope["actorType"];
   actorId: string;
@@ -18,12 +18,12 @@ export function makeEnvelope(input: {
     orgId: input.orgId,
     actorType: input.actorType,
     actorId: input.actorId,
-    machineId: input.machineId,
+    deviceId: input.deviceId,
     correlationId: input.correlationId,
     schemaVersion: 1,
   };
 }
 
 /** Default actor for archive-lifecycle events with no human directly attributable —
- * see the `archiveMachine`/`createSnapshot` doc comments for when this applies. */
+ * see the `archiveDevice`/`createSnapshot` doc comments for when this applies. */
 export const SYSTEM_ACTOR = { actorType: "system" as const, actorId: "system" };

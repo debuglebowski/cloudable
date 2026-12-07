@@ -35,15 +35,15 @@ import { Textarea } from "@/components/ui/textarea";
 
 const waitingToast = (status: string) =>
   status === "approved"
-    ? toast.success("Done", { description: "Machines pick it up on their next check-in." })
+    ? toast.success("Done", { description: "Devices pick it up on their next check-in." })
     : toast.success("Approval requested", {
         description: "Nothing changes until an approver signs it off on the Approvals page.",
       });
 
 /**
- * Apt repositories outside Ubuntu's own that machines may install from. Adding or removing
+ * Apt repositories outside Ubuntu's own that devices may install from. Adding or removing
  * one needs an approval. A repository installs nothing by itself: its packages are added to
- * the package list below like any other. Any other apt source on a machine counts as drift.
+ * the package list below like any other. Any other apt source on a device counts as drift.
  */
 export function AptRepositoriesCard() {
   const query = useAptRepositories();
@@ -59,7 +59,7 @@ export function AptRepositoriesCard() {
         <CardDescription>
           Package sources beyond Ubuntu's own, for example NodeSource for a newer Node. Adding or
           removing one needs an approval. A repository installs nothing by itself. Any other apt
-          source found on a machine counts as drift.
+          source found on a device counts as drift.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -92,7 +92,7 @@ export function AptRepositoriesCard() {
               {query.isSuccess && active.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="text-sm text-muted-foreground">
-                    None. Machines install from Ubuntu's own archives only.
+                    None. Devices install from Ubuntu's own archives only.
                   </TableCell>
                 </TableRow>
               )}
@@ -275,7 +275,7 @@ function RemoveRepositoryDialog({
         <DialogHeader>
           <DialogTitle>Remove "{repo?.name}"?</DialogTitle>
           <DialogDescription>
-            Machines stop installing from it once an approver signs off. Packages already installed
+            Devices stop installing from it once an approver signs off. Packages already installed
             from it stay installed.
           </DialogDescription>
         </DialogHeader>

@@ -6,7 +6,7 @@ const runWith = <A>(effect: Effect.Effect<A, unknown, TunnelSignal>): Promise<A>
   Effect.runPromise(Effect.provide(effect, TunnelSignal.Default));
 
 describe("TunnelSignal", () => {
-  test("a long poll already parked for a machine is resolved immediately when a signal is pushed", async () => {
+  test("a long poll already parked for a device is resolved immediately when a signal is pushed", async () => {
     const result = await runWith(
       Effect.gen(function* () {
         const signal = yield* TunnelSignal;
@@ -67,15 +67,15 @@ describe("TunnelSignal", () => {
     expect(Either.isLeft(result)).toBe(true);
   }, 2_000);
 
-  test("signals for different machines never cross-deliver", async () => {
+  test("signals for different devices never cross-deliver", async () => {
     const result = await runWith(
       Effect.gen(function* () {
         const signal = yield* TunnelSignal;
         const forB = yield* Effect.fork(
-          signal.next("machine-b").pipe(Effect.timeout("300 millis"), Effect.either),
+          signal.next("device-b").pipe(Effect.timeout("300 millis"), Effect.either),
         );
-        yield* signal.push("machine-a", { type: "session_waiting", sessionId: "a-1" });
-        const forA = yield* signal.next("machine-a");
+        yield* signal.push("device-a", { type: "session_waiting", sessionId: "a-1" });
+        const forA = yield* signal.next("device-a");
         const forBResult = yield* Fiber.join(forB);
         return { forA, forBTimedOut: Either.isLeft(forBResult) };
       }),
@@ -86,7 +86,7 @@ describe("TunnelSignal", () => {
 
   test("a stale parked waiter that already timed out does not receive a later push meant for a fresh call", async () => {
     // Regression guard for the cleanup path in `next`'s timeout branch: after a waiter
-    // times out, it must be removed from the machine's waiter list — otherwise a later
+    // times out, it must be removed from the device's waiter list — otherwise a later
     // `push` could resolve an already-abandoned `Deferred` instead of queuing for the
     // next real caller.
     const result = await runWith(
@@ -105,7 +105,7 @@ describe("TunnelSignal", () => {
     expect(result).toEqual({ type: "session_waiting", sessionId: "later" });
   });
 
-  test("a push resolves exactly one of several waiters parked for the same machine", async () => {
+  test("a push resolves exactly one of several waiters parked for the same device", async () => {
     // Regression guard for `push`'s retry loop (see signal.ts's header comment on the
     // interrupted/timed-out-waiter data-loss race a prior review pass found): with two
     // waiters parked, a single push must deliver to exactly one of them, never both and

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { machinePackages, machines, orgs } from "@cloudable/schema";
+import { devicePackages, devices, orgs } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
@@ -15,7 +15,7 @@ function mustFirst<T>(rows: T[]): T {
 
 /** Stands in for an image's own packages. Subtracting these is what makes the check
  * usable: a real Ubuntu image is several hundred packages, and without the subtraction
- * every machine reports several hundred findings on its first check-in. */
+ * every device reports several hundred findings on its first check-in. */
 const BASELINE = ["bash", "coreutils"];
 
 describe("noUndeclaredSoftwareCheck", () => {
@@ -41,10 +41,10 @@ describe("noUndeclaredSoftwareCheck", () => {
       Effect.provide(noUndeclaredSoftwareCheck.evaluate({ orgId }), Layer.succeed(Db, db)),
     );
 
-  async function makeMachine(opts: { state?: (typeof machines.$inferInsert)["state"] } = {}) {
+  async function makeDevice(opts: { state?: (typeof devices.$inferInsert)["state"] } = {}) {
     return mustFirst(
       await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId,
           name: "m",
@@ -61,10 +61,10 @@ describe("noUndeclaredSoftwareCheck", () => {
   /**
    * Undeclared software is now derived from state, not from drift events.
    *
-   * This file used to seed `machine.drift_detected` / `machine.drift_resolved` events
+   * This file used to seed `device.drift_detected` / `device.drift_resolved` events
    * and assert the check read them. It no longer does: the check computes
    * "reported inventory, minus the image baseline, minus anything allowed" straight
-   * from `machines.installedPackages`, `machines.baselinePackages` and the manifest,
+   * from `devices.installedPackages`, `devices.baselinePackages` and the manifest,
    * through the same `buildPackagesView` the console's package table uses.
    *
    * Seeding events against the rewritten check did not merely fail — three of the six
@@ -74,114 +74,114 @@ describe("noUndeclaredSoftwareCheck", () => {
    * asserts a positive detection or a specific reason for its absence.
    */
   async function setInventory(
-    machineId: string,
+    deviceId: string,
     installedPackages: string[],
     baselinePackages: string[] = BASELINE,
   ) {
     await db
-      .update(machines)
+      .update(devices)
       .set({ installedPackages, baselinePackages })
-      .where(eq(machines.id, machineId));
+      .where(eq(devices.id, deviceId));
   }
 
-  /** Allow a package at machine scope — the other way drift resolves, alongside
+  /** Allow a package at device scope — the other way drift resolves, alongside
    * someone actually removing the software. */
-  async function allowPackage(machineId: string, packageName: string) {
-    await db.insert(machinePackages).values({
-      scopeType: "machine",
-      scopeId: machineId,
+  async function allowPackage(deviceId: string, packageName: string) {
+    await db.insert(devicePackages).values({
+      scopeType: "device",
+      scopeId: deviceId,
       packageName,
-      source: "machine",
+      source: "device",
     });
   }
 
   test("installed software nobody allowed -> finding carrying it", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "curl-extra"]);
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "curl-extra"]);
 
     const findings = await evaluate();
-    const finding = findings.find((f) => f.machineId === machine.id);
+    const finding = findings.find((f) => f.deviceId === device.id);
     expect(finding).toBeDefined();
     expect(finding?.checkId).toBe("no-undeclared-software");
     expect(finding?.detail).toEqual({ undeclaredPackages: ["curl-extra"] });
   });
 
   test("the same software, once allowed by the manifest -> no finding", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "curl-extra"]);
-    await allowPackage(machine.id, "curl-extra");
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "curl-extra"]);
+    await allowPackage(device.id, "curl-extra");
 
     const findings = await evaluate();
-    expect(findings.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(findings.find((f) => f.deviceId === device.id)).toBeUndefined();
   });
 
   test("dependencies of an allowed package -> no finding; an undeclared one -> finding", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "build-essential", "gcc", "make", "gh"]);
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "build-essential", "gcc", "make", "gh"]);
     await db
-      .update(machines)
+      .update(devices)
       .set({ manuallyInstalledPackages: [...BASELINE, "build-essential", "gh"] })
-      .where(eq(machines.id, machine.id));
-    await allowPackage(machine.id, "build-essential");
+      .where(eq(devices.id, device.id));
+    await allowPackage(device.id, "build-essential");
 
     const findings = await evaluate();
-    expect(findings.find((f) => f.machineId === machine.id)?.detail).toEqual({
+    expect(findings.find((f) => f.deviceId === device.id)?.detail).toEqual({
       undeclaredPackages: ["gh"],
     });
   });
 
   test("a part is allowed with its parent and flagged again once the parent goes", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "npm:playwright", "xvfb"]);
-    await allowPackage(machine.id, "npm:playwright");
-    await db.insert(machinePackages).values({
-      scopeType: "machine",
-      scopeId: machine.id,
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "npm:playwright", "xvfb"]);
+    await allowPackage(device.id, "npm:playwright");
+    await db.insert(devicePackages).values({
+      scopeType: "device",
+      scopeId: device.id,
       packageName: "xvfb",
       partOf: "npm:playwright",
-      source: "machine",
+      source: "device",
     });
 
-    expect((await evaluate()).find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect((await evaluate()).find((f) => f.deviceId === device.id)).toBeUndefined();
 
     await db
-      .delete(machinePackages)
+      .delete(devicePackages)
       .where(
         and(
-          eq(machinePackages.scopeId, machine.id),
-          eq(machinePackages.packageName, "npm:playwright"),
+          eq(devicePackages.scopeId, device.id),
+          eq(devicePackages.packageName, "npm:playwright"),
         ),
       );
-    expect((await evaluate()).find((f) => f.machineId === machine.id)?.detail).toEqual({
+    expect((await evaluate()).find((f) => f.deviceId === device.id)?.detail).toEqual({
       undeclaredPackages: ["npm:playwright", "xvfb"],
     });
   });
 
-  test("machine that has never reported an inventory -> no finding", async () => {
-    // Silence is not evidence of cleanliness. A machine that has told us nothing is
-    // the "machines are reporting" check's business, not this one's.
-    const machine = await makeMachine();
+  test("device that has never reported an inventory -> no finding", async () => {
+    // Silence is not evidence of cleanliness. A device that has told us nothing is
+    // the "devices are reporting" check's business, not this one's.
+    const device = await makeDevice();
 
     const findings = await evaluate();
-    expect(findings.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(findings.find((f) => f.deviceId === device.id)).toBeUndefined();
   });
 
-  test("archived machine with undeclared software -> no finding (gated out as not-live)", async () => {
-    const machine = await makeMachine({ state: "archived_restorable" });
-    await setInventory(machine.id, [...BASELINE, "curl-extra"]);
+  test("archived device with undeclared software -> no finding (gated out as not-live)", async () => {
+    const device = await makeDevice({ state: "archived_restorable" });
+    await setInventory(device.id, [...BASELINE, "curl-extra"]);
 
     const findings = await evaluate();
-    expect(findings.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(findings.find((f) => f.deviceId === device.id)).toBeUndefined();
   });
 
   test("software removed, then different software appears -> finding again", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "curl-extra"]);
-    await setInventory(machine.id, [...BASELINE]);
-    await setInventory(machine.id, [...BASELINE, "vim-extra"]);
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "curl-extra"]);
+    await setInventory(device.id, [...BASELINE]);
+    await setInventory(device.id, [...BASELINE, "vim-extra"]);
 
     const findings = await evaluate();
-    const finding = findings.find((f) => f.machineId === machine.id);
+    const finding = findings.find((f) => f.deviceId === device.id);
     expect(finding).toBeDefined();
     expect(finding?.detail).toEqual({ undeclaredPackages: ["vim-extra"] });
   });
@@ -194,22 +194,22 @@ describe("noUndeclaredSoftwareCheck", () => {
   // evaluates between each step so the state row is actually cleared while
   // the finding is resolved.
   test("closes and reopens across evaluations -> firstSeenAt resets, not the stale original", async () => {
-    const machine = await makeMachine();
-    await setInventory(machine.id, [...BASELINE, "curl-extra"]);
+    const device = await makeDevice();
+    await setInventory(device.id, [...BASELINE, "curl-extra"]);
 
     const opened = await evaluate();
-    const openedFinding = opened.find((f) => f.machineId === machine.id);
+    const openedFinding = opened.find((f) => f.deviceId === device.id);
     expect(openedFinding).toBeDefined();
     const firstSeenAt = openedFinding?.firstSeenAt;
 
-    await setInventory(machine.id, [...BASELINE]);
+    await setInventory(device.id, [...BASELINE]);
     const resolved = await evaluate();
-    expect(resolved.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(resolved.find((f) => f.deviceId === device.id)).toBeUndefined();
 
     await new Promise((resolve) => setTimeout(resolve, 10));
-    await setInventory(machine.id, [...BASELINE, "vim-extra"]);
+    await setInventory(device.id, [...BASELINE, "vim-extra"]);
     const reopened = await evaluate();
-    const reopenedFinding = reopened.find((f) => f.machineId === machine.id);
+    const reopenedFinding = reopened.find((f) => f.deviceId === device.id);
     expect(reopenedFinding).toBeDefined();
     expect(reopenedFinding?.firstSeenAt.getTime()).not.toBe(firstSeenAt?.getTime());
     expect(reopenedFinding?.firstSeenAt.getTime()).toBeGreaterThan(firstSeenAt?.getTime() ?? 0);

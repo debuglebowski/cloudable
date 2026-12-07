@@ -53,12 +53,12 @@ describe("accessRevokedOnOffboardingCheck", () => {
       const now = Date.now();
       const offboardedEvent = (personId: string, occurredAt: Date) => ({
         id: ulid(),
-        type: "machine.offboarded",
+        type: "device.offboarded",
         occurredAt,
         orgId: org.id,
         actorType: "person" as const,
         actorId: "admin-person",
-        machineId: null,
+        deviceId: null,
         correlationId: ulid(),
         schemaVersion: 1,
         payload: { previousOwnerId: personId, approvalId: ulid() },
@@ -86,7 +86,7 @@ describe("accessRevokedOnOffboardingCheck", () => {
         .values({
           orgId: org.id,
           personId: longAgoOffboarded.id,
-          machineScope: "all",
+          deviceScope: "all",
           fingerprint: "SHA256:stillvalid",
           // Must predate the 48h-ago offboarding event — see the file header comment.
           issuedAt: new Date(now - 72 * HOUR_MS),
@@ -100,7 +100,7 @@ describe("accessRevokedOnOffboardingCheck", () => {
       await db.insert(certificates).values({
         orgId: org.id,
         personId: recentlyOffboarded.id,
-        machineScope: "all",
+        deviceScope: "all",
         fingerprint: "SHA256:withingrace",
         expiresAt: new Date(now + 30 * 24 * HOUR_MS),
       });
@@ -110,7 +110,7 @@ describe("accessRevokedOnOffboardingCheck", () => {
       await db.insert(certificates).values({
         orgId: org.id,
         personId: revokedInTime.id,
-        machineScope: "all",
+        deviceScope: "all",
         fingerprint: "SHA256:revokedintime",
         expiresAt: new Date(now + 30 * 24 * HOUR_MS),
         revokedAt: new Date(now - 46 * HOUR_MS),
@@ -124,7 +124,7 @@ describe("accessRevokedOnOffboardingCheck", () => {
       await db.insert(certificates).values({
         orgId: org.id,
         personId: rehired.id,
-        machineScope: "all",
+        deviceScope: "all",
         fingerprint: "SHA256:rehired",
         issuedAt: new Date(now - 10 * HOUR_MS),
         expiresAt: new Date(now + 30 * 24 * HOUR_MS),
@@ -134,8 +134,8 @@ describe("accessRevokedOnOffboardingCheck", () => {
       expect(firstRun).toHaveLength(1);
       expect(firstRun[0]?.checkId).toBe(CHECK_ID);
       expect(firstRun[0]?.orgId).toBe(org.id);
-      // "all" scope can't be attributed to one machine.
-      expect(firstRun[0]?.machineId).toBeNull();
+      // "all" scope can't be attributed to one device.
+      expect(firstRun[0]?.deviceId).toBeNull();
       expect(firstRun[0]?.detail).toMatchObject({
         certificateId: stillValidCert.id,
         personId: longAgoOffboarded.id,

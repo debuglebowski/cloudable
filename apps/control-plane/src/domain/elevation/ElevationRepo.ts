@@ -2,11 +2,11 @@ import type { SettingRow } from "@cloudable/schema";
 import { Context, type Effect } from "effect";
 import type { Elevation, ElevationLevel, ElevationStatus } from "./types";
 
-export interface MachineRecord {
+export interface DeviceRecord {
   id: string;
   orgId: string;
   profileId: string | null;
-  /** The base the machine's profile extends, if any. Absent reads as none. */
+  /** The base the device's profile extends, if any. Absent reads as none. */
   baseProfileId?: string | null;
   ownerPersonId: string | null;
   /** For the owner-notification message (`../notify.ts`) — human-readable, unlike `id`. */
@@ -23,7 +23,7 @@ export interface PersonRecord {
 export interface InsertElevationValues {
   orgId: string;
   personId: string;
-  machineId: string;
+  deviceId: string;
   level: ElevationLevel;
   reason: string;
   approvalId: string;
@@ -53,10 +53,10 @@ export interface InsertNotificationArgs {
  * docker-compose Postgres instead.)
  */
 export interface ElevationRepo {
-  findMachine(machineId: string): Effect.Effect<MachineRecord | null, Error>;
+  findDevice(deviceId: string): Effect.Effect<DeviceRecord | null, Error>;
   findPerson(personId: string): Effect.Effect<PersonRecord | null, Error>;
   findElevation(elevationId: string): Effect.Effect<Elevation | null, Error>;
-  /** `scopeIds` narrows to just this org/profile/machine chain — not every org's rows for these keys. */
+  /** `scopeIds` narrows to just this org/profile/device chain — not every org's rows for these keys. */
   findSettingRows(
     keys: ReadonlyArray<string>,
     scopeIds: ReadonlyArray<string>,

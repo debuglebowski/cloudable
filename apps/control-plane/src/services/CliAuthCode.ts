@@ -10,7 +10,7 @@
 // here — a 60s TTL bounds exposure on its own, and each code is single-
 // purpose (one `issueCertificate` call), never a reusable session.
 //
-// Not the same secret as `JOIN_TOKEN_SECRET`: that signs machine-identity
+// Not the same secret as `JOIN_TOKEN_SECRET`: that signs device-identity
 // credentials, this signs person-identity ones — different purposes,
 // different blast radius if either leaks or rotates.
 // ---------------------------------------------------------------------------

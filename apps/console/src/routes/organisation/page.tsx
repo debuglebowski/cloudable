@@ -84,7 +84,7 @@ export function OrganisationPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">Organisation</h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Org-wide identity and defaults. Profiles and machines inherit these settings unless they
+          Org-wide identity and defaults. Profiles and devices inherit these settings unless they
           set their own.
         </p>
       </div>
@@ -159,7 +159,7 @@ export function OrganisationPage() {
             <CardHeader>
               <CardTitle>Logging</CardTitle>
               <CardDescription>
-                A profile or machine can set its own tier; cost follows.
+                A profile or device can set its own tier; cost follows.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
@@ -209,7 +209,7 @@ export function OrganisationPage() {
                 onOverride={() => setEditingRetentionLocation(true)}
               />
               <p className="pt-2 text-xs text-muted-foreground">
-                Single org-wide value — no per-machine variant. Residency changes are a DPA matter,
+                Single org-wide value — no per-device variant. Residency changes are a DPA matter,
                 not a toggle.
               </p>
             </CardContent>
@@ -239,7 +239,7 @@ export function OrganisationPage() {
             <CardHeader>
               <CardTitle>Nix</CardTitle>
               <CardDescription>
-                Which versions Nix packages install at, on every machine.
+                Which versions Nix packages install at, on every device.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col">

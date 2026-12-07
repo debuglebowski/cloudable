@@ -25,8 +25,8 @@ export interface CollapsibleSectionProps {
 /**
  * A chevron-toggle header over content, no card box/shadow of its own — distinct
  * from `Card` (components/ui/card.tsx), which is a self-contained panel rather
- * than a collapsible sub-section. Used by the Add Machine wizard's Review step
- * (`machines/add-machine-dialog.tsx`) for its three summary sections; wrap in a
+ * than a collapsible sub-section. Used by the Add Device wizard's Review step
+ * (`devices/add-device-dialog.tsx`) for its three summary sections; wrap in a
  * bordered `className` when a caller wants a boxed look instead of a borderless
  * nesting.
  */

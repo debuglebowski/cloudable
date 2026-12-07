@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 /**
  * Two settings that decide who can get in, both read from the environment at deploy time and
  * never from the console: whether email and password sign-in exists at all, and whether an admin
- * may ever reach a machine they do not own. Same re-import trick as `config.idp.test.ts`, since
+ * may ever reach a device they do not own. Same re-import trick as `config.idp.test.ts`, since
  * `config.ts` reads `process.env` once at module load.
  */
 const loadConfig = async (env: Record<string, string | undefined>) => {

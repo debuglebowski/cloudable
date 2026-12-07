@@ -1,6 +1,6 @@
 # Cloudable
 
-Persistent, governed cloud Linux machines. One per person, provisioned from identity, controlled by
+Persistent, governed cloud Linux devices. One per person, provisioned from identity, controlled by
 policy, evidenced for audit. Azure only. MIT.
 
 The buyer answers the auditor. This is not a developer productivity tool.
@@ -46,7 +46,7 @@ From a checkout:
 bun link --cwd apps/cli          # puts both `cloudable` and `cable` on PATH
 export CLOUDABLE_API_URL=https://cloudable.example.com
 cloudable login
-cloudable machines list
+cloudable devices list
 ```
 
 `cloudable login` opens your browser to sign in, with a password or your org's SSO, and comes back
@@ -65,5 +65,5 @@ sudo ln -s cloudable /usr/local/bin/cable
 Releases are built for Linux only. On macOS or Windows, use the checkout.
 
 `cloudable help` lists every command, `cloudable <command> --help` explains one, and
-`cloudable version` says which build you are on. `cloudable connect <machine>` opens a terminal on a
-machine; read `docs/access.md` for how that reaches it without any inbound port.
+`cloudable version` says which build you are on. `cloudable connect <device>` opens a terminal on a
+device; read `docs/access.md` for how that reaches it without any inbound port.

@@ -1,4 +1,4 @@
-import { machines, upgradeAttempts } from "@cloudable/schema";
+import { devices, upgradeAttempts } from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { ulid } from "ulid";
@@ -6,7 +6,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import type { ProvisioningError, SnapshotScope } from "../../services/ProvisioningService";
-import type { ArchiveDbError, MachineNotFoundError } from "../archive/errors";
+import type { ArchiveDbError, DeviceNotFoundError } from "../archive/errors";
 import { createSnapshot } from "../archive/snapshot";
 import { readMalwareProtection } from "../organisation/malware-protection";
 import { computeNextEligibleAt } from "./backoff";
@@ -17,7 +17,7 @@ import { UpgradeError, type UpgradeOutcome, type UpgradeResult, driftViewUrl } f
  * Transactional OS upgrade: reimage, remount the persistent volume, reinstall
  * declared packages. One button:
  *
- *   1. snapshot   — `createSnapshot(machineId, "upgrade")` (unit 15's real implementation,
+ *   1. snapshot   — `createSnapshot(deviceId, "upgrade")` (unit 15's real implementation,
  *                    `../archive/snapshot.ts` — `restoreSnapshot` below is still unit 18's own
  *                    stub at `./snapshot-port.ts`: unit 15's real `restoreSnapshot` is
  *                    person-initiated and approval-gated, which doesn't fit a system-triggered
@@ -32,35 +32,35 @@ import { UpgradeError, type UpgradeOutcome, type UpgradeResult, driftViewUrl } f
  *                    against — documented here since it's a deliberate
  *                    reading of a constrained interface, not the only
  *                    possible one.
- *   4. on success — update `machines.image`, emit `machine.reimaged`.
- *      on failure — restore the pre-upgrade snapshot; `machines.image` is
+ *   4. on success — update `devices.image`, emit `device.reimaged`.
+ *      on failure — restore the pre-upgrade snapshot; `devices.image` is
  *                    left untouched either way.
  *
  * Every attempt — success or any failure — records a row in
  * `upgrade_attempts` and pushes `nextEligibleAt` forward by a full backoff
- * interval (see `./backoff.ts`), so a persistently failing machine backs off
+ * interval (see `./backoff.ts`), so a persistently failing device backs off
  * instead of being retried every cycle. `isEligibleForUpgrade` is how a
  * future caller (e.g. a scheduler) checks that clock before calling
- * `upgradeMachine` again; `upgradeMachine` itself also enforces it.
+ * `upgradeDevice` again; `upgradeDevice` itself also enforces it.
  */
 
 const UPGRADE_ACTOR_ID = "control-plane:upgrade";
 
 /**
  * A safe, human-readable description of a `createSnapshot` failure for the
- * `failureReason` field — `ArchiveDbError` and `MachineNotFoundError` don't
- * share a common shape (`.reason` vs `.machineId`), so this reads whichever
+ * `failureReason` field — `ArchiveDbError` and `DeviceNotFoundError` don't
+ * share a common shape (`.reason` vs `.deviceId`), so this reads whichever
  * field is actually present rather than relying on `instanceof`/`_tag`
  * narrowing on `Schema.TaggedError` classes, which doesn't reliably narrow
  * a union through TS's control-flow analysis in this codebase's setup.
  */
 const describeSnapshotFailure = (
-  error: ArchiveDbError | MachineNotFoundError | ProvisioningError,
+  error: ArchiveDbError | DeviceNotFoundError | ProvisioningError,
 ): string => {
   const withReason = error as Partial<ArchiveDbError>;
   if (typeof withReason.reason === "string") return withReason.reason;
-  const withMachineId = error as Partial<MachineNotFoundError>;
-  return `machine ${withMachineId.machineId ?? "unknown"} not found`;
+  const withDeviceId = error as Partial<DeviceNotFoundError>;
+  return `device ${withDeviceId.deviceId ?? "unknown"} not found`;
 };
 
 interface LatestAttempt {
@@ -69,7 +69,7 @@ interface LatestAttempt {
 }
 
 const fetchLatestAttempt = (
-  machineId: string,
+  deviceId: string,
 ): Effect.Effect<LatestAttempt | undefined, UpgradeError, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -81,7 +81,7 @@ const fetchLatestAttempt = (
             nextEligibleAt: upgradeAttempts.nextEligibleAt,
           })
           .from(upgradeAttempts)
-          .where(eq(upgradeAttempts.machineId, machineId))
+          .where(eq(upgradeAttempts.deviceId, deviceId))
           .orderBy(desc(upgradeAttempts.attemptedAt))
           .limit(1),
       catch: (cause) => new UpgradeError({ reason: "db_error", cause }),
@@ -89,20 +89,20 @@ const fetchLatestAttempt = (
     return rows[0];
   });
 
-/** Whether `machineId` may be upgraded right now, per the backoff clock left by its most recent attempt (if any). */
-export const isEligibleForUpgrade = (machineId: string): Effect.Effect<boolean, UpgradeError, Db> =>
+/** Whether `deviceId` may be upgraded right now, per the backoff clock left by its most recent attempt (if any). */
+export const isEligibleForUpgrade = (deviceId: string): Effect.Effect<boolean, UpgradeError, Db> =>
   Effect.gen(function* () {
-    const latest = yield* fetchLatestAttempt(machineId);
+    const latest = yield* fetchLatestAttempt(deviceId);
     if (!latest) return true;
     return Date.now() >= latest.nextEligibleAt.getTime();
   });
 
 /**
- * `machines.image` and the `upgrade_attempts` row that records the success
+ * `devices.image` and the `upgrade_attempts` row that records the success
  * must land atomically — otherwise a crash between the two would leave the
  * image changed with no ledger entry, and `isEligibleForUpgrade` would
- * (wrongly) report the machine as never having been attempted. The
- * `machine.reimaged` event is deliberately published AFTER this commits,
+ * (wrongly) report the device as never having been attempted. The
+ * `device.reimaged` event is deliberately published AFTER this commits,
  * not inside it: `EventBus` resolves its own `Db` handle rather than
  * accepting a transaction, so it can't participate in the same transaction
  * without changing that shared service's interface. Ordering it after means
@@ -111,7 +111,7 @@ export const isEligibleForUpgrade = (machineId: string): Effect.Effect<boolean, 
  */
 const applySuccessAtomically = (params: {
   orgId: string;
-  machineId: string;
+  deviceId: string;
   previousImage: string;
   targetImage: string;
   previousConsecutiveFailures: number;
@@ -129,15 +129,15 @@ const applySuccessAtomically = (params: {
       try: () =>
         db.transaction(async (tx) => {
           await tx
-            .update(machines)
+            .update(devices)
             .set({ image: params.targetImage, lastVerifiedAt: params.now })
-            .where(eq(machines.id, params.machineId));
+            .where(eq(devices.id, params.deviceId));
 
           const [inserted] = await tx
             .insert(upgradeAttempts)
             .values({
               orgId: params.orgId,
-              machineId: params.machineId,
+              deviceId: params.deviceId,
               previousImage: params.previousImage,
               targetImage: params.targetImage,
               outcome: "success",
@@ -162,7 +162,7 @@ const applySuccessAtomically = (params: {
 
 interface RecordAttemptParams {
   orgId: string;
-  machineId: string;
+  deviceId: string;
   previousImage: string;
   targetImage: string;
   outcome: UpgradeOutcome;
@@ -189,7 +189,7 @@ const recordAttempt = (
           .insert(upgradeAttempts)
           .values({
             orgId: params.orgId,
-            machineId: params.machineId,
+            deviceId: params.deviceId,
             previousImage: params.previousImage,
             targetImage: params.targetImage,
             outcome: params.outcome,
@@ -214,8 +214,8 @@ const recordAttempt = (
     return { id: row.id, nextEligibleAt };
   });
 
-export const upgradeMachine = (
-  machineId: string,
+export const upgradeDevice = (
+  deviceId: string,
   targetImage: string,
   scope: SnapshotScope = "full",
   /** The person who asked. Their id goes on the events; omitted, the actor is the system. */
@@ -230,31 +230,31 @@ export const upgradeMachine = (
     const eventBus = yield* EventBus;
     const provisioning = yield* ProvisioningServiceTag;
 
-    const machineRows = yield* Effect.tryPromise({
-      try: () => db.select().from(machines).where(eq(machines.id, machineId)).limit(1),
+    const deviceRows = yield* Effect.tryPromise({
+      try: () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
       catch: (cause) => new UpgradeError({ reason: "db_error", cause }),
     });
-    const machine = machineRows[0];
-    if (!machine) {
+    const device = deviceRows[0];
+    if (!device) {
       return yield* Effect.fail(
-        new UpgradeError({ reason: "machine_not_found", cause: machineId }),
+        new UpgradeError({ reason: "device_not_found", cause: deviceId }),
       );
     }
-    if (machine.state === "stopped") {
-      return yield* Effect.fail(new UpgradeError({ reason: "machine_stopped", cause: machineId }));
+    if (device.state === "stopped") {
+      return yield* Effect.fail(new UpgradeError({ reason: "device_stopped", cause: deviceId }));
     }
 
     // KNOWN LIMITATION: this is a read of the latest attempt, not a lock —
-    // two concurrent `upgradeMachine` calls for the SAME machine (a retried
+    // two concurrent `upgradeDevice` calls for the SAME device (a retried
     // request racing the original, or a future scheduler firing alongside a
     // manual trigger) can both read "eligible" before either has inserted
     // its own attempt row, and both proceed. Closing this fully needs either
-    // a per-machine advisory lock (tricky to get right against a pooled
+    // a per-device advisory lock (tricky to get right against a pooled
     // connection — the lock and its release must land on the same physical
-    // connection) or a per-machine job queue upstream of this function.
+    // connection) or a per-device job queue upstream of this function.
     // Out of scope for this unit; flagged for whichever unit builds the
     // scheduler that becomes the primary caller.
-    const latestAttempt = yield* fetchLatestAttempt(machineId);
+    const latestAttempt = yield* fetchLatestAttempt(deviceId);
     const now = new Date();
     if (latestAttempt && now.getTime() < latestAttempt.nextEligibleAt.getTime()) {
       return yield* Effect.fail(
@@ -263,12 +263,12 @@ export const upgradeMachine = (
     }
     const previousConsecutiveFailures = latestAttempt?.consecutiveFailures ?? 0;
 
-    const previousImage = machine.image;
-    const orgId = machine.orgId;
+    const previousImage = device.image;
+    const orgId = device.orgId;
     const correlationId = ulid();
 
     // --- 1. snapshot -----------------------------------------------------
-    // `quiesce: false` — the machine has to stay up until `reimage` replaces it, so this
+    // `quiesce: false` — the device has to stay up until `reimage` replaces it, so this
     // copy is crash-consistent rather than quiesced. `scope` decides whether the OS disk
     // is copied alongside the persistent one; "full" is the default because it is what
     // makes an upgrade undoable, and it is the caller's call, not this function's.
@@ -277,12 +277,12 @@ export const upgradeMachine = (
     // is the point of the whole change: a pre-upgrade snapshot that did not happen must
     // never be followed by a reimage that deletes the OS disk.
     const snapshotOutcome = yield* Effect.either(
-      createSnapshot(machineId, "upgrade", undefined, undefined, { scope, quiesce: false }),
+      createSnapshot(deviceId, "upgrade", undefined, undefined, { scope, quiesce: false }),
     );
     if (snapshotOutcome._tag === "Left") {
       const attempt = yield* recordAttempt({
         orgId,
-        machineId,
+        deviceId,
         previousImage,
         targetImage,
         outcome: "aborted",
@@ -293,14 +293,14 @@ export const upgradeMachine = (
       });
       return {
         outcome: "aborted",
-        machineId,
+        deviceId,
         attemptId: attempt.id,
         previousImage,
         currentImage: previousImage,
         targetImage,
         snapshotId: null,
         nextEligibleAt: attempt.nextEligibleAt,
-        driftUrl: driftViewUrl(machineId),
+        driftUrl: driftViewUrl(deviceId),
         failureReason: `pre-upgrade snapshot failed: ${describeSnapshotFailure(snapshotOutcome.left)}`,
       } satisfies UpgradeResult;
     }
@@ -310,14 +310,14 @@ export const upgradeMachine = (
     const malwareProtection = yield* readMalwareProtection(orgId);
     const reimageOutcome = yield* Effect.either(
       provisioning.reimage({
-        machineId,
+        deviceId,
         orgId,
-        provider: machine.provider,
-        region: machine.region,
-        sizeSku: machine.sizeSku,
+        provider: device.provider,
+        region: device.region,
+        sizeSku: device.sizeSku,
         targetImage,
         malwareProtection,
-        externalId: machine.externalResourceId,
+        externalId: device.externalResourceId,
       }),
     );
 
@@ -327,7 +327,7 @@ export const upgradeMachine = (
       failureReason = `reimage failed: ${reimageOutcome.left.reason}`;
     } else {
       const reconcileOutcome = yield* Effect.either(
-        provisioning.reconcile(machineId, machine.provider, machine.externalResourceId),
+        provisioning.reconcile(deviceId, device.provider, device.externalResourceId),
       );
       if (reconcileOutcome._tag === "Left") {
         failureReason = `verification call failed: ${reconcileOutcome.left.reason}`;
@@ -338,11 +338,11 @@ export const upgradeMachine = (
 
     if (!failureReason) {
       // --- success ---------------------------------------------------------
-      // `machines.image` and the attempt ledger row commit atomically — see
+      // `devices.image` and the attempt ledger row commit atomically — see
       // `applySuccessAtomically`'s doc comment.
       const attempt = yield* applySuccessAtomically({
         orgId,
-        machineId,
+        deviceId,
         previousImage,
         targetImage,
         previousConsecutiveFailures,
@@ -353,12 +353,12 @@ export const upgradeMachine = (
       yield* eventBus
         .publish([
           {
-            type: "machine.reimaged",
+            type: "device.reimaged",
             payload: { previousImage, currentImage: targetImage },
             occurredAt: now,
             orgId,
             ...actor,
-            machineId,
+            deviceId,
             correlationId,
             schemaVersion: 1,
             // `EventBus.publish` assigns fresh values for both of these on
@@ -373,7 +373,7 @@ export const upgradeMachine = (
 
       return {
         outcome: "success",
-        machineId,
+        deviceId,
         attemptId: attempt.id,
         previousImage,
         currentImage: targetImage,
@@ -386,7 +386,7 @@ export const upgradeMachine = (
     // --- 4. roll back --------------------------------------------------------
     const restoreOutcome = yield* Effect.either(
       restoreSnapshot(snapshot.id, "full", {
-        targetMachineId: machineId,
+        targetMachineId: deviceId,
         approvalId: null,
         reason: `automatic rollback of failed upgrade to ${targetImage}: ${failureReason}`,
       }),
@@ -402,12 +402,12 @@ export const upgradeMachine = (
       restoreOutcome._tag === "Right"
         ? failureReason
         : restoreOutcome.left.reason === "not_implemented"
-          ? `${failureReason}; NOT rolled back - automatic rollback is not built yet, so the machine is on ${targetImage} and needs manual attention`
+          ? `${failureReason}; NOT rolled back - automatic rollback is not built yet, so the device is on ${targetImage} and needs manual attention`
           : `${failureReason}; rollback also failed: ${restoreOutcome.left.reason}`;
 
     const attempt = yield* recordAttempt({
       orgId,
-      machineId,
+      deviceId,
       previousImage,
       targetImage,
       outcome,
@@ -420,14 +420,14 @@ export const upgradeMachine = (
 
     return {
       outcome,
-      machineId,
+      deviceId,
       attemptId: attempt.id,
       previousImage,
       currentImage: previousImage,
       targetImage,
       snapshotId: snapshot.id,
       nextEligibleAt: attempt.nextEligibleAt,
-      driftUrl: driftViewUrl(machineId),
+      driftUrl: driftViewUrl(deviceId),
       failureReason: detail,
       // `exactOptionalPropertyTypes` treats an explicit `undefined` as
       // different from an absent key — spread it in only when it has a

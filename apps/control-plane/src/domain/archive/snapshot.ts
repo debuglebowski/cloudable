@@ -1,4 +1,4 @@
-import { machines, snapshots } from "@cloudable/schema";
+import { devices, snapshots } from "@cloudable/schema";
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { type Context, Effect } from "effect";
 import { ulid } from "ulid";
@@ -13,7 +13,7 @@ import { ArchiveDbError, InvalidLegalHoldReasonError } from "./errors";
 import { SYSTEM_ACTOR, makeEnvelope } from "./events";
 import { ensureInspectionFilesystem, releaseInspection } from "./inspection-registry";
 import { resolveRetentionDays } from "./org-policy";
-import { type MachineRow, dbTry, fetchMachine, fetchSnapshot } from "./queries";
+import { type DeviceRow, dbTry, fetchDevice, fetchSnapshot } from "./queries";
 
 export type SnapshotTrigger = "archive" | "upgrade" | "manual";
 export type SnapshotRow = typeof snapshots.$inferSelect;
@@ -33,15 +33,15 @@ const publishOrDie = <A>(
   );
 
 /**
- * What the snapshot will actually store, from the machine's own last measurement of its
- * filesystems (`machines.volumeUsage`, written by the agent's report).
+ * What the snapshot will actually store, from the device's own last measurement of its
+ * filesystems (`devices.volumeUsage`, written by the agent's report).
  *
  * This is the number a person means by "how big is the snapshot", and the number the
  * provider bills: a full snapshot is charged on used data, not on the size of the disk
  * it came from. `sizeBytes` alongside it is the provisioned size, which is identical on
- * every machine in the fleet and therefore tells you nothing about any of them.
+ * every device in the fleet and therefore tells you nothing about any of them.
  *
- * `undefined` when the machine never reported a measurement, or reported only the half
+ * `undefined` when the device never reported a measurement, or reported only the half
  * this scope does not cover. Never a zero standing in for "unknown" — a snapshot that
  * reports 0 bytes because nobody looked is the same class of lie as one that reports
  * 64 GiB because nobody looked.
@@ -66,7 +66,7 @@ const measuredUsedBytes = (volumeUsage: unknown, scope: SnapshotScope): number |
 /**
  * Reads what the copied filesystem itself says it holds, straight out of its superblock.
  *
- * The fallback when no agent measurement exists — which was every snapshot of a machine
+ * The fallback when no agent measurement exists — which was every snapshot of a device
  * whose agent is old, gone, or never reported. Those rows had `usedBytes` null, so the
  * console fell back to the PROVISIONED size and showed "64.0 GiB max" for a disk holding
  * 1.56 GiB. A ceiling, in the place a person reads a size, forty times too big.
@@ -79,7 +79,7 @@ const measuredUsedBytes = (volumeUsage: unknown, scope: SnapshotScope): number |
  */
 const measureFromSnapshot = (
   snapshotId: string,
-  provider: MachineRow["provider"],
+  provider: DeviceRow["provider"],
   disks: ReadonlyArray<CapturedDisk>,
 ): Effect.Effect<number | undefined, never, ProvisioningServiceTag> => {
   // Only the persistent disk is readable (no partition-table parser for the OS disk), so
@@ -103,37 +103,37 @@ const measureFromSnapshot = (
 };
 
 /**
- * Captures a point-in-time snapshot of a machine's volume data. NOT its desired state or
+ * Captures a point-in-time snapshot of a device's volume data. NOT its desired state or
  * configuration, despite `docs/spec.md` describing a snapshot as holding both — nothing
  * captures those, which is why `containsConfig` is written `false` and a `mode: "config"`
- * restore refuses. Region is inherited from the machine's own region.
+ * restore refuses. Region is inherited from the device's own region.
  * `retentionDays` comes from org policy (`resolveSetting()`, default 30,
  * org-configurable — see `org-policy.ts`); `expiresAt` is computed from it. Emits
  * `snapshot.created`.
  *
  * `correlationId` defaults to a fresh ULID for a standalone call (`trigger: "manual"`
  * or `"upgrade"`) but should be passed through by a caller that is itself part of a
- * larger operation (`archiveMachine` passes its own correlation id, so `snapshot.created`
- * and `machine.archived` are linked as one operation).
+ * larger operation (`archiveDevice` passes its own correlation id, so `snapshot.created`
+ * and `device.archived` are linked as one operation).
  *
  * Signature is exact and load-bearing — units 16 (offboarding) and 18 (upgrade
  * transactionality) call this directly. Do not add required parameters.
  *
- * `knownMachine` is a purely-internal optimization: a caller that already fetched the
- * machine row (e.g. `archiveMachine`, right before calling this) can pass it to skip a
+ * `knownDevice` is a purely-internal optimization: a caller that already fetched the
+ * device row (e.g. `archiveDevice`, right before calling this) can pass it to skip a
  * redundant `SELECT`. External callers should omit it — it is not part of the stable
  * contract the doc comment above refers to.
  *
  * `options` is the fifth parameter rather than two more positionals, so the exact
  * four-argument contract above keeps working untouched. It carries the two things only
- * the caller can know: which disks to capture, and whether the machine can be stopped
+ * the caller can know: which disks to capture, and whether the device can be stopped
  * first (an archive can; an upgrade cannot — see `SnapshotDescriptor.quiesce`).
  *
  * THIS NOW ACTUALLY TAKES A SNAPSHOT. Until this change the function inserted a row and
  * nothing else — it never called `ProvisioningService`, this file did not even import
  * it, and every row was stamped with one hardcoded 32 GiB. Production ended up with six
  * "restorable" snapshots standing against two real Azure objects, and an upgrade that
- * deleted a machine's OS disk immediately after recording a backup of it that had never
+ * deleted a device's OS disk immediately after recording a backup of it that had never
  * been taken.
  */
 /**
@@ -169,10 +169,10 @@ const rollbackCapturedDisks = (
   );
 
 export const createSnapshot = (
-  machineId: string,
+  deviceId: string,
   trigger: SnapshotTrigger,
   correlationId: string = ulid(),
-  knownMachine?: MachineRow,
+  knownDevice?: DeviceRow,
   options?: { scope?: SnapshotScope; quiesce?: boolean },
 ) =>
   Effect.gen(function* () {
@@ -180,30 +180,30 @@ export const createSnapshot = (
     const eventBus = yield* EventBus;
     const provisioning = yield* ProvisioningServiceTag;
 
-    const machine = knownMachine ?? (yield* fetchMachine(machineId));
-    const retentionDays = yield* resolveRetentionDays(machine.orgId, machineId);
+    const device = knownDevice ?? (yield* fetchDevice(deviceId));
+    const retentionDays = yield* resolveRetentionDays(device.orgId, deviceId);
     const scope = options?.scope ?? "full";
 
     // Copy the disks BEFORE writing the row, so a row only ever exists for a copy that
-    // was actually made. A provider failure propagates: `archiveMachine` already fails
-    // on ProvisioningError, and `upgradeMachine` wraps this in Effect.either and aborts
-    // the upgrade without touching the machine — which is the right answer, because a
+    // was actually made. A provider failure propagates: `archiveDevice` already fails
+    // on ProvisioningError, and `upgradeDevice` wraps this in Effect.either and aborts
+    // the upgrade without touching the device — which is the right answer, because a
     // pre-upgrade snapshot that did not happen must never be followed by a reimage.
     //
-    // "not_found" is the one tolerated reason: a machine whose infrastructure is already
+    // "not_found" is the one tolerated reason: a device whose infrastructure is already
     // gone genuinely has nothing to copy, and that must not block archiving the record.
     // It is recorded as what it is — a snapshot naming no disks — rather than papered
     // over with a plausible-looking size.
     // Minted here, not left to the column default, so the provider can put it in the
     // resource name it creates. A provider name derived only from the disk is the same
-    // name every time, and the second snapshot of a machine overwrites the first.
+    // name every time, and the second snapshot of a device overwrites the first.
     const snapshotId = crypto.randomUUID();
 
     const captured = yield* provisioning
       .snapshot({
-        machineId,
-        provider: machine.provider,
-        externalId: machine.externalResourceId,
+        deviceId,
+        provider: device.provider,
+        externalId: device.externalResourceId,
         scope,
         snapshotId,
         quiesce: options?.quiesce ?? false,
@@ -225,11 +225,11 @@ export const createSnapshot = (
     //
     // `tapErrorCause`, not `tapError`, so an unexpected defect compensates too — a leak is
     // just as permanent either way. The original error still propagates untouched; callers
-    // like `upgradeMachine` depend on seeing it.
+    // like `upgradeDevice` depend on seeing it.
     const snapshot = yield* Effect.gen(function* () {
       const measuredFromDisk =
-        measuredUsedBytes(machine.volumeUsage, scope) === undefined
-          ? yield* measureFromSnapshot(snapshotId, machine.provider, captured.disks)
+        measuredUsedBytes(device.volumeUsage, scope) === undefined
+          ? yield* measureFromSnapshot(snapshotId, device.provider, captured.disks)
           : undefined;
 
       const now = new Date();
@@ -241,49 +241,49 @@ export const createSnapshot = (
             .insert(snapshots)
             .values({
               id: snapshotId,
-              orgId: machine.orgId,
-              machineId,
+              orgId: device.orgId,
+              deviceId,
               trigger,
-              region: machine.region,
+              region: device.region,
               // The real total the provider reported, and the ids to aim a restore or an
               // expiry deletion at. Both were previously a hardcoded placeholder and
               // nothing at all, respectively.
               sizeBytes: captured.sizeBytes,
-              // The agent's own measurement first: it saw the live machine and covers every
-              // disk in scope. Reading the copy is the fallback, and covers the machines
+              // The agent's own measurement first: it saw the live device and covers every
+              // disk in scope. Reading the copy is the fallback, and covers the devices
               // whose agent never reported at all.
-              usedBytes: measuredUsedBytes(machine.volumeUsage, scope) ?? measuredFromDisk ?? null,
+              usedBytes: measuredUsedBytes(device.volumeUsage, scope) ?? measuredFromDisk ?? null,
               scope,
               capturedDisks: [...captured.disks],
               // False when the provider copied nothing, so the console stops labelling an
               // empty record as holding data.
               containsData: captured.disks.length > 0,
               // FALSE, because nothing captures configuration. This was hardcoded `true`
-              // on the reasoning that "the machine's desired state lives in this database,
-              // not on either disk" — but the database holds the state the machine has
+              // on the reasoning that "the device's desired state lives in this database,
+              // not on either disk" — but the database holds the state the device has
               // NOW, not the state it had when the snapshot was taken, and a restore from
               // that is not a restore. Every snapshot in production has been claiming to
               // hold configuration that was never recorded anywhere.
               //
-              // `docs/spec.md` does say a snapshot should hold "volume data plus machine
+              // `docs/spec.md` does say a snapshot should hold "volume data plus device
               // desired state and configuration". The gap is the capture, not this flag:
               // serialise the resolved settings and manifest into the row and this becomes
               // a real `true`, and `mode: "config"` becomes buildable with it.
               containsConfig: false,
               retentionDays,
               expiresAt,
-              // A machine under legal hold (`machines.legalHold`) must produce a
+              // A device under legal hold (`devices.legalHold`) must produce a
               // snapshot that is ALSO under hold — otherwise the hold is silently
-              // defeated the moment the machine is archived (invariant: "Retention
+              // defeated the moment the device is archived (invariant: "Retention
               // is honoured" fails when a snapshot outlives its retention window
               // without a legal hold — a snapshot that never inherited the hold in
-              // the first place would incorrectly pass that check). The machine
+              // the first place would incorrectly pass that check). The device
               // itself carries no hold *reason*, only the boolean flag, so the
               // inherited reason is a fixed, honest statement of provenance rather
               // than fabricating detail the source of truth never had.
-              legalHold: machine.legalHold,
-              legalHoldReason: machine.legalHold
-                ? "Inherited from machine legal hold at archive time"
+              legalHold: device.legalHold,
+              legalHoldReason: device.legalHold
+                ? "Inherited from device legal hold at archive time"
                 : null,
             })
             .returning(),
@@ -298,18 +298,18 @@ export const createSnapshot = (
       return row;
     }).pipe(
       Effect.tapErrorCause(() =>
-        rollbackCapturedDisks(provisioning, machine.provider, captured.disks, snapshotId),
+        rollbackCapturedDisks(provisioning, device.provider, captured.disks, snapshotId),
       ),
     );
 
     yield* publishOrDie(
       eventBus.publish([
         {
-          ...makeEnvelope({ orgId: machine.orgId, machineId, correlationId, ...SYSTEM_ACTOR }),
+          ...makeEnvelope({ orgId: device.orgId, deviceId, correlationId, ...SYSTEM_ACTOR }),
           type: "snapshot.created",
           payload: {
             trigger,
-            region: machine.region,
+            region: device.region,
             sizeBytes: snapshot.sizeBytes ?? 0,
             scope,
           },
@@ -352,7 +352,7 @@ export const setLegalHold = (snapshotId: string, orgId: string, reason: string) 
         {
           ...makeEnvelope({
             orgId: snapshot.orgId,
-            machineId: snapshot.machineId,
+            deviceId: snapshot.deviceId,
             correlationId: ulid(),
             ...SYSTEM_ACTOR,
           }),
@@ -389,7 +389,7 @@ export const clearLegalHold = (snapshotId: string, orgId: string, reason: string
         {
           ...makeEnvelope({
             orgId: snapshot.orgId,
-            machineId: snapshot.machineId,
+            deviceId: snapshot.deviceId,
             correlationId: ulid(),
             ...SYSTEM_ACTOR,
           }),
@@ -453,7 +453,7 @@ export const computeExpirySweepCandidates = (now: Date = new Date(), orgId?: str
  * a deletion. Restore is genuinely unavailable for them either way: the control plane
  * cannot name the data to restore from it any more than it can to delete it.
  *
- * The record itself (id, machine, timestamps) is never touched beyond `expiredAt` —
+ * The record itself (id, device, timestamps) is never touched beyond `expiredAt` —
  * "the record and full audit history persist permanently" per spec.
  */
 export const expireOverdueSnapshots = (
@@ -468,29 +468,29 @@ export const expireOverdueSnapshots = (
     if (candidates.length === 0) return 0;
 
     // `computeExpirySweepCandidates` is shared with compliance check #5 and returns
-    // snapshot columns only; the provider lives on the machine. Fetched in one query
+    // snapshot columns only; the provider lives on the device. Fetched in one query
     // here rather than by widening that shared primitive for this caller alone.
-    const machineIds = [...new Set(candidates.map((snapshot) => snapshot.machineId))];
+    const deviceIds = [...new Set(candidates.map((snapshot) => snapshot.deviceId))];
     const providerRows = yield* dbTry(
       () =>
         db
-          .select({ id: machines.id, provider: machines.provider })
-          .from(machines)
-          .where(inArray(machines.id, machineIds)),
+          .select({ id: devices.id, provider: devices.provider })
+          .from(devices)
+          .where(inArray(devices.id, deviceIds)),
       "select_expiry_sweep_providers",
     );
     const providerFor = new Map(providerRows.map((row) => [row.id, row.provider]));
 
     let expired = 0;
     for (const snapshot of candidates) {
-      const provider = providerFor.get(snapshot.machineId);
+      const provider = providerFor.get(snapshot.deviceId);
       if (!provider) {
-        // The machine row is gone but its snapshot is not (invariant 6 archives machines
+        // The device row is gone but its snapshot is not (invariant 6 archives devices
         // rather than deleting them, so this is a real anomaly). Without a provider there
         // is nothing to dispatch a delete to, and expiring the row would claim a deletion
         // that could not have been attempted.
         yield* Effect.logError(
-          `expiry: snapshot ${snapshot.id} has no machine row (${snapshot.machineId}); cannot delete its disks`,
+          `expiry: snapshot ${snapshot.id} has no device row (${snapshot.deviceId}); cannot delete its disks`,
         );
         continue;
       }
@@ -526,7 +526,7 @@ export const expireOverdueSnapshots = (
           {
             ...makeEnvelope({
               orgId: snapshot.orgId,
-              machineId: snapshot.machineId,
+              deviceId: snapshot.deviceId,
               correlationId: ulid(),
               ...SYSTEM_ACTOR,
             }),
@@ -582,13 +582,13 @@ export const detectMissingSnapshotData = (
           .select({
             id: snapshots.id,
             orgId: snapshots.orgId,
-            machineId: snapshots.machineId,
+            deviceId: snapshots.deviceId,
             capturedDisks: snapshots.capturedDisks,
             expiresAt: snapshots.expiresAt,
-            provider: machines.provider,
+            provider: devices.provider,
           })
           .from(snapshots)
-          .innerJoin(machines, eq(snapshots.machineId, machines.id))
+          .innerJoin(devices, eq(snapshots.deviceId, devices.id))
           .where(and(isNull(snapshots.expiredAt), isNull(snapshots.dataMissingAt))),
       "select_snapshot_integrity_candidates",
     );
@@ -625,7 +625,7 @@ export const detectMissingSnapshotData = (
           {
             ...makeEnvelope({
               orgId: row.orgId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               correlationId: row.id,
               ...SYSTEM_ACTOR,
             }),

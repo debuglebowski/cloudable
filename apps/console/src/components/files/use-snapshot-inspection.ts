@@ -4,14 +4,14 @@ import { ApiError, apiGet, apiGetBytes, apiPost } from "@/lib/api-client";
 // The snapshot half of the file browser's transport.
 //
 // `useFileSession` next door opens a websocket to a tunnel daemon on a live
-// machine. There is no daemon here and no machine — the control plane reads the
+// device. There is no daemon here and no device — the control plane reads the
 // disk snapshot itself — so this is plain HTTP, one request per operation.
 //
 // It satisfies the same `FileSession` shape on purpose, so `FileBrowser` can be
 // pointed at either without knowing which. The differences show up as honest
 // refusals rather than as a different component: `upload` cannot succeed
 // because a snapshot has no write path at all, so it returns the same
-// `{ ok: false }` shape a live machine would use for a refused write, and the
+// `{ ok: false }` shape a live device would use for a refused write, and the
 // browser renders it the way it renders any other failure.
 // ---------------------------------------------------------------------------
 import type { FsFailureReason, FsOp, FsResult } from "@cloudable/contracts";

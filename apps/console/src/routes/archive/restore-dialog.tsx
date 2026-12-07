@@ -11,7 +11,7 @@ import {
   type RestoreTarget,
   useRestoreSnapshot,
 } from "@/api/archive";
-import { listMachines, machinesKeys } from "@/api/machines";
+import { listDevices, devicesKeys } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { ARCHIVED_MACHINE_STATES } from "@/routes/machines/machine-state";
+import { ARCHIVED_DEVICE_STATES } from "@/routes/devices/device-state";
 
 interface RestoreModeOption {
   mode: RestoreMode;
@@ -78,7 +78,7 @@ const RESTORE_MODE_OPTIONS: RestoreModeOption[] = [
   {
     mode: "config",
     label: "Config only",
-    description: "Restore machine desired state and configuration. Volume data is not restored.",
+    description: "Restore device desired state and configuration. Volume data is not restored.",
     badgeVariant: approvalBadgeVariantFor("config"),
     icon: ShieldCheck,
     unavailable: "Snapshots do not capture configuration, so there is nothing to restore from.",
@@ -95,7 +95,7 @@ const RESTORE_MODE_OPTIONS: RestoreModeOption[] = [
   },
 ];
 
-type TargetKind = "new_machine" | "existing_machine";
+type TargetKind = "new_device" | "existing_device";
 
 export interface RestoreDialogProps {
   snapshot: ArchivedSnapshot;
@@ -107,8 +107,8 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
   const destroyAckId = useId();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<RestoreMode>("data");
-  const [targetKind, setTargetKind] = useState<TargetKind>("new_machine");
-  const [newMachineName, setNewMachineName] = useState("");
+  const [targetKind, setTargetKind] = useState<TargetKind>("new_device");
+  const [newDeviceName, setNewDeviceName] = useState("");
   const [confirmDestroys, setConfirmDestroys] = useState(false);
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -122,19 +122,19 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
     queryFn: listPeople,
     enabled: open,
   });
-  const machinesQuery = useQuery({
-    queryKey: machinesKeys.list(),
-    queryFn: listMachines,
+  const devicesQuery = useQuery({
+    queryKey: devicesKeys.list(),
+    queryFn: listDevices,
     enabled: open,
   });
 
-  const targetMachine = machinesQuery.data?.find((m) => m.id === snapshot.machineId);
+  const targetDevice = devicesQuery.data?.find((m) => m.id === snapshot.deviceId);
   // Unknown counts as live. Overwriting something we cannot see the state of is the case
   // that deserves the extra confirmation, not the one that skips it.
-  const targetIsLive = targetMachine ? !ARCHIVED_MACHINE_STATES.has(targetMachine.state) : true;
+  const targetIsLive = targetDevice ? !ARCHIVED_DEVICE_STATES.has(targetDevice.state) : true;
   // A snapshot goes back to its own owner and nobody else; the control plane refuses any other
-  // person. A machine with no owner (its person was offboarded) cannot be restored to anyone.
-  const ownerPersonId = targetMachine?.ownerPersonId ?? "";
+  // person. A device with no owner (its person was offboarded) cannot be restored to anyone.
+  const ownerPersonId = targetDevice?.ownerPersonId ?? "";
   const ownerEmail =
     peopleQuery.data?.find((person) => person.id === ownerPersonId)?.email ?? ownerPersonId;
 
@@ -144,10 +144,10 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
   // "Requested by" is the signed-in session, not a picker (server derives it).
   const requiresAck = mode === "full";
   const modeUnavailable = RESTORE_MODE_OPTIONS.find((o) => o.mode === mode)?.unavailable;
-  // Overwriting a machine that still has a data disk destroys what is on it, so the
-  // acknowledgement is required — exactly as the server requires it. An archived machine
+  // Overwriting a device that still has a data disk destroys what is on it, so the
+  // acknowledgement is required — exactly as the server requires it. An archived device
   // has nothing left to lose and needs none.
-  const needsDestroyAck = targetKind === "existing_machine" && targetIsLive;
+  const needsDestroyAck = targetKind === "existing_device" && targetIsLive;
   const canProceed =
     reason.trim().length > 0 &&
     !modeUnavailable &&
@@ -157,8 +157,8 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
 
   function reset() {
     setMode("data");
-    setTargetKind("new_machine");
-    setNewMachineName("");
+    setTargetKind("new_device");
+    setNewDeviceName("");
     setConfirmDestroys(false);
     setReason("");
     setAcknowledged(false);
@@ -181,15 +181,15 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
       return;
     }
     const target: RestoreTarget =
-      targetKind === "new_machine"
+      targetKind === "new_device"
         ? {
-            kind: "new_machine",
+            kind: "new_device",
             ownerPersonId,
-            ...(newMachineName.trim() ? { name: newMachineName.trim() } : {}),
+            ...(newDeviceName.trim() ? { name: newDeviceName.trim() } : {}),
           }
         : {
-            kind: "existing_machine",
-            machineId: snapshot.machineId,
+            kind: "existing_device",
+            deviceId: snapshot.deviceId,
             ...(needsDestroyAck ? { confirmDestroysData: true } : {}),
           };
     restore.mutate(
@@ -216,7 +216,7 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
       </DialogTrigger>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Restore {snapshot.machineName}</DialogTitle>
+          <DialogTitle>Restore {snapshot.deviceName}</DialogTitle>
           <DialogDescription>
             Snapshot from {new Date(snapshot.createdAt).toLocaleDateString()} ·{" "}
             {snapshot.region ?? "no region"}. Every restore writes an event, whichever mode is
@@ -232,20 +232,20 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
             onValueChange={(value) => setTargetKind(value as TargetKind)}
           >
             <RadioGroupPrimitive.Item
-              value="new_machine"
+              value="new_device"
               className={cn(
                 "flex flex-col gap-1.5 rounded-md border p-3 text-left transition-colors",
                 "border-border hover:bg-muted/50",
                 "data-[state=checked]:border-primary data-[state=checked]:bg-accent data-[state=checked]:hover:bg-accent",
               )}
             >
-              <span className="text-sm font-medium">Into a new machine</span>
+              <span className="text-sm font-medium">Into a new device</span>
               <p className="text-xs text-muted-foreground">
-                Provisions a machine with this snapshot's /home. Nothing existing is touched.
+                Provisions a device with this snapshot's /home. Nothing existing is touched.
               </p>
             </RadioGroupPrimitive.Item>
             <RadioGroupPrimitive.Item
-              value="existing_machine"
+              value="existing_device"
               className={cn(
                 "flex flex-col gap-1.5 rounded-md border p-3 text-left transition-colors",
                 "border-border hover:bg-muted/50",
@@ -253,33 +253,33 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
               )}
             >
               <span className="flex items-center justify-between gap-2 text-sm font-medium">
-                Onto {snapshot.machineName}
+                Onto {snapshot.deviceName}
                 {targetIsLive && <Badge variant="destructive">Destroys current data</Badge>}
               </span>
               <p className="text-xs text-muted-foreground">
                 {targetIsLive
-                  ? "This machine is still running. Its current /home is destroyed and replaced."
-                  : "This machine is archived — its disks are already gone, so nothing is lost."}
+                  ? "This device is still running. Its current /home is destroyed and replaced."
+                  : "This device is archived — its disks are already gone, so nothing is lost."}
               </p>
             </RadioGroupPrimitive.Item>
           </RadioGroupPrimitive.Root>
         )}
 
-        {!confirmingFull && targetKind === "new_machine" && (
+        {!confirmingFull && targetKind === "new_device" && (
           <div className="flex flex-col gap-3 rounded-md border border-border p-3">
             <div className="flex flex-col gap-1.5">
               <Label>Owner</Label>
-              {machinesQuery.isLoading ? (
+              {devicesQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">Loading…</p>
               ) : ownerPersonId ? (
                 <p className="text-sm">{ownerEmail}</p>
               ) : (
                 <p className="text-sm text-destructive">
-                  This machine has no owner, so its snapshot cannot be restored to anyone.
+                  This device has no owner, so its snapshot cannot be restored to anyone.
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                A snapshot goes back to the machine's own owner. It is never restored to a different
+                A snapshot goes back to the device's own owner. It is never restored to a different
                 person.
               </p>
             </div>
@@ -287,8 +287,8 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
               <Label htmlFor="restore-new-name">Name</Label>
               <Input
                 id="restore-new-name"
-                value={newMachineName}
-                onChange={(e) => setNewMachineName(e.target.value)}
+                value={newDeviceName}
+                onChange={(e) => setNewDeviceName(e.target.value)}
                 placeholder="Leave blank to auto-generate"
               />
             </div>
@@ -344,7 +344,7 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
               onCheckedChange={(checked) => setConfirmDestroys(checked === true)}
             />
             <Label htmlFor={destroyAckId} className="font-normal text-destructive">
-              I understand this destroys {snapshot.machineName}'s current /home and replaces it with
+              I understand this destroys {snapshot.deviceName}'s current /home and replaces it with
               this snapshot's. This requires dual approval.
             </Label>
           </div>
@@ -373,7 +373,7 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
               onCheckedChange={(checked) => setAcknowledged(checked === true)}
             />
             <Label htmlFor={ackId} className="font-normal text-drift">
-              I understand this reattaches secret bindings to the restored machine. Secret bindings
+              I understand this reattaches secret bindings to the restored device. Secret bindings
               are never reattached silently.
             </Label>
           </div>
@@ -383,7 +383,7 @@ export function RestoreDialog({ snapshot }: RestoreDialogProps) {
           <div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/5 p-3 text-sm">
             <p className="font-medium text-destructive">Final confirmation — full restore</p>
             <p className="text-muted-foreground">
-              Restoring <strong>{snapshot.machineName}</strong> with data, configuration, and secret
+              Restoring <strong>{snapshot.deviceName}</strong> with data, configuration, and secret
               bindings. This requires dual approval and cannot be undone silently.
             </p>
             <p className="text-xs text-muted-foreground">Reason on file: "{reason.trim()}"</p>

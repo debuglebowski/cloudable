@@ -35,13 +35,13 @@ export const SSH_CA_KEY_ID = "ssh-ca";
 /** ~8h validity window. */
 export const CERTIFICATE_TTL_SECONDS = 8 * 60 * 60;
 
-export type MachineScope = "all" | ReadonlyArray<string>;
+export type DeviceScope = "all" | ReadonlyArray<string>;
 
 export interface IssueCertificateInput {
   orgId: string;
   personId: string;
   osUser: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
   /** Raw 32-byte Ed25519 point of the caller's ephemeral keypair — not SSH-wire-framed, not a private key. */
   subjectPublicKeyRaw: Uint8Array;
   /**
@@ -62,7 +62,7 @@ export interface IssuedCertificate {
 export interface CertificateRow {
   id: string;
   personId: string;
-  machineScope: MachineScope;
+  deviceScope: DeviceScope;
   fingerprint: string;
   issuedAt: Date;
   expiresAt: Date;
@@ -70,7 +70,7 @@ export interface CertificateRow {
   revokedReason: string | null;
 }
 
-const serializeMachineScope = (scope: MachineScope): string =>
+const serializeDeviceScope = (scope: DeviceScope): string =>
   typeof scope === "string" ? scope : scope.join(",");
 
 /**
@@ -124,7 +124,7 @@ export class SshCaService extends Effect.Service<SshCaService>()("SshCaService",
           keyId: `cloudable:${input.personId}`,
           validPrincipals: [input.osUser],
           // Small backdate to tolerate clock skew between the control plane and the
-          // machine verifying the certificate.
+          // device verifying the certificate.
           validAfter: BigInt(Math.floor(now.getTime() / 1000) - 60),
           validBefore: BigInt(Math.floor(expiresAt.getTime() / 1000)),
           extensions: [{ name: "permit-pty" }],
@@ -147,7 +147,7 @@ export class SshCaService extends Effect.Service<SshCaService>()("SshCaService",
               .values({
                 orgId: input.orgId,
                 personId: input.personId,
-                machineScope: input.machineScope,
+                deviceScope: input.deviceScope,
                 fingerprint,
                 issuedAt: now,
                 expiresAt,
@@ -170,13 +170,13 @@ export class SshCaService extends Effect.Service<SshCaService>()("SshCaService",
               orgId: input.orgId,
               actorType: "person",
               actorId: input.personId,
-              machineId: null,
+              deviceId: null,
               correlationId: certificateId,
               schemaVersion: 1,
               payload: {
                 principal: input.osUser,
                 expiresAt: expiresAt.toISOString(),
-                machineScope: serializeMachineScope(input.machineScope),
+                deviceScope: serializeDeviceScope(input.deviceScope),
               },
             },
           ])
@@ -228,7 +228,7 @@ export class SshCaService extends Effect.Service<SshCaService>()("SshCaService",
               orgId: input.orgId,
               actorType: "person",
               actorId: row.personId,
-              machineId: null,
+              deviceId: null,
               correlationId: input.certificateId,
               schemaVersion: 1,
               payload: { certificateId: input.certificateId, reason: input.reason },
@@ -253,7 +253,7 @@ export class SshCaService extends Effect.Service<SshCaService>()("SshCaService",
           rows.map((row) => ({
             id: row.id,
             personId: row.personId,
-            machineScope: row.machineScope as MachineScope,
+            deviceScope: row.deviceScope as DeviceScope,
             fingerprint: row.fingerprint,
             issuedAt: row.issuedAt,
             expiresAt: row.expiresAt,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * One-off reconciliation: managed-disk snapshots in the machines resource group that no
+ * One-off reconciliation: managed-disk snapshots in the devices resource group that no
  * `snapshots` row names.
  *
  * The expiry sweep now deletes every id in `snapshots.capturedDisks` before marking a row
@@ -21,7 +21,7 @@
  * across every row, expired or not, every org. Legal hold is irrelevant here: a held
  * snapshot's row still names its disks, so it is referenced and never an orphan.
  *
- * NO EVENTS ARE WRITTEN. An orphan has no row, so it has no org and no machine, and the
+ * NO EVENTS ARE WRITTEN. An orphan has no row, so it has no org and no device, and the
  * event envelope requires both — there is nothing to attach an audit record to, which is
  * the same fact that makes it an orphan. The script's own output IS the record: capture
  * it, because a deletion that leaves no trace anywhere is exactly the thing this codebase
@@ -49,7 +49,7 @@
  *   bun run --cwd apps/control-plane scripts/find-orphaned-snapshots.ts --apply | tee orphans.log
  *
  * DATABASE_URL must point at the control plane's database, and AZURE_SUBSCRIPTION_ID at
- * the subscription holding the machines. Azure credentials come from
+ * the subscription holding the devices. Azure credentials come from
  * `DefaultAzureCredential`, the same as the adapter.
  */
 import { ComputeManagementClient } from "@azure/arm-compute";
@@ -69,7 +69,7 @@ const flag = (name: string): string | undefined => {
 /** Hours. A snapshot younger than this may simply not have had its row written yet —
  * `createSnapshot` calls the provider and then inserts, so there is a real window. */
 const newerThanHours = Number(flag("--newer-than") ?? "24");
-const resourceGroup = flag("--resource-group") ?? config.azureMachinesResourceGroup;
+const resourceGroup = flag("--resource-group") ?? config.azureDevicesResourceGroup;
 
 /**
  * Names this system mints: `namesFor` produces a `cldm`-prefixed base, `snapshotOf`

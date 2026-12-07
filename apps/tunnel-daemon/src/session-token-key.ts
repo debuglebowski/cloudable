@@ -7,7 +7,7 @@
 // would make a network call per attach a real bottleneck otherwise.
 //
 // Not `apiRequest` (http-client.ts) — that's documented pre-attestation-only
-// (uses `config.machineToken`). This call authenticates with the daemon's
+// (uses `config.deviceToken`). This call authenticates with the daemon's
 // own real bearer session from `attest()`, same convention as apps/agent's
 // poll/report (raw `fetch` with an explicit `Authorization` header, not the
 // pre-attest helper).
@@ -55,7 +55,7 @@ async function fetchSessionTokenPublicKey(
  * Returns the cached public key if it's less than an hour old, otherwise fetches a fresh
  * one and caches it. `bearerToken` is the daemon's own attested session (`attestation.ts`'s
  * `attest()`), not a per-session credential — this call is authenticated as the daemon's
- * machine identity, same as every other control-plane call it makes.
+ * device identity, same as every other control-plane call it makes.
  */
 export async function getSessionTokenPublicKey(
   bearerToken: string,

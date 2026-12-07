@@ -1,7 +1,7 @@
-import { MACHINE_OS_USER } from "@cloudable/contracts";
+import { DEVICE_OS_USER } from "@cloudable/contracts";
 // ---------------------------------------------------------------------------
 // Snapshot inspection: opening, using and closing a read-only session over an
-// archived machine's persistent disk.
+// archived device's persistent disk.
 //
 // The shape to keep in mind is that THE GATE RUNS ON EVERY OPERATION, not only
 // at open. A session is a row and a cached handle; it is not a capability. So
@@ -25,11 +25,11 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import type { ProvisioningError, ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { DISK_MOUNT_PATH, type SnapshotFilesystem } from "../../snapshot-fs/ext4/filesystem";
-import { resolveAccessMethodsEnabled } from "../machine/settings";
+import { resolveAccessMethodsEnabled } from "../device/settings";
 import {
   ArchiveDbError,
   InspectionSessionNotFoundError,
-  type MachineNotFoundError,
+  type DeviceNotFoundError,
   SnapshotDiskNotReadableError,
   SnapshotEmptyError,
   SnapshotExpiredError,
@@ -39,28 +39,28 @@ import {
 import { makeEnvelope } from "./events";
 import { isAuthorizedToInspectSnapshot } from "./inspect-authorization";
 import { ensureInspectionFilesystem, releaseInspection } from "./inspection-registry";
-import { type MachineRow, dbTry, fetchMachine, fetchSnapshot } from "./queries";
+import { type DeviceRow, dbTry, fetchDevice, fetchSnapshot } from "./queries";
 import type { SnapshotRow } from "./snapshot";
 import { capturedNothing, getSnapshotSubState, restoreUnavailableReason } from "./sub-state";
 
 /** How long an inspection may stay open without being re-opened. Longer than the tunnel's
  * 15 minutes because nothing is holding a socket or a process on the other end — the cost
- * of a long session here is a cached handle, not a live connection to a machine. */
+ * of a long session here is a cached handle, not a live connection to a device. */
 export const INSPECTION_TTL_MS = 30 * 60 * 1000;
 
-/** Where a browser should start. The machine's own home directory, not the disk root. */
-export const INSPECTION_ROOT_PATH = `${DISK_MOUNT_PATH}/${MACHINE_OS_USER}`;
+/** Where a browser should start. The device's own home directory, not the disk root. */
+export const INSPECTION_ROOT_PATH = `${DISK_MOUNT_PATH}/${DEVICE_OS_USER}`;
 
 export interface OpenInspectionResult {
   sessionId: string;
   snapshotId: string;
-  machineId: string;
+  deviceId: string;
   rootPath: string;
   expiresAt: Date;
 }
 
 /** Everything opening or using an inspection can fail with. `SnapshotNotFoundError` and
- * `MachineNotFoundError` are in here because a cross-org read reports as not-found, and
+ * `DeviceNotFoundError` are in here because a cross-org read reports as not-found, and
  * callers map the whole set to status codes in one place. */
 type InspectionError =
   | SnapshotEmptyError
@@ -68,7 +68,7 @@ type InspectionError =
   | SnapshotInspectionDeniedError
   | SnapshotDiskNotReadableError
   | SnapshotNotFoundError
-  | MachineNotFoundError
+  | DeviceNotFoundError
   | ArchiveDbError;
 
 /**
@@ -76,7 +76,7 @@ type InspectionError =
  *
  * `kind: "data"` is the volume mounted at /home. The OS disk is deliberately not read in
  * v1: it carries a partition table this build has no parser for, and it holds the part of
- * a machine that is rebuilt from an image rather than the part that cannot be recreated.
+ * a device that is rebuilt from an image rather than the part that cannot be recreated.
  */
 const persistentDiskOf = (snapshot: SnapshotRow): CapturedDisk | undefined =>
   snapshot.capturedDisks.find((disk) => disk.kind === "data");
@@ -95,7 +95,7 @@ const authorizeInspection = (input: {
   orgId: string;
   personId: string;
 }): Effect.Effect<
-  { snapshot: SnapshotRow; machine: MachineRow; disk: CapturedDisk },
+  { snapshot: SnapshotRow; device: DeviceRow; disk: CapturedDisk },
   InspectionError,
   Db
 > =>
@@ -136,13 +136,13 @@ const authorizeInspection = (input: {
       );
     }
 
-    const machine = yield* fetchMachine(snapshot.machineId, input.orgId);
+    const device = yield* fetchDevice(snapshot.deviceId, input.orgId);
 
     const db = yield* Db;
     const accessMethods = yield* resolveAccessMethodsEnabled(db, {
-      orgId: machine.orgId,
-      profileId: machine.profileId,
-      machineId: machine.id,
+      orgId: device.orgId,
+      profileId: device.profileId,
+      deviceId: device.id,
     }).pipe(
       Effect.mapError((cause) => new ArchiveDbError({ reason: `settings: ${cause.reason}` })),
     );
@@ -151,15 +151,15 @@ const authorizeInspection = (input: {
       return yield* Effect.fail(
         new SnapshotInspectionDeniedError({
           snapshotId: snapshot.id,
-          reason: "Snapshot inspection is turned off for this machine.",
+          reason: "Snapshot inspection is turned off for this device.",
         }),
       );
     }
 
     const authorized = yield* isAuthorizedToInspectSnapshot(db, {
       personId: input.personId,
-      machineId: machine.id,
-      ownerPersonId: machine.ownerPersonId,
+      deviceId: device.id,
+      ownerPersonId: device.ownerPersonId,
     }).pipe(Effect.mapError((cause) => new ArchiveDbError({ reason: `elevations: ${cause}` })));
 
     if (!authorized) {
@@ -170,17 +170,17 @@ const authorizeInspection = (input: {
           // there is nothing to ask for inside Cloudable, so it says that instead.
           reason:
             config.adminAccessPolicy === "never"
-              ? machine.ownerPersonId === null
-                ? "This machine's owner was offboarded, so nobody can look at its snapshots in Cloudable."
-                : "Only the machine's owner can look at its snapshots."
-              : machine.ownerPersonId === null
-                ? "This machine's owner was cleared when they were offboarded, so nobody owns it. Request elevated access to it (file recovery is enough), and an approver has to grant that before you can look."
-                : "You do not own this machine. Request elevated access to it (file recovery is enough), and an approver has to grant that before you can look.",
+              ? device.ownerPersonId === null
+                ? "This device's owner was offboarded, so nobody can look at its snapshots in Cloudable."
+                : "Only the device's owner can look at its snapshots."
+              : device.ownerPersonId === null
+                ? "This device's owner was cleared when they were offboarded, so nobody owns it. Request elevated access to it (file recovery is enough), and an approver has to grant that before you can look."
+                : "You do not own this device. Request elevated access to it (file recovery is enough), and an approver has to grant that before you can look.",
         }),
       );
     }
 
-    return { snapshot, machine, disk };
+    return { snapshot, device, disk };
   });
 
 /** Opens a session, recording it the way every other kind of session is recorded. */
@@ -203,7 +203,7 @@ export const openInspection = (input: {
             {
               ...makeEnvelope({
                 orgId: input.orgId,
-                machineId: null,
+                deviceId: null,
                 correlationId: input.snapshotId,
                 actorType: "person",
                 actorId: input.personId,
@@ -222,14 +222,14 @@ export const openInspection = (input: {
           .insert(sessions)
           .values({
             orgId: input.orgId,
-            machineId: authorized.machine.id,
+            deviceId: authorized.device.id,
             personId: input.personId,
             method: "snapshot_files",
             snapshotId: authorized.snapshot.id,
             // The OS user whose files these were. Recorded for the same reason a live
             // session records it — "whose home directory is this" — and NOT as an
             // identity anything runs as: nothing runs here. See `filesystem.ts`.
-            osUser: MACHINE_OS_USER,
+            osUser: DEVICE_OS_USER,
             startedAt: now,
             // No token: nothing downstream verifies one. A snapshot inspection never
             // reaches a tunnel daemon, so there is nothing to sign a claim for.
@@ -253,13 +253,13 @@ export const openInspection = (input: {
         {
           ...makeEnvelope({
             orgId: input.orgId,
-            machineId: authorized.machine.id,
+            deviceId: authorized.device.id,
             correlationId: sessionId,
             actorType: "person",
             actorId: input.personId,
           }),
           type: "access.session_started",
-          payload: { method: "snapshot_files", osUser: MACHINE_OS_USER },
+          payload: { method: "snapshot_files", osUser: DEVICE_OS_USER },
         },
       ])
       .pipe(
@@ -271,7 +271,7 @@ export const openInspection = (input: {
     return {
       sessionId,
       snapshotId: authorized.snapshot.id,
-      machineId: authorized.machine.id,
+      deviceId: authorized.device.id,
       rootPath: INSPECTION_ROOT_PATH,
       expiresAt: new Date(now.getTime() + INSPECTION_TTL_MS),
     };
@@ -288,7 +288,7 @@ const denialReasonOf = (error: InspectionError): string => {
     case "SnapshotInspectionDeniedError":
       return "elevation_required";
     case "SnapshotNotFoundError":
-    case "MachineNotFoundError":
+    case "DeviceNotFoundError":
       return "not_found";
     default:
       return "lookup_failed";
@@ -298,7 +298,7 @@ const denialReasonOf = (error: InspectionError): string => {
 interface LiveSession {
   id: string;
   snapshotId: string;
-  machineId: string;
+  deviceId: string;
   startedAt: Date;
 }
 
@@ -316,7 +316,7 @@ const requireLiveSession = (input: {
           .select({
             id: sessions.id,
             snapshotId: sessions.snapshotId,
-            machineId: sessions.machineId,
+            deviceId: sessions.deviceId,
             startedAt: sessions.startedAt,
           })
           .from(sessions)
@@ -346,7 +346,7 @@ const requireLiveSession = (input: {
     return {
       id: row.id,
       snapshotId: row.snapshotId,
-      machineId: row.machineId,
+      deviceId: row.deviceId,
       startedAt: row.startedAt,
     };
   });
@@ -377,7 +377,7 @@ export const inspectionFilesystem = (input: {
 
     return yield* ensureInspectionFilesystem({
       sessionId: session.id,
-      provider: authorized.machine.provider,
+      provider: authorized.device.provider,
       disk: authorized.disk,
     }).pipe(
       // A snapshot row can name a disk the provider no longer has. That is a real state
@@ -428,7 +428,7 @@ export const closeInspection = (input: {
             ),
           )
           .returning({
-            machineId: sessions.machineId,
+            deviceId: sessions.deviceId,
             startedAt: sessions.startedAt,
           }),
       "end_inspection_session",
@@ -446,7 +446,7 @@ export const closeInspection = (input: {
         {
           ...makeEnvelope({
             orgId: input.orgId,
-            machineId: row.machineId,
+            deviceId: row.deviceId,
             correlationId: input.sessionId,
             ...input.actor,
           }),

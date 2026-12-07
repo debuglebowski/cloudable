@@ -19,7 +19,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   "org.setting_changed": {
     tier: 1,
     description:
-      "An org- or machine-level default setting was changed. An org package edit (key `package:<name>`) includes the package's `setting`. The Ensure retry wait is key `packages.ensureRetryHours`. The nixpkgs commit `nix:` packages install from is key `packages.nix.snapshot`.",
+      "An org- or device-level default setting was changed. An org package edit (key `package:<name>`) includes the package's `setting`. The Ensure retry wait is key `packages.ensureRetryHours`. The nixpkgs commit `nix:` packages install from is key `packages.nix.snapshot`.",
   },
   "org.integration_connected": {
     tier: 1,
@@ -89,31 +89,31 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
       "Roles from the identity provider were switched on, off, or remapped. Switching on or remapping ended every human session and credential.",
   },
 
-  // --- profile --- (tier 1: a profile change reaches every machine on it)
+  // --- profile --- (tier 1: a profile change reaches every device on it)
   "profile.created": {
     tier: 1,
     description:
-      "An admin created a profile: a named set of settings machines link to. Carries any creation fields it sets (provider, region, size, image), which of them it locks (`providerLocked` and so on), and the base it extends (`baseProfileId`), if any.",
+      "An admin created a profile: a named set of settings devices link to. Carries any creation fields it sets (provider, region, size, image), which of them it locks (`providerLocked` and so on), and the base it extends (`baseProfileId`), if any.",
   },
   "profile.updated": {
     tier: 1,
     description:
-      "An admin changed a profile's name, description, creation fields or their locks. An unlocked creation field is a starting value and can change at any time; existing machines do not change. A locked one can change only while no machine that is not archived uses the profile.",
+      "An admin changed a profile's name, description, creation fields or their locks. An unlocked creation field is a starting value and can change at any time; existing devices do not change. A locked one can change only while no device that is not archived uses the profile.",
   },
   "profile.setting_changed": {
     tier: 1,
     description:
-      "A setting or package on a profile changed. Every machine on the profile that has not overridden it follows. A package edit has key `package:<name>` and includes the package's `setting`.",
+      "A setting or package on a profile changed. Every device on the profile that has not overridden it follows. A package edit has key `package:<name>` and includes the package's `setting`.",
   },
   "profile.archived": {
     tier: 1,
     description:
-      "An admin archived a profile. No new machine can use it; machines already on it keep reading their settings from it. A profile that others extend cannot be archived.",
+      "An admin archived a profile. No new device can use it; devices already on it keep reading their settings from it. A profile that others extend cannot be archived.",
   },
   "profile.base_changed": {
     tier: 1,
     description:
-      "An admin set the base profile a profile extends, changed it, or cleared it. Machines on the profile then resolve their settings, packages and creation fields through the new base. Null means none.",
+      "An admin set the base profile a profile extends, changed it, or cleared it. Devices on the profile then resolve their settings, packages and creation fields through the new base. Null means none.",
   },
   "org.apt_repository_added": {
     tier: 1,
@@ -125,150 +125,150 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
     description:
       "An approved apt repository was removed after its approval. Packages installed from it stay installed.",
   },
-  "machine.apt_repository_configured": {
+  "device.apt_repository_configured": {
     tier: 1,
-    description: "The agent reported an approved apt repository in place on the machine.",
+    description: "The agent reported an approved apt repository in place on the device.",
   },
-  "machine.apt_repository_removed": {
+  "device.apt_repository_removed": {
     tier: 1,
-    description: "The agent reported an approved apt repository gone from the machine.",
+    description: "The agent reported an approved apt repository gone from the device.",
   },
-  "machine.resized": {
+  "device.resized": {
     tier: 1,
     description:
-      "A machine was moved to a new size after its `machine_resize` approval. Carries `fromSize`, `toSize` and `approvalId`. Disks and identity stay.",
+      "A device was moved to a new size after its `device_resize` approval. Carries `fromSize`, `toSize` and `approvalId`. Disks and identity stay.",
   },
-  "machine.resize_failed": {
+  "device.resize_failed": {
     tier: 1,
     description:
-      "An approved resize did not happen; the machine keeps its old size. Carries the provider's reason.",
+      "An approved resize did not happen; the device keeps its old size. Carries the provider's reason.",
   },
-  "machine.profile_assigned": {
+  "device.profile_assigned": {
     tier: 1,
     description:
-      "An admin moved a machine to another profile, or off one. The machine's settings now resolve through the new profile.",
+      "An admin moved a device to another profile, or off one. The device's settings now resolve through the new profile.",
   },
 
-  // --- machine --- (tier 1 by default; setting_changed/state_reported/
+  // --- device --- (tier 1 by default; setting_changed/state_reported/
   // reconciled are tier 2, routine operational updates)
-  "machine.created": {
+  "device.created": {
     tier: 1,
     description:
-      "A machine was declared with a name, region, size, and image, and the profile it was created on, if any.",
+      "A device was declared with a name, region, size, and image, and the profile it was created on, if any.",
   },
-  "machine.provisioned": {
+  "device.provisioned": {
     tier: 1,
-    description: "A machine finished provisioning and has a cloud resource.",
+    description: "A device finished provisioning and has a cloud resource.",
   },
-  "machine.provisioning_failed": {
+  "device.provisioning_failed": {
     tier: 1,
-    description: "A machine failed to provision at a given stage.",
+    description: "A device failed to provision at a given stage.",
   },
-  "machine.owner_assigned": {
+  "device.owner_assigned": {
     tier: 1,
-    description: "A machine was assigned to a person owner.",
+    description: "A device was assigned to a person owner.",
   },
-  "machine.owner_cleared": {
+  "device.owner_cleared": {
     tier: 1,
-    description: "A machine's owner was cleared.",
+    description: "A device's owner was cleared.",
   },
-  "machine.started": {
-    tier: 1,
-    description:
-      "A machine was started. Its owner or an admin started a stopped machine, or a restart brought it back.",
-  },
-  "machine.stopped": {
+  "device.started": {
     tier: 1,
     description:
-      "A machine was stopped by a user, policy, or offboarding. When a person stops it, the machine is deallocated: no compute cost, disks stay. A restart also records one, followed by `machine.started`.",
+      "A device was started. Its owner or an admin started a stopped device, or a restart brought it back.",
   },
-  "machine.stop_failed": {
+  "device.stopped": {
     tier: 1,
     description:
-      "A person asked to stop a machine and the provider refused. The machine keeps running. Carries the provider's reason.",
+      "A device was stopped by a user, policy, or offboarding. When a person stops it, the device is deallocated: no compute cost, disks stay. A restart also records one, followed by `device.started`.",
   },
-  "machine.start_failed": {
+  "device.stop_failed": {
     tier: 1,
     description:
-      "A person asked to start a stopped machine and the provider refused. It stays stopped. Carries the provider's reason.",
+      "A person asked to stop a device and the provider refused. The device keeps running. Carries the provider's reason.",
   },
-  "machine.reimaged": {
+  "device.start_failed": {
     tier: 1,
-    description: "A machine's image was replaced with a different image.",
+    description:
+      "A person asked to start a stopped device and the provider refused. It stays stopped. Carries the provider's reason.",
   },
-  "machine.setting_changed": {
+  "device.reimaged": {
+    tier: 1,
+    description: "A device's image was replaced with a different image.",
+  },
+  "device.setting_changed": {
     tier: 2,
     description:
-      "A machine-level setting was changed, overriding a profile or org default. Package manifest edits (key `package:<name>`) are exempt from tier filtering and always recorded, so per-machine manifest history survives on a tier-1 org the way org-level history already did. A package edit's `previous` and `current` include its `setting` (`allowed`, `ensure_installed` or `ensure_latest`).",
+      "A device-level setting was changed, overriding a profile or org default. Package manifest edits (key `package:<name>`) are exempt from tier filtering and always recorded, so per-device manifest history survives on a tier-1 org the way org-level history already did. A package edit's `previous` and `current` include its `setting` (`allowed`, `ensure_installed` or `ensure_latest`).",
   },
-  "machine.offboarded": {
+  "device.offboarded": {
     tier: 1,
-    description: "A machine was offboarded from its previous owner under approval.",
+    description: "A device was offboarded from its previous owner under approval.",
   },
-  "machine.archived": {
+  "device.archived": {
     tier: 1,
-    description: "A machine was archived with a final snapshot and retention window.",
+    description: "A device was archived with a final snapshot and retention window.",
   },
-  "machine.state_reported": {
+  "device.state_reported": {
     tier: 2,
-    description: "The agent reported observed machine state that changed since the last report.",
+    description: "The agent reported observed device state that changed since the last report.",
   },
-  "machine.drift_detected": {
+  "device.drift_detected": {
     tier: 1,
     description:
-      "Undeclared packages, open ports or apt sources were detected on a machine. An apt source counts when neither Ubuntu nor the org's approved repositories explain it.",
+      "Undeclared packages, open ports or apt sources were detected on a device. An apt source counts when neither Ubuntu nor the org's approved repositories explain it.",
   },
-  "machine.drift_resolved": {
+  "device.drift_resolved": {
     tier: 1,
-    description: "Detected drift was removed from a machine under approval.",
+    description: "Detected drift was removed from a device under approval.",
   },
-  "machine.reconciled": {
+  "device.reconciled": {
     tier: 2,
     description:
       "Reconciliation removed undeclared software or settings to close a gap with desired state.",
   },
-  "machine.first_seen": {
+  "device.first_seen": {
     tier: 1,
-    description: "The control agent contacted the control plane for the first time on a machine.",
+    description: "The control agent contacted the control plane for the first time on a device.",
   },
-  // Tier 1, all three. Software arriving on or leaving a governed machine is
+  // Tier 1, all three. Software arriving on or leaving a governed device is
   // the question an auditor is here to ask, and a tier-2 event is one
   // logging-tier setting away from never being written at all.
-  "machine.package_action_requested": {
+  "device.package_action_requested": {
     tier: 1,
     description:
-      "A package install or removal was queued for a machine. Either a person asked for it (actor `person`), or a package set to Ensure installed or Ensure latest version required it (actor `system`). An Ensure install carries `trigger` (the setting), `ensureReason` (`missing`, `outdated` or `pin_mismatch`), `fromVersion` and `toVersion`.",
+      "A package install or removal was queued for a device. Either a person asked for it (actor `person`), or a package set to Ensure installed or Ensure latest version required it (actor `system`). An Ensure install carries `trigger` (the setting), `ensureReason` (`missing`, `outdated` or `pin_mismatch`), `fromVersion` and `toVersion`.",
   },
-  "machine.package_action_completed": {
+  "device.package_action_completed": {
     tier: 1,
-    description: "A package install or removal completed on a machine.",
+    description: "A package install or removal completed on a device.",
   },
-  "machine.package_action_failed": {
+  "device.package_action_failed": {
     tier: 1,
     description:
-      "A package install or removal failed on a machine, or was collected by the agent and never reported back.",
+      "A package install or removal failed on a device, or was collected by the agent and never reported back.",
   },
   // Tier 1: scan results are the evidence for the vulnerability-management control, and
-  // installing the scanner is a change to a governed machine. Neither may be filtered out.
-  "machine.vulnerability_scan_completed": {
+  // installing the scanner is a change to a governed device. Neither may be filtered out.
+  "device.vulnerability_scan_completed": {
     tier: 1,
     description:
-      "A vulnerability scan of a machine finished. Carries counts and the new Critical and High CVE ids; the findings themselves are current state, not events.",
+      "A vulnerability scan of a device finished. Carries counts and the new Critical and High CVE ids; the findings themselves are current state, not events.",
   },
-  "machine.vulnerability_scan_failed": {
+  "device.vulnerability_scan_failed": {
     tier: 1,
     description:
-      "A vulnerability scan of a machine started and produced no findings, with the reason (for example the vulnerability database was unreachable).",
+      "A vulnerability scan of a device started and produced no findings, with the reason (for example the vulnerability database was unreachable).",
   },
-  "machine.agent_update": {
+  "device.agent_update": {
     tier: 1,
     description:
       "Agent release update attempted, confirmed by check-in, failed or rolled back. Includes old/new versions and bundled release identity.",
   },
-  "machine.scanner_installed": {
+  "device.scanner_installed": {
     tier: 1,
     description:
-      "The vulnerability scanner, or one of its scan tools (cargo-auditable, vulnix; field `scanner`), was installed on a machine, or replaced by another version. An admin asked for it by turning scanning on for the org, or for the tools by setting the scan scope to `os_and_tools`.",
+      "The vulnerability scanner, or one of its scan tools (cargo-auditable, vulnix; field `scanner`), was installed on a device, or replaced by another version. An admin asked for it by turning scanning on for the org, or for the tools by setting the scan scope to `os_and_tools`.",
   },
 
   // --- access --- (certificates, denials, and elevation are always
@@ -284,7 +284,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   "access.session_started": {
     tier: 2,
     description:
-      "An interactive session started: a terminal, SSH, file browsing on a machine, or a read-only inspection of a snapshot.",
+      "An interactive session started: a terminal, SSH, file browsing on a device, or a read-only inspection of a snapshot.",
   },
   "access.session_ended": {
     tier: 2,
@@ -334,7 +334,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   },
   "snapshot.restored": {
     tier: 1,
-    description: "A snapshot was restored to a target machine under approval.",
+    description: "A snapshot was restored to a target device under approval.",
   },
   "snapshot.expired": {
     tier: 1,

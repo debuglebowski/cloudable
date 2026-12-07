@@ -17,7 +17,7 @@ export interface ProvisioningCapabilities {
     resourceGroup: string | null;
     /** Mirrors `AZURE_MACHINES_LOCATION` on the control plane — when set, this
      * is the only region this deployment can ever provision into. Drives
-     * hiding the region picker (Add Machine dialog) and the region checklist
+     * hiding the region picker (Add Device dialog) and the region checklist
      * (Integrations page) in favor of a fixed, non-configurable value. */
     lockedRegion: string | null;
   };

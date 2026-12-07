@@ -2,10 +2,10 @@
 // Route-level authorization matrix: every endpoint of the API, called over
 // HTTP through the real handlers, as four people of one org:
 //
-//   - owner:       a member who owns machine A (the machine every case targets)
-//   - otherMember: a member who owns machine B, a different machine
-//   - admin:       an admin (role "owner") who owns no machine
-//   - approver:    a member with the approver flag, who owns no machine
+//   - owner:       a member who owns device A (the device every case targets)
+//   - otherMember: a member who owns device B, a different device
+//   - admin:       an admin (role "owner") who owns no device
+//   - approver:    a member with the approver flag, who owns no device
 //
 // Each case lists who is allowed. Everyone else must get 403 or 404. An
 // allowed call must not be refused by a role check (401, 403, 404). It may
@@ -16,7 +16,7 @@
 // changes what the next role sees.
 //
 // The first test fails when an endpoint is added to `http/api.ts` without a
-// row here. Endpoints that take no person at all (public, or a machine's own
+// row here. Endpoints that take no person at all (public, or a device's own
 // token) are listed in `NOT_PERSON_AUTHENTICATED` with the reason.
 //
 // After the matrix: regressions for the three bypass chains in the go-live
@@ -31,8 +31,8 @@ import {
   certificates,
   elevations,
   integrations,
-  machinePackageActions,
-  machines,
+  devicePackageActions,
+  devices,
   orgs,
   people,
   sessions,
@@ -70,17 +70,17 @@ interface Fixture {
   orgId: string;
   people: Record<Role | "deactivated", string>;
   tokens: Record<Role | "deactivated", string>;
-  machineA: string;
-  machineB: string;
+  deviceA: string;
+  deviceB: string;
   snapshotA: string;
   sessionA: string;
   certificateA: string;
-  /** A pending package_install approval memberA asked for, on machine A. */
+  /** A pending package_install approval memberA asked for, on device A. */
   packageApprovalA: string;
-  /** A granted elevation the admin holds on machine A (from before the policy pin). */
+  /** A granted elevation the admin holds on device A (from before the policy pin). */
   elevationByAdmin: string;
   integrationId: string;
-  /** A profile with no machines on it. */
+  /** A profile with no devices on it. */
   profileA: string;
 }
 
@@ -103,10 +103,10 @@ const NOT_PERSON_AUTHENTICATED: Record<string, string> = {
   "authSsoStatus.get": "public: the login page reads it before anyone signs in",
   "access.sessionTokenPublicKey": "public key, no secret",
   "tunnel.sessionTokenPublicKey": "public key, no secret",
-  "agent-protocol.attest": "machine attestation, no person",
-  "agent-protocol.poll": "machine token, bound to its own machine",
-  "agent-protocol.report": "machine token, bound to its own machine",
-  "tunnel-signal.next": "machine token, bound to its own machine",
+  "agent-protocol.attest": "device attestation, no person",
+  "agent-protocol.poll": "device token, bound to its own device",
+  "agent-protocol.report": "device token, bound to its own device",
+  "tunnel-signal.next": "device token, bound to its own device",
   "access.issueCertificate":
     "authenticated by a CLI sign-in code, not a session: covered by its own test below",
   "archive.closeInspection":
@@ -119,12 +119,12 @@ const NOT_PERSON_AUTHENTICATED: Record<string, string> = {
 const json = (value: unknown) => value;
 
 const CASES: readonly Case[] = [
-  // --- machines ---
-  { endpoint: "machines.list", method: "GET", path: () => "/api/v1/machines", allow: EVERYONE },
+  // --- devices ---
+  { endpoint: "devices.list", method: "GET", path: () => "/api/v1/devices", allow: EVERYONE },
   {
-    endpoint: "machines.create",
+    endpoint: "devices.create",
     method: "POST",
-    path: () => "/api/v1/machines",
+    path: () => "/api/v1/devices",
     body: (f) => ({
       provider: "fake",
       sizeSku: "Standard_B2s",
@@ -134,82 +134,82 @@ const CASES: readonly Case[] = [
     allow: ADMIN,
   },
   {
-    endpoint: "machines.byId",
+    endpoint: "devices.byId",
     method: "GET",
-    path: (f) => `/api/v1/machines/${f.machineA}`,
+    path: (f) => `/api/v1/devices/${f.deviceA}`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "machines.updatePackages",
+    endpoint: "devices.updatePackages",
     method: "PATCH",
-    path: (f) => `/api/v1/machines/${f.machineA}/packages`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/packages`,
     body: () => ({ upserts: [{ packageName: "jq" }] }),
     allow: ADMIN,
   },
   {
-    endpoint: "machines.packages",
+    endpoint: "devices.packages",
     method: "GET",
-    path: (f) => `/api/v1/machines/${f.machineA}/packages`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/packages`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "machines.createPackageAction",
+    endpoint: "devices.createPackageAction",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/packages/htop/actions`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/packages/htop/actions`,
     body: () => ({ op: "install" }),
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "machines.manifestHistory",
+    endpoint: "devices.manifestHistory",
     method: "GET",
-    path: (f) => `/api/v1/machines/${f.machineA}/manifest-history`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/manifest-history`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "machines.compute",
+    endpoint: "devices.compute",
     method: "GET",
-    path: (f) => `/api/v1/machines/${f.machineA}/compute`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/compute`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "machines.resize",
+    endpoint: "devices.resize",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/resize`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/resize`,
     body: () => ({ sizeSku: "Standard_D4s_v5", reason: "needs more CPU" }),
     allow: OWNER_OR_ADMIN,
   },
   {
-    // Machine A is running, so a stop is accepted; the fake provider does not know the
+    // Device A is running, so a stop is accepted; the fake provider does not know the
     // inserted row, so it then fails in the background. That is fine here.
-    endpoint: "machines.stop",
+    endpoint: "devices.stop",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/stop`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/stop`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    // Machine A is running, so an allowed start is a 409, not a role refusal.
-    endpoint: "machines.start",
+    // Device A is running, so an allowed start is a 409, not a role refusal.
+    endpoint: "devices.start",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/start`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/start`,
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "restart.restartMachine",
+    endpoint: "restart.restartDevice",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/restart`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/restart`,
     allow: OWNER_OR_ADMIN,
   },
   {
     endpoint: "upgrade.triggerUpgrade",
     method: "POST",
-    path: (f) => `/api/v1/machines/${f.machineA}/upgrade`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/upgrade`,
     body: () => ({ targetImage: "ubuntu-24.04", snapshotScope: "shallow" }),
     allow: OWNER_OR_ADMIN,
   },
   {
-    endpoint: "vulnerability-scan.machine",
+    endpoint: "vulnerability-scan.device",
     method: "GET",
-    path: (f) => `/api/v1/machines/${f.machineA}/vulnerabilities`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/vulnerabilities`,
     allow: OWNER_OR_ADMIN,
   },
 
@@ -218,8 +218,8 @@ const CASES: readonly Case[] = [
     endpoint: "access.mintSession",
     method: "POST",
     path: () => "/api/v1/access/sessions",
-    body: (f) => ({ targetMachineId: f.machineA, method: "terminal" }),
-    // Not even an admin: no live access to someone else's machine.
+    body: (f) => ({ targetMachineId: f.deviceA, method: "terminal" }),
+    // Not even an admin: no live access to someone else's device.
     allow: OWNER,
   },
   {
@@ -254,7 +254,7 @@ const CASES: readonly Case[] = [
     endpoint: "elevations.request",
     method: "POST",
     path: () => "/api/v1/elevations",
-    body: (f) => ({ machineId: f.machineA, level: "shell", reason: "test" }),
+    body: (f) => ({ deviceId: f.deviceA, level: "shell", reason: "test" }),
     allow: NOBODY,
   },
   { endpoint: "elevations.list", method: "GET", path: () => "/api/v1/elevations", allow: EVERYONE },
@@ -282,7 +282,7 @@ const CASES: readonly Case[] = [
     endpoint: "approvals.create",
     method: "POST",
     path: () => "/api/v1/approvals",
-    body: (f) => ({ actionType: "snapshot_restore", targetMachineId: f.machineA, reason: "test" }),
+    body: (f) => ({ actionType: "snapshot_restore", targetMachineId: f.deviceA, reason: "test" }),
     allow: ADMIN,
   },
   {
@@ -290,7 +290,7 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: (f) => `/api/v1/approvals/${f.packageApprovalA}/decide`,
     body: () => ({ decision: "approved" }),
-    // Not the owner: they asked for it, and it is about their machine.
+    // Not the owner: they asked for it, and it is about their device.
     allow: ["admin", "approver"],
   },
   {
@@ -303,11 +303,11 @@ const CASES: readonly Case[] = [
 
   // --- archive ---
   {
-    endpoint: "archive.archiveMachine",
+    endpoint: "archive.archiveDevice",
     method: "POST",
-    path: (f) => `/api/v1/archive/machines/${f.machineA}/archive`,
+    path: (f) => `/api/v1/archive/devices/${f.deviceA}/archive`,
     body: () => ({}),
-    // An admin archives someone else's machine only by offboarding them.
+    // An admin archives someone else's device only by offboarding them.
     allow: OWNER,
   },
   {
@@ -316,7 +316,7 @@ const CASES: readonly Case[] = [
     path: (f) => `/api/v1/archive/snapshots/${f.snapshotA}/restore`,
     body: (f) => ({
       mode: "data",
-      target: { kind: "new_machine", ownerPersonId: f.people.owner },
+      target: { kind: "new_device", ownerPersonId: f.people.owner },
       reason: "test",
     }),
     allow: OWNER_OR_ADMIN,
@@ -364,7 +364,7 @@ const CASES: readonly Case[] = [
   {
     endpoint: "archive.takeSnapshot",
     method: "POST",
-    path: (f) => `/api/v1/archive/machines/${f.machineA}/snapshots`,
+    path: (f) => `/api/v1/archive/devices/${f.deviceA}/snapshots`,
     body: () => ({ scope: "shallow" }),
     allow: OWNER_OR_ADMIN,
   },
@@ -523,9 +523,9 @@ const CASES: readonly Case[] = [
     allow: ADMIN,
   },
   {
-    endpoint: "machines.setProfile",
+    endpoint: "devices.setProfile",
     method: "PUT",
-    path: (f) => `/api/v1/machines/${f.machineA}/profile`,
+    path: (f) => `/api/v1/devices/${f.deviceA}/profile`,
     body: (f) => ({ profileId: f.profileA }),
     allow: ADMIN,
   },
@@ -710,9 +710,9 @@ describe.skipIf(!postgresReachable)(
         approver: await person("member", { approver: true }),
         deactivated: await person("member", { active: false }),
       };
-      const machine = async (ownerPersonId: string, name: string) => {
+      const device = async (ownerPersonId: string, name: string) => {
         const [row] = await db
-          .insert(machines)
+          .insert(devices)
           .values({
             orgId: org.id,
             ownerPersonId,
@@ -724,16 +724,16 @@ describe.skipIf(!postgresReachable)(
             state: "running",
           })
           .returning();
-        if (!row) throw new Error("machine insert failed");
+        if (!row) throw new Error("device insert failed");
         return row.id;
       };
-      const machineA = await machine(ids.owner, "machine-a");
-      const machineB = await machine(ids.otherMember, "machine-b");
+      const deviceA = await device(ids.owner, "device-a");
+      const deviceB = await device(ids.otherMember, "device-b");
       const [snapshot] = await db
         .insert(snapshots)
         .values({
           orgId: org.id,
-          machineId: machineA,
+          deviceId: deviceA,
           trigger: "manual",
           retentionDays: 30,
           expiresAt: new Date(Date.now() + 30 * 86_400_000),
@@ -746,7 +746,7 @@ describe.skipIf(!postgresReachable)(
         .insert(sessions)
         .values({
           orgId: org.id,
-          machineId: machineA,
+          deviceId: deviceA,
           personId: ids.owner,
           method: "terminal",
           osUser: "cloudable",
@@ -757,7 +757,7 @@ describe.skipIf(!postgresReachable)(
         .values({
           orgId: org.id,
           personId: ids.owner,
-          machineScope: [machineA],
+          deviceScope: [deviceA],
           fingerprint: `SHA256:${crypto.randomUUID()}`,
           expiresAt: new Date(Date.now() + 3_600_000),
         })
@@ -769,7 +769,7 @@ describe.skipIf(!postgresReachable)(
           actionType: "package_install",
           mode: "single",
           requestedByPersonId: ids.owner,
-          targetMachineId: machineA,
+          targetMachineId: deviceA,
           reason: "need htop",
           payload: {
             packageName: "htop",
@@ -786,7 +786,7 @@ describe.skipIf(!postgresReachable)(
         .values({
           orgId: org.id,
           personId: ids.admin,
-          machineId: machineA,
+          deviceId: deviceA,
           level: "shell",
           reason: "before the pin",
           status: "granted",
@@ -820,8 +820,8 @@ describe.skipIf(!postgresReachable)(
         orgId: org.id,
         people: ids,
         tokens,
-        machineA,
-        machineB,
+        deviceA,
+        deviceB,
         snapshotA: snapshot.id,
         sessionA: session.id,
         certificateA: certificate.id,
@@ -859,13 +859,13 @@ describe.skipIf(!postgresReachable)(
     afterAll(async () => {
       await dispose();
       if (orgIds.length > 0) {
-        const orgMachines = db
-          .select({ id: machines.id })
-          .from(machines)
-          .where(inArray(machines.orgId, orgIds));
+        const orgDevices = db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(inArray(devices.orgId, orgIds));
         await db
-          .delete(machinePackageActions)
-          .where(inArray(machinePackageActions.machineId, orgMachines));
+          .delete(devicePackageActions)
+          .where(inArray(devicePackageActions.deviceId, orgDevices));
         await db.delete(events).where(inArray(events.orgId, orgIds));
         await db.delete(settingValues).where(inArray(settingValues.scopeId, orgIds));
         await db.delete(sessions).where(inArray(sessions.orgId, orgIds));
@@ -904,9 +904,9 @@ describe.skipIf(!postgresReachable)(
             console.log(`TRACE ${role} ${allowed ? "allow" : "deny"} ${detail.slice(0, 220)}`);
           if (allowed) {
             expect([401, 403], detail).not.toContain(res.status);
-            // A role-check 404 names the machine it hid; a domain 404 is the endpoint's own.
+            // A role-check 404 names the device it hid; a domain 404 is the endpoint's own.
             expect((res.body as { _tag?: string })?._tag, detail).not.toBe(
-              "MachineNotVisibleError",
+              "DeviceNotVisibleError",
             );
           } else {
             expect([403, 404], detail).toContain(res.status);
@@ -981,24 +981,24 @@ describe.skipIf(!postgresReachable)(
 
     describe("what each person sees in a list", () => {
       const ids = (body: unknown, key: string) =>
-        ((body as Record<string, Array<{ id?: string; machineId?: string }>>)[key] ?? []).map(
+        ((body as Record<string, Array<{ id?: string; deviceId?: string }>>)[key] ?? []).map(
           (row) => row.id,
         );
 
-      test("machines: a member sees only their own; an admin sees all", async () => {
+      test("devices: a member sees only their own; an admin sees all", async () => {
         const f = await seed();
-        expect(ids((await call(f.tokens.owner, "GET", "/api/v1/machines")).body, "items")).toEqual([
-          f.machineA,
+        expect(ids((await call(f.tokens.owner, "GET", "/api/v1/devices")).body, "items")).toEqual([
+          f.deviceA,
         ]);
         expect(
-          ids((await call(f.tokens.otherMember, "GET", "/api/v1/machines")).body, "items"),
-        ).toEqual([f.machineB]);
+          ids((await call(f.tokens.otherMember, "GET", "/api/v1/devices")).body, "items"),
+        ).toEqual([f.deviceB]);
         expect(
-          ids((await call(f.tokens.approver, "GET", "/api/v1/machines")).body, "items"),
+          ids((await call(f.tokens.approver, "GET", "/api/v1/devices")).body, "items"),
         ).toEqual([]);
         expect(
-          ids((await call(f.tokens.admin, "GET", "/api/v1/machines")).body, "items").sort(),
-        ).toEqual([f.machineA, f.machineB].sort());
+          ids((await call(f.tokens.admin, "GET", "/api/v1/devices")).body, "items").sort(),
+        ).toEqual([f.deviceA, f.deviceB].sort());
       });
 
       test("sessions, certificates, snapshots, approvals: a member sees only their own", async () => {
@@ -1035,9 +1035,9 @@ describe.skipIf(!postgresReachable)(
 
     // -------------------------------------------------------------------------
     // The three bypass chains from the investigation. Each was a member reaching
-    // another person's machine or data through a few ordinary API calls.
+    // another person's device or data through a few ordinary API calls.
     // -------------------------------------------------------------------------
-    describe("chain A: a member cannot reach a shell on someone else's machine", () => {
+    describe("chain A: a member cannot reach a shell on someone else's device", () => {
       test("loosening admin_access_policy is refused, for members and admins alike", async () => {
         const f = await seed();
         for (const role of ["otherMember", "admin"] as const) {
@@ -1062,31 +1062,31 @@ describe.skipIf(!postgresReachable)(
         });
         for (const role of ["otherMember", "admin"] as const) {
           const elevation = await call(f.tokens[role], "POST", "/api/v1/elevations", {
-            machineId: f.machineA,
+            deviceId: f.deviceA,
             level: "shell",
             reason: "x",
           });
           expect([403, 404], role).toContain(elevation.status);
           const shell = await call(f.tokens[role], "POST", "/api/v1/access/sessions", {
-            targetMachineId: f.machineA,
+            targetMachineId: f.deviceA,
             method: "terminal",
           });
           expect(shell.status, role).toBe(403);
         }
         // The admin's elevation from before the pin opens nothing either.
         const files = await call(f.tokens.admin, "POST", "/api/v1/access/sessions", {
-          targetMachineId: f.machineA,
+          targetMachineId: f.deviceA,
           method: "files",
         });
         expect(files.status).toBe(403);
       });
 
-      test("a machine with no owner is open to nobody", async () => {
+      test("a device with no owner is open to nobody", async () => {
         const f = await seed();
-        await db.update(machines).set({ ownerPersonId: null }).where(eq(machines.id, f.machineA));
+        await db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, f.deviceA));
         for (const role of ROLES) {
           const res = await call(f.tokens[role], "POST", "/api/v1/access/sessions", {
-            targetMachineId: f.machineA,
+            targetMachineId: f.deviceA,
             method: "terminal",
           });
           expect([403, 404], role).toContain(res.status);
@@ -1174,12 +1174,12 @@ describe.skipIf(!postgresReachable)(
         ).toBe("single");
       });
 
-      test("nobody can snapshot someone else's machine as a member, or restore it to a different owner", async () => {
+      test("nobody can snapshot someone else's device as a member, or restore it to a different owner", async () => {
         const f = await seed();
         const take = await call(
           f.tokens.otherMember,
           "POST",
-          `/api/v1/archive/machines/${f.machineA}/snapshots`,
+          `/api/v1/archive/devices/${f.deviceA}/snapshots`,
           { scope: "shallow" },
         );
         expect([403, 404]).toContain(take.status);
@@ -1190,7 +1190,7 @@ describe.skipIf(!postgresReachable)(
             `/api/v1/archive/snapshots/${f.snapshotA}/restore`,
             {
               mode: "data",
-              target: { kind: "new_machine", ownerPersonId: f.people.otherMember },
+              target: { kind: "new_device", ownerPersonId: f.people.otherMember },
               reason: "x",
             },
           );
@@ -1208,7 +1208,7 @@ describe.skipIf(!postgresReachable)(
         const asked = await call(
           f.tokens.owner,
           "POST",
-          `/api/v1/machines/${f.machineA}/packages/ripgrep/actions`,
+          `/api/v1/devices/${f.deviceA}/packages/ripgrep/actions`,
           { op: "install", reason: "search" },
         );
         expect(asked.status).toBe(202);
@@ -1217,8 +1217,8 @@ describe.skipIf(!postgresReachable)(
         expect(body.approval.status).toBe("pending");
         const queuedBefore = await db
           .select()
-          .from(machinePackageActions)
-          .where(eq(machinePackageActions.machineId, f.machineA));
+          .from(devicePackageActions)
+          .where(eq(devicePackageActions.deviceId, f.deviceA));
         expect(queuedBefore).toHaveLength(0);
 
         // The owner cannot approve it; another member cannot either.
@@ -1244,8 +1244,8 @@ describe.skipIf(!postgresReachable)(
         expect(decided.status).toBe(200);
         const queued = await db
           .select()
-          .from(machinePackageActions)
-          .where(eq(machinePackageActions.machineId, f.machineA));
+          .from(devicePackageActions)
+          .where(eq(devicePackageActions.deviceId, f.deviceA));
         expect(queued.map((row) => [row.packageName, row.requestedByPersonId])).toEqual([
           ["ripgrep", f.people.owner],
         ]);
@@ -1256,7 +1256,7 @@ describe.skipIf(!postgresReachable)(
         const res = await call(
           f.tokens.owner,
           "POST",
-          `/api/v1/machines/${f.machineA}/packages/ripgrep/actions`,
+          `/api/v1/devices/${f.deviceA}/packages/ripgrep/actions`,
           { op: "uninstall" },
         );
         expect(res.status).toBe(202);
@@ -1265,13 +1265,13 @@ describe.skipIf(!postgresReachable)(
         );
       });
 
-      test("an approver who owns the machine cannot approve an install on it", async () => {
+      test("an approver who owns the device cannot approve an install on it", async () => {
         const f = await seed();
         await db.update(people).set({ approver: true }).where(eq(people.id, f.people.otherMember));
         const asked = await call(
           f.tokens.admin,
           "POST",
-          `/api/v1/machines/${f.machineB}/packages/ripgrep/actions`,
+          `/api/v1/devices/${f.deviceB}/packages/ripgrep/actions`,
           { op: "install" },
         );
         const approvalId = (asked.body as { approval: { id: string } }).approval.id;
@@ -1333,7 +1333,7 @@ describe.skipIf(!postgresReachable)(
       });
     });
 
-    describe("SSH certificates name only the person's own machines", () => {
+    describe("SSH certificates name only the person's own devices", () => {
       const publicKeyBase64 = () =>
         Buffer.from(
           crypto
@@ -1341,29 +1341,29 @@ describe.skipIf(!postgresReachable)(
             .publicKey.export({ type: "spki", format: "der" })
             .subarray(-32),
         ).toString("base64");
-      const issue = (f: Fixture, role: Role | "deactivated", machineScope: unknown) =>
+      const issue = (f: Fixture, role: Role | "deactivated", deviceScope: unknown) =>
         call(f.tokens.owner, "POST", "/api/v1/access/certificates", {
           code: issueCliAuthCode({ personId: f.people[role], orgId: f.orgId }),
           osUser: "cloudable",
-          machineScope,
+          deviceScope,
           publicKeyBase64: publicKeyBase64(),
         });
 
-      test("asking for someone else's machine is refused, admins included", async () => {
+      test("asking for someone else's device is refused, admins included", async () => {
         const f = await seed();
         for (const role of ["otherMember", "admin", "approver"] as const) {
-          const res = await issue(f, role, [f.machineA]);
+          const res = await issue(f, role, [f.deviceA]);
           expect(res.status, role).toBe(403);
         }
       });
 
-      test('"all" is narrowed to the machines the person owns', async () => {
+      test('"all" is narrowed to the devices the person owns', async () => {
         const f = await seed();
         const res = await issue(f, "otherMember", "all");
         expect(res.status).toBe(200);
         const id = (res.body as { certificateId: string }).certificateId;
         const [row] = await db.select().from(certificates).where(eq(certificates.id, id));
-        expect(row?.machineScope).toEqual([f.machineB]);
+        expect(row?.deviceScope).toEqual([f.deviceB]);
       });
 
       test("a deactivated person gets no certificate", async () => {
@@ -1372,11 +1372,11 @@ describe.skipIf(!postgresReachable)(
       });
     });
 
-    describe("creating a machine", () => {
-      test("the owner must be an active person of this org with no other live machine", async () => {
+    describe("creating a device", () => {
+      test("the owner must be an active person of this org with no other live device", async () => {
         const f = await seed();
         const create = (ownerPersonId: string) =>
-          call(f.tokens.admin, "POST", "/api/v1/machines", {
+          call(f.tokens.admin, "POST", "/api/v1/devices", {
             provider: "fake",
             sizeSku: "Standard_B2s",
             image: "ubuntu-24.04",
@@ -1388,46 +1388,46 @@ describe.skipIf(!postgresReachable)(
       });
     });
 
-    describe("a stopped machine", () => {
+    describe("a stopped device", () => {
       test("connect, restart, upgrade and stop say what to do; start is accepted", async () => {
         const f = await seed();
-        await db.update(machines).set({ state: "stopped" }).where(eq(machines.id, f.machineA));
+        await db.update(devices).set({ state: "stopped" }).where(eq(devices.id, f.deviceA));
         const message = (res: { body: unknown }) => {
           const body = res.body as { message?: string; error?: { message?: string } };
           return body.error?.message ?? body.message;
         };
 
         const connect = await call(f.tokens.owner, "POST", "/api/v1/access/sessions", {
-          targetMachineId: f.machineA,
+          targetMachineId: f.deviceA,
           method: "terminal",
         });
         expect(connect.status).toBe(403);
-        expect(message(connect)).toBe("The machine is stopped. Start it first.");
+        expect(message(connect)).toBe("The device is stopped. Start it first.");
 
         const restart = await call(
           f.tokens.owner,
           "POST",
-          `/api/v1/machines/${f.machineA}/restart`,
+          `/api/v1/devices/${f.deviceA}/restart`,
         );
         expect(restart.status).toBe(409);
-        expect(message(restart)).toBe("The machine is stopped. Start it instead.");
+        expect(message(restart)).toBe("The device is stopped. Start it instead.");
 
         const upgrade = await call(
           f.tokens.owner,
           "POST",
-          `/api/v1/machines/${f.machineA}/upgrade`,
+          `/api/v1/devices/${f.deviceA}/upgrade`,
           { targetImage: "ubuntu-24.04", snapshotScope: "shallow" },
         );
         expect(upgrade.status).toBe(409);
-        expect(message(upgrade)).toBe("The machine is stopped. Start it first.");
+        expect(message(upgrade)).toBe("The device is stopped. Start it first.");
 
-        const stop = await call(f.tokens.owner, "POST", `/api/v1/machines/${f.machineA}/stop`);
+        const stop = await call(f.tokens.owner, "POST", `/api/v1/devices/${f.deviceA}/stop`);
         expect(stop.status).toBe(409);
-        expect(message(stop)).toBe("The machine is already stopped.");
+        expect(message(stop)).toBe("The device is already stopped.");
 
-        const start = await call(f.tokens.admin, "POST", `/api/v1/machines/${f.machineA}/start`);
+        const start = await call(f.tokens.admin, "POST", `/api/v1/devices/${f.deviceA}/start`);
         expect(start.status).toBe(202);
-        expect(start.body).toEqual({ machineId: f.machineA, state: "starting" });
+        expect(start.body).toEqual({ deviceId: f.deviceA, state: "starting" });
       });
     });
   },

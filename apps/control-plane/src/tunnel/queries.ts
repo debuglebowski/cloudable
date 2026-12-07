@@ -1,5 +1,5 @@
 import type { SessionRowMethod } from "@cloudable/contracts";
-import { machines, sessions } from "@cloudable/schema";
+import { devices, sessions } from "@cloudable/schema";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { Db } from "../db/layer";
@@ -12,7 +12,7 @@ export class SessionQueryError extends Data.TaggedError("SessionQueryError")<{
 export interface SessionForAttach {
   id: string;
   orgId: string;
-  machineId: string;
+  deviceId: string;
   personId: string;
   sessionToken: string | null;
   /** When the session was minted. Roles from the IdP: a revocation after it ends the session. */
@@ -25,7 +25,7 @@ export interface SessionForAttach {
  * attach and replay the stored token to the daemon: `sessions.orgId === currentUser.orgId &&
  * sessions.personId === currentUser.personId && endedAt IS NULL` (the plan's own stated
  * authorization rule — deliberately not "any admin can attach to anyone's session", that's
- * the elevation-approval machinery's job, not a bypass added here). Returns `undefined` for a
+ * the elevation-approval devicery's job, not a bypass added here). Returns `undefined` for a
  * nonexistent id rather than failing — "not found" and "found but not authorized" are handled
  * identically by the caller (a 404, not a 403, leaking nothing about whether the id exists).
  */
@@ -40,7 +40,7 @@ export const fetchSessionForAttach = (
           .select({
             id: sessions.id,
             orgId: sessions.orgId,
-            machineId: sessions.machineId,
+            deviceId: sessions.deviceId,
             personId: sessions.personId,
             sessionToken: sessions.sessionToken,
             startedAt: sessions.startedAt,
@@ -57,8 +57,8 @@ export const fetchSessionForAttach = (
 export interface ActiveSessionRow {
   id: string;
   orgId: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   personId: string;
   /** `SessionRowMethod`, not `SessionMethod`: the Access page lists every open session,
    * and a snapshot inspection is one even though no tunnel daemon ever sees it. */
@@ -70,8 +70,8 @@ export interface ActiveSessionRow {
 
 /**
  * Currently-open sessions for an org (`endedAt IS NULL`), joined against
- * `machines` for a display name — the Access page's "active sessions" table
- * has no other way to show which machine a session is on. Small,
+ * `devices` for a display name — the Access page's "active sessions" table
+ * has no other way to show which device a session is on. Small,
  * ungrown-yet dataset (real sessions are short-lived), so no cursor
  * pagination unlike `listSnapshotsByOrg`/`ApprovalService.list`.
  */
@@ -86,8 +86,8 @@ export const listActiveSessionsByOrg = (
           .select({
             id: sessions.id,
             orgId: sessions.orgId,
-            machineId: sessions.machineId,
-            machineName: machines.name,
+            deviceId: sessions.deviceId,
+            deviceName: devices.name,
             personId: sessions.personId,
             method: sessions.method,
             osUser: sessions.osUser,
@@ -95,7 +95,7 @@ export const listActiveSessionsByOrg = (
             endedAt: sessions.endedAt,
           })
           .from(sessions)
-          .innerJoin(machines, eq(sessions.machineId, machines.id))
+          .innerJoin(devices, eq(sessions.deviceId, devices.id))
           .where(and(eq(sessions.orgId, orgId), isNull(sessions.endedAt)))
           .orderBy(desc(sessions.startedAt)),
       catch: (cause) => new SessionQueryError({ reason: "query_failed", cause }),

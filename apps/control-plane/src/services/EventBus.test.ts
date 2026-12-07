@@ -60,13 +60,13 @@ const publishViaBus = (batch: ReadonlyArray<DomainEvent>) =>
 
 const tier1Event = (orgId: string): DomainEvent => ({
   id: "placeholder", // overwritten by EventBus.publish
-  type: "machine.created",
+  type: "device.created",
   occurredAt: new Date(),
   recordedAt: new Date(), // overwritten by EventBus.publish
   orgId,
   actorType: "person",
   actorId: "person-1",
-  machineId: null,
+  deviceId: null,
   correlationId: crypto.randomUUID(),
   schemaVersion: 1,
   payload: {
@@ -80,13 +80,13 @@ const tier1Event = (orgId: string): DomainEvent => ({
 
 const tier2Event = (orgId: string): DomainEvent => ({
   id: "placeholder",
-  type: "machine.state_reported",
+  type: "device.state_reported",
   occurredAt: new Date(),
   recordedAt: new Date(),
   orgId,
   actorType: "system",
   actorId: "reconciler",
-  machineId: crypto.randomUUID(),
+  deviceId: crypto.randomUUID(),
   correlationId: crypto.randomUUID(),
   schemaVersion: 1,
   payload: { changes: { agentVersion: "1.2.3" } },
@@ -104,7 +104,7 @@ describe("EventBus.publish — logging tier filtering", () => {
 
     const rows = await rowsForOrg(orgId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.type).toBe("machine.created");
+    expect(rows[0]?.type).toBe("device.created");
   });
 
   test("org at tier 2: both a tier-1 and a tier-2 event land", async () => {
@@ -115,8 +115,8 @@ describe("EventBus.publish — logging tier filtering", () => {
 
     const rows = await rowsForOrg(orgId);
     expect(rows.map((row) => row.type).sort()).toEqual([
-      "machine.created",
-      "machine.state_reported",
+      "device.created",
+      "device.state_reported",
     ]);
   });
 
@@ -128,8 +128,8 @@ describe("EventBus.publish — logging tier filtering", () => {
 
     const rows = await rowsForOrg(orgId);
     expect(rows.map((row) => row.type).sort()).toEqual([
-      "machine.created",
-      "machine.state_reported",
+      "device.created",
+      "device.state_reported",
     ]);
   });
 

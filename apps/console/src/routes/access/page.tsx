@@ -141,7 +141,7 @@ export function AccessPage() {
   const elevationsQuery = useElevations();
   const syncElevation = useSyncElevation();
   const expireElevation = useExpireElevation();
-  // Elevation is the admin path to someone else's machine. Members never get one, and whether
+  // Elevation is the admin path to someone else's device. Members never get one, and whether
   // admins may is set when Cloudable is deployed (production: never).
   const isAdmin = useIsAdmin();
 
@@ -152,7 +152,7 @@ export function AccessPage() {
   return (
     // h-full min-h-0: bounds this page to `main`'s real available height so
     // the Tabs block below has a real ceiling to shrink against instead of
-    // an arbitrary vh fraction — see machines-page.tsx's comment on the same
+    // an arbitrary vh fraction — see devices-page.tsx's comment on the same
     // pattern for a single-table page. Certificates/sessions/elevations were
     // three stacked sections before; a tab only makes sense for one row of
     // "who currently has access" at a time, not all three glued together.
@@ -190,7 +190,7 @@ export function AccessPage() {
                 <TableHeader>
                   <TableRow>
                     <Th icon={User}>Person</Th>
-                    <Th icon={Server}>Machine scope</Th>
+                    <Th icon={Server}>Device scope</Th>
                     <Th icon={FingerprintGlyph}>Fingerprint</Th>
                     <Th icon={Calendar}>Issued</Th>
                     <Th icon={Clock}>Expires</Th>
@@ -217,7 +217,7 @@ export function AccessPage() {
                           {cert.personName}
                         </div>
                       </TableCell>
-                      <TableCell>{cert.machineScopeLabel}</TableCell>
+                      <TableCell>{cert.deviceScopeLabel}</TableCell>
                       <TableCell>
                         <FingerprintCell fingerprint={cert.fingerprint} />
                       </TableCell>
@@ -256,7 +256,7 @@ export function AccessPage() {
                 <TableHeader>
                   <TableRow>
                     <Th icon={User}>Person</Th>
-                    <Th icon={Server}>Machine</Th>
+                    <Th icon={Server}>Device</Th>
                     <Th icon={Terminal}>Method</Th>
                     <Th icon={UserCog}>OS user</Th>
                     <Th icon={Clock}>Started</Th>
@@ -283,7 +283,7 @@ export function AccessPage() {
                           {session.personName}
                         </div>
                       </TableCell>
-                      <TableCell>{session.machineName}</TableCell>
+                      <TableCell>{session.deviceName}</TableCell>
                       <TableCell className="capitalize">{session.method}</TableCell>
                       <TableCell className="font-mono text-xs">{session.osUser}</TableCell>
                       <TableCell>{formatDateTime(session.startedAt)}</TableCell>
@@ -297,8 +297,8 @@ export function AccessPage() {
                           {session.method === "terminal" && (
                             <Button type="button" variant="outline" size="sm" asChild>
                               <Link
-                                to="/machines/$machineId/sessions/$sessionId/terminal"
-                                params={{ machineId: session.machineId, sessionId: session.id }}
+                                to="/devices/$deviceId/sessions/$sessionId/terminal"
+                                params={{ deviceId: session.deviceId, sessionId: session.id }}
                               >
                                 Connect
                               </Link>
@@ -307,8 +307,8 @@ export function AccessPage() {
                           {session.method === "files" && (
                             <Button type="button" variant="outline" size="sm" asChild>
                               <Link
-                                to="/machines/$machineId/sessions/$sessionId/files"
-                                params={{ machineId: session.machineId, sessionId: session.id }}
+                                to="/devices/$deviceId/sessions/$sessionId/files"
+                                params={{ deviceId: session.deviceId, sessionId: session.id }}
                               >
                                 Browse
                               </Link>
@@ -352,7 +352,7 @@ export function AccessPage() {
                 <TableHeader>
                   <TableRow>
                     <Th icon={User}>Person</Th>
-                    <Th icon={Server}>Machine</Th>
+                    <Th icon={Server}>Device</Th>
                     <Th icon={Gauge}>Level</Th>
                     <Th icon={MessageSquare}>Reason</Th>
                     <Th icon={Tag}>Status</Th>
@@ -379,7 +379,7 @@ export function AccessPage() {
                           {elevation.personName}
                         </div>
                       </TableCell>
-                      <TableCell>{elevation.machineName}</TableCell>
+                      <TableCell>{elevation.deviceName}</TableCell>
                       <TableCell>
                         <Badge variant={ELEVATION_LEVEL_BADGE_VARIANT[elevation.level]}>
                           {ELEVATION_LEVEL_LABEL[elevation.level]}

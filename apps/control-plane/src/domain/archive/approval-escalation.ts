@@ -35,15 +35,15 @@ export type RestoreMode = "data" | "config" | "full";
  */
 /**
  * What the restore is aimed at. A second axis on top of `mode`, because the mode says what
- * is written back and this says what it lands on — and overwriting a machine that is
+ * is written back and this says what it lands on — and overwriting a device that is
  * running is destructive in a way neither of the other two are.
  *
- *   - `"new_machine"`      — nothing existing is touched.
- *   - `"archived_machine"` — its disks are already gone (`archive()` deleted them), so
+ *   - `"new_device"`      — nothing existing is touched.
+ *   - `"archived_device"` — its disks are already gone (`archive()` deleted them), so
  *                            there is nothing left to destroy.
- *   - `"live_machine"`     — its current data disk is destroyed and replaced.
+ *   - `"live_device"`     — its current data disk is destroyed and replaced.
  */
-export type RestoreTargetKind = "new_machine" | "archived_machine" | "live_machine";
+export type RestoreTargetKind = "new_device" | "archived_device" | "live_device";
 
 const RANK: Record<ApprovalMode, number> = { none: 0, single: 1, dual: 2 };
 
@@ -57,9 +57,9 @@ export function resolveRestoreApprovalFloor(
   target: RestoreTargetKind,
 ): ApprovalMode {
   const byMode: ApprovalMode = mode === "full" ? "dual" : mode === "config" ? "single" : "none";
-  // Destroying a running machine's data is at least as serious as a config restore, and
+  // Destroying a running device's data is at least as serious as a config restore, and
   // the org cannot configure its way below that. An archived target destroys nothing and
-  // a new machine touches nothing existing, so both keep the mode's own floor.
-  const byTarget: ApprovalMode = target === "live_machine" ? "dual" : "none";
+  // a new device touches nothing existing, so both keep the mode's own floor.
+  const byTarget: ApprovalMode = target === "live_device" ? "dual" : "none";
   return strongest(byMode, byTarget);
 }

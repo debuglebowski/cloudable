@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import { EventBus } from "../../services/EventBus";
 import { DefaultCertificateRevokerLive } from "./CertificateRevoker.default";
-import { DefaultMachineArchiverLive } from "./MachineArchiver.default";
+import { DefaultDeviceArchiverLive } from "./DeviceArchiver.default";
 import { DrizzleOffboardingRepoLive } from "./OffboardingRepo.drizzle";
 import { DefaultSessionTerminatorLive } from "./SessionTerminator.default";
 
@@ -14,7 +14,7 @@ export {
 export { OffboardingError } from "./errors";
 export { OffboardingRepoTag, type OffboardingRepo } from "./OffboardingRepo";
 export { CertificateRevokerTag, type CertificateRevoker } from "./CertificateRevoker";
-export { MachineArchiverTag, type MachineArchiver } from "./MachineArchiver";
+export { DeviceArchiverTag, type DeviceArchiver } from "./DeviceArchiver";
 export { SessionTerminatorTag, type SessionTerminator } from "./SessionTerminator";
 
 /**
@@ -24,8 +24,8 @@ export { SessionTerminatorTag, type SessionTerminator } from "./SessionTerminato
  * (`ProvisioningServiceTag`). Register this in `layers.ts`'s
  * `Layer.mergeAll(...)` alongside the other feature units' layers.
  *
- * `DefaultMachineArchiverLive` now delegates to unit 15's real
- * `domain/archive/archive.ts`'s `archiveMachine` (consolidated at merge
+ * `DefaultDeviceArchiverLive` now delegates to unit 15's real
+ * `domain/archive/archive.ts`'s `archiveDevice` (consolidated at merge
  * time). `DefaultCertificateRevokerLive` still delegates to a stand-in at
  * `domain/certificates/revokeCertificate.ts` pending unit 12's real
  * certificate-revocation logic — see that file's doc comment for the
@@ -37,10 +37,10 @@ export { SessionTerminatorTag, type SessionTerminator } from "./SessionTerminato
 export const OffboardingLive = Layer.mergeAll(
   DrizzleOffboardingRepoLive,
   DefaultCertificateRevokerLive,
-  DefaultMachineArchiverLive,
+  DefaultDeviceArchiverLive,
   DefaultSessionTerminatorLive,
 ).pipe(
-  // `DefaultMachineArchiverLive` needs `EventBus` (to emit `machine.archived`).
+  // `DefaultDeviceArchiverLive` needs `EventBus` (to emit `device.archived`).
   // `EventBus.Default` is memoized by reference, so providing it here shares
   // the same instance as the top-level `EventBus.Default` in `layers.ts`
   // rather than building a second one — `Db` (needed transitively by

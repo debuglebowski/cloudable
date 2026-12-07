@@ -9,7 +9,7 @@
 //   drop into an arbitrary OS user. If filesystem operations ran in the daemon
 //   process they would run as root too, and a `file_recovery` elevation would
 //   then grant strictly MORE than a `shell` elevation: readable `/etc/shadow`,
-//   readable secret material that the `cloudable` shell on the same machine
+//   readable secret material that the `cloudable` shell on the same device
 //   cannot touch. `docs/spec.md` §15 puts file recovery BELOW interactive shell
 //   precisely because a shell can read injected secrets, and
 //   `domain/elevation/policy.ts` charges a lower approval floor for it on that
@@ -167,11 +167,11 @@ export interface HelperIo {
  * validation boundary and the TypeScript type is a claim, not a guarantee.
  *
  * Two concrete failures this prevents, both reachable by anyone who can open a files
- * session — which is every machine owner:
+ * session — which is every device owner:
  *
  *  - A non-numeric `sizeBytes` on an upload. `Math.min("abc", cap)` is `NaN`, every
  *    `written + len > NaN` comparison is false, and the transfer cap silently disappears:
- *    an unbounded write that can fill the machine's disk.
+ *    an unbounded write that can fill the device's disk.
  *  - An unrecognised `op`. The switch below would fall through and return `undefined`,
  *    nothing would be sent, and the browser's request would hang unanswered forever.
  */

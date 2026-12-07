@@ -1,10 +1,10 @@
-import { chainProfileIds, machinePackages, machines } from "@cloudable/schema";
+import { chainProfileIds, devicePackages, devices } from "@cloudable/schema";
 import { and, eq, inArray, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import type { ComplianceCheck, ComplianceFinding } from "../../domain/compliance/types";
-import { type MachinePackageRow, resolveManifest } from "../../domain/machine/manifest";
-import { buildPackagesView, undeclaredFromView } from "../../domain/machine/packages-view";
+import { type DevicePackageRow, resolveManifest } from "../../domain/device/manifest";
+import { buildPackagesView, undeclaredFromView } from "../../domain/device/packages-view";
 import { withBaseProfile } from "../../domain/profile/chain";
 import { clearResolvedFindings, upsertFindingFirstSeen } from "../finding-store";
 
@@ -23,10 +23,10 @@ const stringArray = (value: unknown): string[] | null =>
  * Check #3 — "No undeclared software".
  *
  * Computed from what the agent actually reports, which is new. It used to read
- * `machine.drift_detected` events, and those had one live emitter: a
+ * `device.drift_detected` events, and those had one live emitter: a
  * reconcile loop that compared the manifest against a provider call which
  * never returned real package data. On Azure it returned none at all, so the
- * check passed everywhere by construction. `machine.drift_resolved` was never
+ * check passed everywhere by construction. `device.drift_resolved` was never
  * emitted by anything, so a finding it did open could never close.
  *
  * Now: reported inventory, minus the image baseline, minus anything allowed,
@@ -34,21 +34,21 @@ const stringArray = (value: unknown): string[] | null =>
  * packages were installed on purpose). Declaring `build-essential` must not
  * leave gcc, make and binutils reading as undeclared. Known limit: a dependency
  * left behind after its parent is removed is not flagged.
- * The same set the machine's packages table shows with its toggle off, via the
+ * The same set the device's packages table shows with its toggle off, via the
  * same `buildPackagesView` — one definition of "undeclared", not two that can
  * drift apart.
  *
  * Subtracting the baseline is what makes this usable rather than noise. A real
  * Ubuntu server image is several hundred packages; without that subtraction
- * every machine reports several hundred findings on its first check-in and the
+ * every device reports several hundred findings on its first check-in and the
  * check means nothing.
  *
- * A machine that has never reported produces no finding. It has told us
+ * A device that has never reported produces no finding. It has told us
  * nothing, and "no evidence of undeclared software" is not the same claim as
- * "we looked and there is none" — the "machines are reporting" check is what
- * catches a machine that has gone quiet.
+ * "we looked and there is none" — the "devices are reporting" check is what
+ * catches a device that has gone quiet.
  *
- * `detailKey` is the machine id — one finding per machine, matching check #2.
+ * `detailKey` is the device id — one finding per device, matching check #2.
  */
 export const noUndeclaredSoftwareCheck: ComplianceCheck = {
   id: "no-undeclared-software",
@@ -58,16 +58,16 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
   severity: "medium",
   controlRefs: ["asset-management"],
 
-  // Not applicable to an org with no live machines — nothing to have
+  // Not applicable to an org with no live devices — nothing to have
   // undeclared software on.
   appliesTo: ({ orgId }) =>
     Effect.gen(function* () {
       const db = yield* Db;
       const rows = yield* Effect.tryPromise(() =>
         db
-          .select({ id: machines.id })
-          .from(machines)
-          .where(and(eq(machines.orgId, orgId), notInArray(machines.state, ARCHIVED_STATES)))
+          .select({ id: devices.id })
+          .from(devices)
+          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES)))
           .limit(1),
       ).pipe(Effect.orDie);
       return rows.length > 0;
@@ -77,30 +77,30 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
     Effect.gen(function* () {
       const db = yield* Db;
 
-      const liveMachines = yield* Effect.orDie(
+      const liveDevices = yield* Effect.orDie(
         Effect.tryPromise(() =>
           db
             .select()
-            .from(machines)
-            .where(and(eq(machines.orgId, orgId), notInArray(machines.state, ARCHIVED_STATES))),
+            .from(devices)
+            .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
         ),
       );
 
       const findings: ComplianceFinding[] = [];
-      const openMachineIds: string[] = [];
+      const openDeviceIds: string[] = [];
 
-      for (const machine of liveMachines) {
-        const installedPackages = stringArray(machine.installedPackages);
-        // Never reported. Nothing to say about software on a machine that has
+      for (const device of liveDevices) {
+        const installedPackages = stringArray(device.installedPackages);
+        // Never reported. Nothing to say about software on a device that has
         // not spoken to us — that silence is check #4's business, not this one's.
         if (installedPackages === null) continue;
 
         const chain = yield* Effect.orDie(
           Effect.tryPromise(() =>
             withBaseProfile(db, {
-              orgId: machine.orgId,
-              profileId: machine.profileId,
-              machineId: machine.id,
+              orgId: device.orgId,
+              profileId: device.profileId,
+              deviceId: device.id,
             }),
           ),
         );
@@ -109,24 +109,24 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           Effect.tryPromise(() =>
             db
               .select()
-              .from(machinePackages)
+              .from(devicePackages)
               .where(
                 or(
                   and(
-                    eq(machinePackages.scopeType, "org"),
-                    eq(machinePackages.scopeId, machine.orgId),
+                    eq(devicePackages.scopeType, "org"),
+                    eq(devicePackages.scopeId, device.orgId),
                   ),
                   and(
-                    eq(machinePackages.scopeType, "machine"),
-                    eq(machinePackages.scopeId, machine.id),
+                    eq(devicePackages.scopeType, "device"),
+                    eq(devicePackages.scopeId, device.id),
                   ),
-                  // The machine's profile, and the base it extends, declare packages too.
+                  // The device's profile, and the base it extends, declare packages too.
                   // Without their rows, a package either allows would read as undeclared.
                   ...(profileIds.length > 0
                     ? [
                         and(
-                          eq(machinePackages.scopeType, "profile"),
-                          inArray(machinePackages.scopeId, profileIds),
+                          eq(devicePackages.scopeType, "profile"),
+                          inArray(devicePackages.scopeId, profileIds),
                         ),
                       ]
                     : []),
@@ -135,42 +135,42 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           ),
         );
 
-        const manifest = resolveManifest(manifestRows as MachinePackageRow[], chain);
+        const manifest = resolveManifest(manifestRows as DevicePackageRow[], chain);
 
         const undeclaredPackages = undeclaredFromView(
           buildPackagesView({
             manifest,
             installedPackages,
-            baselinePackages: stringArray(machine.baselinePackages),
-            manuallyInstalledPackages: stringArray(machine.manuallyInstalledPackages),
+            baselinePackages: stringArray(device.baselinePackages),
+            manuallyInstalledPackages: stringArray(device.manuallyInstalledPackages),
           }),
         );
 
         if (undeclaredPackages.length === 0) continue;
 
-        openMachineIds.push(machine.id);
+        openDeviceIds.push(device.id);
         const firstSeenAt = yield* upsertFindingFirstSeen({
           checkId: "no-undeclared-software",
           orgId,
-          machineId: machine.id,
-          detailKey: machine.id,
+          deviceId: device.id,
+          detailKey: device.id,
         }).pipe(Effect.orDie);
 
         findings.push({
           checkId: "no-undeclared-software",
           orgId,
-          machineId: machine.id,
+          deviceId: device.id,
           firstSeenAt,
           detail: { undeclaredPackages },
         });
       }
 
       // Anything previously open that is not open now has resolved — the
-      // package was removed, allowed, or the machine was archived. Unlike the
+      // package was removed, allowed, or the device was archived. Unlike the
       // event-based version, this can actually close: it re-derives the answer
       // from current state every run rather than waiting for a resolution
       // event that nothing ever emitted.
-      yield* clearResolvedFindings("no-undeclared-software", orgId, openMachineIds).pipe(
+      yield* clearResolvedFindings("no-undeclared-software", orgId, openDeviceIds).pipe(
         Effect.orDie,
       );
 

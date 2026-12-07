@@ -2,7 +2,7 @@
 // fake/docker/azure implementation named by that call's own `provider` —
 // see `ProvisioningService.ts`'s doc comment on why `archive`/`reconcile`/
 // `restart` take it as an explicit parameter rather than this file looking
-// it up itself. Provider is now a real per-machine, org-enabled choice (the
+// it up itself. Provider is now a real per-device, org-enabled choice (the
 // Integrations page — see `docs/frontend.md`), not a single process-wide
 // dev toggle: there is no longer a mutable "current adapter" here at all.
 import { Effect, Layer } from "effect";
@@ -29,7 +29,7 @@ export const SwitchableProvisioningServiceLive: Layer.Layer<ProvisioningServiceT
     const fake = yield* Effect.provide(
       ProvisioningServiceTag,
       // `fallbackSnapshotImage` is null unless a developer sets FAKE_SNAPSHOT_IMAGE_PATH.
-      // It is the only way to exercise snapshot inspection locally: docker machines
+      // It is the only way to exercise snapshot inspection locally: docker devices
       // capture no disks, so their snapshots name nothing to read.
       makeFakeProvisioningServiceLive({ fallbackSnapshotImage: config.fakeSnapshotImagePath }),
     );
@@ -49,14 +49,14 @@ export const SwitchableProvisioningServiceLive: Layer.Layer<ProvisioningServiceT
       revokeSnapshotRead: (input) => implFor(input.provider).revokeSnapshotRead(input),
       snapshotDiskExists: (input) => implFor(input.provider).snapshotDiskExists(input),
       deleteSnapshotDisk: (input) => implFor(input.provider).deleteSnapshotDisk(input),
-      archive: (machineId, provider, externalId) =>
-        implFor(provider).archive(machineId, provider, externalId),
-      reconcile: (machineId, provider, externalId) =>
-        implFor(provider).reconcile(machineId, provider, externalId),
+      archive: (deviceId, provider, externalId) =>
+        implFor(provider).archive(deviceId, provider, externalId),
+      reconcile: (deviceId, provider, externalId) =>
+        implFor(provider).reconcile(deviceId, provider, externalId),
       reimage: (desc) => implFor(desc.provider).reimage(desc),
       restoreDataDisk: (desc) => implFor(desc.provider).restoreDataDisk(desc),
-      restart: (machineId, provider, externalId) =>
-        implFor(provider).restart(machineId, provider, externalId),
+      restart: (deviceId, provider, externalId) =>
+        implFor(provider).restart(deviceId, provider, externalId),
       resize: (input) => implFor(input.provider).resize(input),
       stop: (input) => implFor(input.provider).stop(input),
       start: (input) => implFor(input.provider).start(input),

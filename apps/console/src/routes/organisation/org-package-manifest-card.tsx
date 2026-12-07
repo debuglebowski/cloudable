@@ -61,12 +61,12 @@ type ManifestWrite = (input: {
 }) => Promise<UpdateOrgPackagesResult>;
 
 /**
- * The org's package list, or a profile's: what every machine (on the profile) may have, and
- * what Cloudable does about it. A machine without its own entry for a package uses the
+ * The org's package list, or a profile's: what every device (on the profile) may have, and
+ * what Cloudable does about it. A device without its own entry for a package uses the
  * profile's, then the org's (docs/inheritance.md). A locked entry cannot be overridden or
  * excluded below. This is the only place org and profile entries are added, changed or
- * removed; it mirrors the machine packages table
- * (`routes/machines/machine-packages-table.tsx`) and shares its add/edit dialog.
+ * removed; it mirrors the device packages table
+ * (`routes/devices/device-packages-table.tsx`) and shares its add/edit dialog.
  */
 export function OrgPackageManifestCard({
   profileId,
@@ -95,7 +95,7 @@ export function OrgPackageManifestCard({
     });
     void queryClient.invalidateQueries({ queryKey: ["approvals"] });
   };
-  const everyMachine = profileId === undefined ? "every machine" : "every machine on this profile";
+  const everyDevice = profileId === undefined ? "every device" : "every device on this profile";
   const removePackage = useMutation({
     mutationFn: (packageName: string) => write({ removals: [packageName] }),
     onSuccess: invalidate,
@@ -108,13 +108,13 @@ export function OrgPackageManifestCard({
     <Card>
       <CardHeader>
         <CardTitle>
-          {profileId === undefined ? "Packages for every machine" : "Packages for this profile"}
+          {profileId === undefined ? "Packages for every device" : "Packages for this profile"}
         </CardTitle>
         <CardDescription>
           {profileId === undefined
-            ? "Every machine may have these, unless its profile or itself has its own entry for the package."
-            : "Every machine on this profile may have these, unless it has its own entry for the package. They add to the org's packages, and replace the org's entry for the same package."}{" "}
-          Ensure installed makes Cloudable install a package on every machine missing it. Ensure
+            ? "Every device may have these, unless its profile or itself has its own entry for the package."
+            : "Every device on this profile may have these, unless it has its own entry for the package. They add to the org's packages, and replace the org's entry for the same package."}{" "}
+          Ensure installed makes Cloudable install a package on every device missing it. Ensure
           latest version also updates it. Both need an approval first.
           {base && (
             <>
@@ -138,7 +138,7 @@ export function OrgPackageManifestCard({
           </Button>
         </div>
 
-        {/* Same wrapper as the machine packages table: capped, and collapses to its content. */}
+        {/* Same wrapper as the device packages table: capped, and collapses to its content. */}
         <div className="min-h-0 overflow-hidden rounded-2xl border border-muted-foreground/20 bg-card shadow-[0_4px_12px_0_rgba(0,0,0,0.08)]">
           <Table containerClassName="h-full max-h-[60vh]">
             <TableHeader>
@@ -172,7 +172,7 @@ export function OrgPackageManifestCard({
               {packagesQuery.isSuccess && entries.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="text-sm text-muted-foreground">
-                    No packages for {everyMachine} yet.
+                    No packages for {everyDevice} yet.
                   </TableCell>
                 </TableRow>
               )}
@@ -230,12 +230,12 @@ export function OrgPackageManifestCard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Remove "{removing?.packageName}" for {everyMachine}?
+              Remove "{removing?.packageName}" for {everyDevice}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               {profileId === undefined
-                ? "Machines without their own entry for it no longer allow it, unless their profile does."
-                : "Machines on this profile without their own entry for it go back to the org's entry, if the org has one."}{" "}
+                ? "Devices without their own entry for it no longer allow it, unless their profile does."
+                : "Devices on this profile without their own entry for it go back to the org's entry, if the org has one."}{" "}
               Where it is no longer allowed and is installed, it stays installed and counts as
               undeclared software until someone uninstalls it.
               {removing?.setting && removing.setting !== "allowed"
@@ -255,7 +255,7 @@ export function OrgPackageManifestCard({
                 removePackage.mutate(name, {
                   onSuccess: () => {
                     setRemoving(null);
-                    toast.success(`"${name}" removed for ${everyMachine}`);
+                    toast.success(`"${name}" removed for ${everyDevice}`);
                   },
                 });
               }}

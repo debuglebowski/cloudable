@@ -9,8 +9,8 @@ import { Db } from "../../db/layer";
  * ============================================================================
  * `createSnapshot` has been removed from this file — `UpgradeService.ts` now
  * calls unit 15's real `createSnapshot` (`../archive/snapshot.ts`) directly,
- * which is signature-compatible for the `(machineId, trigger)` positional
- * call this unit needs, and is strictly more correct (real org→machine
+ * which is signature-compatible for the `(deviceId, trigger)` positional
+ * call this unit needs, and is strictly more correct (real org→device
  * retention resolution, legal-hold inheritance, region/correlationId).
  *
  * `restoreSnapshot` below is INTENTIONALLY still this unit's own stub, not
@@ -29,7 +29,7 @@ import { Db } from "../../db/layer";
  */
 
 export class SnapshotError extends Data.TaggedError("SnapshotError")<{
-  reason: "machine_not_found" | "snapshot_not_found" | "db_error" | "not_implemented";
+  reason: "device_not_found" | "snapshot_not_found" | "db_error" | "not_implemented";
   cause?: unknown;
 }> {}
 
@@ -84,8 +84,8 @@ export const restoreSnapshot = (
     // This used to `return` a fabricated success — a row was selected, and a result
     // object claiming `restoredAt: new Date()` was handed back. `UpgradeService` read
     // that as `outcome: "rolled_back"`, so a failed upgrade reported to the console,
-    // the CLI and the permanent `upgrade_attempts` record that the machine had been
-    // put back, while the machine sat on the new image with its OS disk already
+    // the CLI and the permanent `upgrade_attempts` record that the device had been
+    // put back, while the device sat on the new image with its OS disk already
     // deleted. Failing is the honest answer until a restore exists: it routes the
     // attempt to `rollback_failed`, whose whole purpose is "real state unknown, needs
     // manual attention, here is the drift link".

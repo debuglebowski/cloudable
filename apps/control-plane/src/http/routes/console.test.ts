@@ -77,7 +77,7 @@ describe("GET * (console static route)", () => {
     // defaults to `/app/console-dist`, a container-only path — see config.ts), so this
     // exercises the "index.html also missing" branch: a clean 404, not a hang or a 500.
     const res = await Effect.runPromise(
-      Effect.provide(fetchFromTestServer("/machines"), TestServerLive),
+      Effect.provide(fetchFromTestServer("/devices"), TestServerLive),
     );
     expect(res.status).toBe(404);
   });

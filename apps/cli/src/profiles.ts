@@ -7,15 +7,15 @@ import type {
   UpdateProfileRequest,
 } from "@cloudable/contracts";
 // ---------------------------------------------------------------------------
-// `cloudable profiles *` — named sets of settings machines link to.
+// `cloudable profiles *` — named sets of settings devices link to.
 //
-// The chain is org → profile → machine; the lowest level that sets something
-// wins. Editing a profile changes every machine on it that has not overridden
-// the setting. Provider, region, size and image are used only when a machine
-// is created. Each is a starting value the machine may differ from, unless
-// it is locked. A locked one must match every machine on the profile.
+// The chain is org → profile → device; the lowest level that sets something
+// wins. Editing a profile changes every device on it that has not overridden
+// the setting. Provider, region, size and image are used only when a device
+// is created. Each is a starting value the device may differ from, unless
+// it is locked. A locked one must match every device on the profile.
 //
-// A profile may extend one base profile: org → base → profile → machine. One
+// A profile may extend one base profile: org → base → profile → device. One
 // level only. See docs/inheritance.md.
 // ---------------------------------------------------------------------------
 import { oneOf, parseArgs, readSpec, required } from "./args";
@@ -26,7 +26,7 @@ import {
   describeEnsureApprovals,
   packageEdits,
   settingLabel,
-} from "./machines";
+} from "./devices";
 import { dash, printEmpty, printFields, printJson, printTable } from "./output";
 import { usageFor } from "./program";
 import { looksLikeId } from "./resolve";
@@ -61,7 +61,7 @@ const CREATION_FIELDS = [
   ["image", "image"],
 ] as const;
 
-/** What a new machine on the profile gets. A locked value says so. */
+/** What a new device on the profile gets. A locked value says so. */
 function creationFields(p: ProfileSummary): string {
   const parts = CREATION_FIELDS.filter(([field]) => p.creation[field].value !== null).map(
     ([field, label]) =>
@@ -80,11 +80,11 @@ function creationField(p: ProfileSummary, field: (typeof CREATION_FIELDS)[number
 
 function printProfiles(items: ReadonlyArray<ProfileSummary>): void {
   printTable(
-    ["name", "extends", "machines", "sets", "archived", "id"],
+    ["name", "extends", "devices", "sets", "archived", "id"],
     items.map((p) => [
       p.name,
       dash(p.baseProfileName),
-      String(p.machineCount),
+      String(p.deviceCount),
       creationFields(p),
       p.archivedAt ? p.archivedAt.slice(0, 10) : "-",
       p.id,
@@ -117,13 +117,13 @@ function printProfile(p: ProfileDetail): void {
     ["region", creationField(p, "region")],
     ["size", creationField(p, "sizeSku")],
     ["image", creationField(p, "image")],
-    ["machines", String(p.machineCount)],
+    ["devices", String(p.deviceCount)],
     ["archived", p.archivedAt ?? "no"],
   ]);
   const above = p.base ? `its base, ${p.base.name}, or the org` : "the org";
   console.log("\nsettings:");
   if (p.settings.length === 0)
-    console.log(`  None of its own. Its machines take them from ${above}.`);
+    console.log(`  None of its own. Its devices take them from ${above}.`);
   else
     printTable(
       ["key", "value", "locked"],
@@ -275,8 +275,8 @@ export async function runProfilesSetBaseCommand(argv: ReadonlyArray<string>): Pr
   }
   console.log(
     profile.baseProfileName
-      ? `${profile.name} extends ${profile.baseProfileName} now. Its machines take what it does not set from there.`
-      : `${profile.name} extends no profile now. Its machines take what it does not set from the org.`,
+      ? `${profile.name} extends ${profile.baseProfileName} now. Its devices take what it does not set from there.`
+      : `${profile.name} extends no profile now. Its devices take what it does not set from the org.`,
   );
 }
 
@@ -294,7 +294,7 @@ export async function runProfilesArchiveCommand(argv: ReadonlyArray<string>): Pr
     return;
   }
   console.log(
-    `Archived profile ${profile.name}. No new machine can use it. ${profile.machineCount} machine(s) on it keep its settings.`,
+    `Archived profile ${profile.name}. No new device can use it. ${profile.deviceCount} device(s) on it keep its settings.`,
   );
 }
 
@@ -325,7 +325,7 @@ export async function runProfilesPackagesSetCommand(argv: ReadonlyArray<string>)
     printJson(res);
     return;
   }
-  console.log("Profile packages updated. Every machine on it without its own entry follows.");
+  console.log("Profile packages updated. Every device on it without its own entry follows.");
   for (const line of describeEnsureApprovals(res.ensureApprovals ?? [], upserts)) console.log(line);
   printPackages(res.items);
 }

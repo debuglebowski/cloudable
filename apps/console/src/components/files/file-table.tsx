@@ -8,7 +8,7 @@
  *
  * Follows the console's table discipline exactly: `Table` inside a `min-h-0` wrapper with
  * `containerClassName="h-full max-h-none"`, so it collapses to its content and never
- * stretches to fill (see `machines-page.tsx`'s comment for the full reasoning).
+ * stretches to fill (see `devices-page.tsx`'s comment for the full reasoning).
  */
 import type { FsEntry } from "@cloudable/contracts";
 import { ArrowDown, ArrowUp, File as FileIcon, Folder as FolderIcon, Link2 } from "lucide-react";

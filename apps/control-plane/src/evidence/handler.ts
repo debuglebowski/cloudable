@@ -8,7 +8,7 @@ import { queryEvidencePage } from "./service";
 
 /**
  * `GET /api/v1/evidence` — a page of the normalised evidence projection for
- * the caller's own org, newest first. `?machineId=` narrows it to one machine.
+ * the caller's own org, newest first. `?deviceId=` narrows it to one device.
  *
  * DB failures are turned into defects (`Effect.orDie`) rather than a typed
  * endpoint error: this mirrors the placeholder posture of
@@ -26,7 +26,7 @@ export const EvidenceLive = HttpApiBuilder.group(Api, "evidence", (handlers) =>
         orgId: currentUser.orgId,
         cursor: urlParams.cursor,
         limit: urlParams.limit,
-        machineId: urlParams.machineId,
+        deviceId: urlParams.deviceId,
       });
     }).pipe(Effect.orDie),
   ),

@@ -3,7 +3,7 @@ import type { AgentEvent } from "./domains/agent";
 import type { ApprovalEvent } from "./domains/approval";
 import type { CloudEvent } from "./domains/cloud";
 import type { IdpRolesEvent } from "./domains/idp-roles";
-import type { MachineEvent } from "./domains/machine";
+import type { DeviceEvent } from "./domains/device";
 import type { OrgEvent } from "./domains/org";
 import type { PersonEvent } from "./domains/person";
 import type { ProfileEvent } from "./domains/profile";
@@ -12,7 +12,7 @@ import type { SnapshotEvent } from "./domains/snapshot";
 export type DomainEvent =
   | OrgEvent
   | PersonEvent
-  | MachineEvent
+  | DeviceEvent
   | AccessEvent
   | ApprovalEvent
   | SnapshotEvent
@@ -42,30 +42,30 @@ export const EVENT_TYPES = [
   "person.deactivated",
   "person.role_changed",
 
-  // --- machine ---
-  "machine.created",
-  "machine.provisioned",
-  "machine.provisioning_failed",
-  "machine.owner_assigned",
-  "machine.owner_cleared",
-  "machine.started",
-  "machine.stopped",
-  "machine.reimaged",
-  "machine.setting_changed",
-  "machine.offboarded",
-  "machine.archived",
-  "machine.state_reported",
-  "machine.drift_detected",
-  "machine.drift_resolved",
-  "machine.reconciled",
-  "machine.first_seen",
-  "machine.package_action_requested",
-  "machine.package_action_completed",
-  "machine.package_action_failed",
-  "machine.vulnerability_scan_completed",
-  "machine.vulnerability_scan_failed",
-  "machine.scanner_installed",
-  "machine.agent_update",
+  // --- device ---
+  "device.created",
+  "device.provisioned",
+  "device.provisioning_failed",
+  "device.owner_assigned",
+  "device.owner_cleared",
+  "device.started",
+  "device.stopped",
+  "device.reimaged",
+  "device.setting_changed",
+  "device.offboarded",
+  "device.archived",
+  "device.state_reported",
+  "device.drift_detected",
+  "device.drift_resolved",
+  "device.reconciled",
+  "device.first_seen",
+  "device.package_action_requested",
+  "device.package_action_completed",
+  "device.package_action_failed",
+  "device.vulnerability_scan_completed",
+  "device.vulnerability_scan_failed",
+  "device.scanner_installed",
+  "device.agent_update",
 
   // --- access ---
   "access.certificate_issued",
@@ -112,25 +112,25 @@ export const EVENT_TYPES = [
   "idp_roles.local_change_refused",
   "idp_roles.activation",
 
-  // --- profile (org → profile → machine) ---
+  // --- profile (org → profile → device) ---
   "profile.created",
   "profile.updated",
   "profile.setting_changed",
   "profile.archived",
   "profile.base_changed",
-  "machine.profile_assigned",
+  "device.profile_assigned",
 
   // --- approved apt repositories ---
   "org.apt_repository_added",
   "org.apt_repository_removed",
-  "machine.apt_repository_configured",
-  "machine.apt_repository_removed",
+  "device.apt_repository_configured",
+  "device.apt_repository_removed",
 
-  // --- machine size ---
-  "machine.resized",
-  "machine.resize_failed",
+  // --- device size ---
+  "device.resized",
+  "device.resize_failed",
 
-  // --- machine stop and start (a person's explicit action, never automatic) ---
-  "machine.stop_failed",
-  "machine.start_failed",
+  // --- device stop and start (a person's explicit action, never automatic) ---
+  "device.stop_failed",
+  "device.start_failed",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

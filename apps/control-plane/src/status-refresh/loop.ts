@@ -1,63 +1,63 @@
 import type { Duration } from "effect";
 import { Effect, Schedule } from "effect";
 import type {
-  MachineStatus,
+  DeviceStatus,
   ProvisioningError,
   ProvisioningServiceTag,
 } from "../services/ProvisioningService";
-import { type StatusRefreshError, refreshMachineStatus } from "./refresh-machine";
-import type { DesiredMachineState, RefreshMachineResult } from "./types";
+import { type StatusRefreshError, refreshDeviceStatus } from "./refresh-device";
+import type { DesiredDeviceState, RefreshDeviceResult } from "./types";
 
-/** One machine's desired state paired with its last-known observed status. */
+/** One device's desired state paired with its last-known observed status. */
 export interface RefreshInput {
-  desired: DesiredMachineState;
-  lastKnown: MachineStatus | null;
+  desired: DesiredDeviceState;
+  lastKnown: DeviceStatus | null;
 }
 
 export interface StatusRefreshLoopConfig<E, R> {
   /**
-   * Lists every machine the loop should reconcile this pass, with its
+   * Lists every device the loop should reconcile this pass, with its
    * desired state and last-known status. Deliberately abstract: this unit
-   * owns reconciliation orchestration, not machine/desired-state
-   * persistence (the `machines` + settings tables in `packages/schema`) —
+   * owns reconciliation orchestration, not device/desired-state
+   * persistence (the `devices` + settings tables in `packages/schema`) —
    * wire a real implementation once that repository exists.
    */
-  listMachines: Effect.Effect<ReadonlyArray<RefreshInput>, E, R>;
+  listDevices: Effect.Effect<ReadonlyArray<RefreshInput>, E, R>;
   /** Time between the end of one pass and the start of the next. */
   interval: Duration.DurationInput;
   /**
-   * Called once per machine with its result. Optional — logging/metrics
-   * only; turning results into `machine.drift_detected` etc. events is
+   * Called once per device with its result. Optional — logging/metrics
+   * only; turning results into `device.drift_detected` etc. events is
    * unit 6's job — event derivation is pure and happens above the
    * provisioning port.
    */
-  onResult?: (result: RefreshMachineResult) => Effect.Effect<void>;
-  /** Called once per machine whose reconcile call failed this pass. */
+  onResult?: (result: RefreshDeviceResult) => Effect.Effect<void>;
+  /** Called once per device whose reconcile call failed this pass. */
   onError?: (
-    machineId: string,
+    deviceId: string,
     error: ProvisioningError | StatusRefreshError,
   ) => Effect.Effect<void>;
 }
 
 /**
- * Runs one reconcile pass across every machine `listMachines` returns.
+ * Runs one reconcile pass across every device `listDevices` returns.
  *
- * A single machine's failure never aborts the pass or the caller's `Effect`
- * — it's caught and routed to `onError` so one bad machine can't starve the
+ * A single device's failure never aborts the pass or the caller's `Effect`
+ * — it's caught and routed to `onError` so one bad device can't starve the
  * rest of the fleet (or, in `runStatusRefreshLoop`, stop the loop itself).
  */
 export const refreshAllOnce = <E, R>(
   config: StatusRefreshLoopConfig<E, R>,
 ): Effect.Effect<void, E, R | ProvisioningServiceTag> =>
   Effect.gen(function* () {
-    const machines = yield* config.listMachines;
+    const devices = yield* config.listDevices;
 
     yield* Effect.forEach(
-      machines,
+      devices,
       ({ desired, lastKnown }) =>
-        refreshMachineStatus(desired, lastKnown).pipe(
+        refreshDeviceStatus(desired, lastKnown).pipe(
           Effect.tap((result) => config.onResult?.(result) ?? Effect.void),
-          Effect.catchAll((error) => config.onError?.(desired.machineId, error) ?? Effect.void),
+          Effect.catchAll((error) => config.onError?.(desired.deviceId, error) ?? Effect.void),
         ),
       { concurrency: "unbounded", discard: true },
     );
@@ -65,8 +65,8 @@ export const refreshAllOnce = <E, R>(
 
 /**
  * Repeats `refreshAllOnce` on a fixed spacing, forever, as an Effect
- * `Schedule`. Per-machine failures are already absorbed by `onError` inside
- * `refreshAllOnce`; only a failure in `listMachines` itself (the `E` type
+ * `Schedule`. Per-device failures are already absorbed by `onError` inside
+ * `refreshAllOnce`; only a failure in `listDevices` itself (the `E` type
  * parameter) can end the loop, since there is nothing meaningful left to
  * reconcile against.
  *

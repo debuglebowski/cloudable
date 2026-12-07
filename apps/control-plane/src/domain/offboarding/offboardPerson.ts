@@ -4,30 +4,30 @@ import { EventBus } from "../../services/EventBus";
 import { type ProvisioningError, ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { buildEvent } from "../build-event";
 import { CertificateRevokerTag } from "./CertificateRevoker";
-import { MachineArchiverTag } from "./MachineArchiver";
+import { DeviceArchiverTag } from "./DeviceArchiver";
 import { type OffboardingPerson, OffboardingRepoTag } from "./OffboardingRepo";
 import { SessionTerminatorTag } from "./SessionTerminator";
 import { OffboardingError } from "./errors";
 
-export interface MachineOffboardFailure {
-  machineId: string;
+export interface DeviceOffboardFailure {
+  deviceId: string;
   cause: unknown;
 }
 
 export interface OffboardPersonOutcome {
   approvalId: string;
-  /** `"approved"` means the sequence below ran for at least an attempt at every owned machine; any other status means it never started. */
+  /** `"approved"` means the sequence below ran for at least an attempt at every owned device; any other status means it never started. */
   status: ApprovalResult["status"];
-  /** Machines that completed the full stop -> clear owner -> archive -> `machine.offboarded` sequence. */
-  machinesOffboarded: string[];
+  /** Devices that completed the full stop -> clear owner -> archive -> `device.offboarded` sequence. */
+  devicesOffboarded: string[];
   /**
-   * Machines whose sequence failed partway through. Each one is isolated —
-   * one machine failing does not stop the others from being attempted (see
-   * the per-machine loop below) — but see this unit's PR notes on the
-   * residual risk of a machine left mid-sequence (e.g. owner cleared but
+   * Devices whose sequence failed partway through. Each one is isolated —
+   * one device failing does not stop the others from being attempted (see
+   * the per-device loop below) — but see this unit's PR notes on the
+   * residual risk of a device left mid-sequence (e.g. owner cleared but
    * not yet archived) when it fails between two of its own steps.
    */
-  machineFailures: MachineOffboardFailure[];
+  deviceFailures: DeviceOffboardFailure[];
 }
 
 /** Wraps any sub-service error into the orchestration's single error type, preserving the cause. */
@@ -39,40 +39,40 @@ const wrap = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, OffboardingEr
 type SequenceServices =
   | OffboardingRepoTag
   | CertificateRevokerTag
-  | MachineArchiverTag
+  | DeviceArchiverTag
   | SessionTerminatorTag
   | ProvisioningServiceTag
   | EventBus;
 
 /**
  * The actual work an APPROVED offboarding does: revoke live certificates,
- * then per owned machine, stop -> clear owner -> archive -> `machine.offboarded`.
+ * then per owned device, stop -> clear owner -> archive -> `device.offboarded`.
  * Shared by both entry points below (`offboardPersonDetailed`'s immediate path
  * and `resumeOffboarding`'s deferred path) so there is exactly one place this
  * sequence — and its ordering guarantee — is implemented.
  *
- * ORDER (per machine, and asserted by this file's tests):
- *   certificates revoked -> machine stopped -> owner cleared -> archived -> `machine.offboarded`
+ * ORDER (per device, and asserted by this file's tests):
+ *   certificates revoked -> device stopped -> owner cleared -> archived -> `device.offboarded`
  *
  * Certificates are revoked ONCE for the whole person, up front, rather than
- * re-queried inside the per-machine loop: a certificate's `machineScope` can
- * cover multiple machines (or the literal "all"), so revoking per-machine
+ * re-queried inside the per-device loop: a certificate's `deviceScope` can
+ * cover multiple devices (or the literal "all"), so revoking per-device
  * iteration would either double-revoke a cert or need its own dedup
  * bookkeeping for no benefit. A cert-revocation failure IS fatal to the whole
- * call (no machine is touched) — unlike a single machine's own failure below,
+ * call (no device is touched) — unlike a single device's own failure below,
  * this step is compliance-critical and person-wide, so failing fast here is
  * deliberate.
  *
- * Each owned machine's sequence is isolated with `Effect.either`: one machine
+ * Each owned device's sequence is isolated with `Effect.either`: one device
  * failing (e.g. a transient DB error during its own archive step) does not
- * stop the remaining machines from being attempted. This does NOT make an
- * individual machine's own 3-step sequence transactional — a failure between
- * two of ITS OWN steps can still leave that one machine in an intermediate
+ * stop the remaining devices from being attempted. This does NOT make an
+ * individual device's own 3-step sequence transactional — a failure between
+ * two of ITS OWN steps can still leave that one device in an intermediate
  * state (see this unit's PR notes).
  *
  * Safe to call twice for the same person (which `resumeOffboarding` relies
- * on): `OffboardingRepo.findLiveCertificateIds`/`findOwnedMachines` only ever
- * return certificates not yet revoked and machines not yet archived, so a
+ * on): `OffboardingRepo.findLiveCertificateIds`/`findOwnedDevices` only ever
+ * return certificates not yet revoked and devices not yet archived, so a
  * repeat call naturally finds nothing left to do rather than double-acting.
  */
 const runOffboardingSequence = (
@@ -81,14 +81,14 @@ const runOffboardingSequence = (
   requestedByPersonId: string,
   reason: string,
 ): Effect.Effect<
-  { machinesOffboarded: string[]; machineFailures: MachineOffboardFailure[] },
+  { devicesOffboarded: string[]; deviceFailures: DeviceOffboardFailure[] },
   OffboardingError,
   SequenceServices
 > =>
   Effect.gen(function* () {
     const repo = yield* OffboardingRepoTag;
     const certificateRevoker = yield* CertificateRevokerTag;
-    const machineArchiver = yield* MachineArchiverTag;
+    const deviceArchiver = yield* DeviceArchiverTag;
     const sessionTerminator = yield* SessionTerminatorTag;
     const provisioning = yield* ProvisioningServiceTag;
     const eventBus = yield* EventBus;
@@ -108,7 +108,7 @@ const runOffboardingSequence = (
             orgId: person.orgId,
             actorType: "person",
             actorId: requestedByPersonId,
-            machineId: null,
+            deviceId: null,
             correlationId: approvalId,
             payload: { certificateId, reason: revokeReason },
           }),
@@ -116,75 +116,75 @@ const runOffboardingSequence = (
       );
     }
 
-    const ownedMachines = yield* wrap(repo.findOwnedMachines(person.id));
-    const machinesOffboarded: string[] = [];
-    const machineFailures: MachineOffboardFailure[] = [];
+    const ownedDevices = yield* wrap(repo.findOwnedDevices(person.id));
+    const devicesOffboarded: string[] = [];
+    const deviceFailures: DeviceOffboardFailure[] = [];
 
-    const offboardOneMachine = (
-      machineId: string,
+    const offboardOneDevice = (
+      deviceId: string,
       provider: "azure" | "docker" | "fake",
       externalResourceId: string | null,
     ): Effect.Effect<void, OffboardingError> =>
       Effect.gen(function* () {
-        // "Stop" the machine. `ProvisioningService` has no bare `stop()` —
+        // "Stop" the device. `ProvisioningService` has no bare `stop()` —
         // its `archive()` is the closest cloud-level equivalent (see this
         // unit's PR notes). A `not_found` here means the cloud resource is
         // already gone (or, in this build, was never created via
-        // `provisioning.create` — no machine-creation flow exists yet);
+        // `provisioning.create` — no device-creation flow exists yet);
         // that is treated as already-stopped rather than a hard failure, so
-        // offboarding a machine seeded directly in Postgres still completes.
-        yield* provisioning.archive(machineId, provider, externalResourceId).pipe(
+        // offboarding a device seeded directly in Postgres still completes.
+        yield* provisioning.archive(deviceId, provider, externalResourceId).pipe(
           Effect.catchTag("ProvisioningError", (error: ProvisioningError) =>
             error.reason === "not_found" ? Effect.void : Effect.fail(error),
           ),
           wrap,
         );
 
-        yield* wrap(repo.markMachineStopped(machineId));
+        yield* wrap(repo.markDeviceStopped(deviceId));
         yield* wrap(
           eventBus.publish([
-            buildEvent("machine.stopped", {
+            buildEvent("device.stopped", {
               orgId: person.orgId,
               actorType: "person",
               actorId: requestedByPersonId,
-              machineId,
+              deviceId,
               correlationId: approvalId,
               payload: { initiator: "offboarding" },
             }),
           ]),
         );
 
-        yield* wrap(repo.clearMachineOwner(machineId));
+        yield* wrap(repo.clearDeviceOwner(deviceId));
         yield* wrap(
           eventBus.publish([
-            buildEvent("machine.owner_cleared", {
+            buildEvent("device.owner_cleared", {
               orgId: person.orgId,
               actorType: "person",
               actorId: requestedByPersonId,
-              machineId,
+              deviceId,
               correlationId: approvalId,
               payload: { previousPersonId: person.id },
             }),
           ]),
         );
 
-        // Emits `machine.archived` and starts the retention clock itself.
-        yield* wrap(machineArchiver.archive(machineId, approvalId));
+        // Emits `device.archived` and starts the retention clock itself.
+        yield* wrap(deviceArchiver.archive(deviceId, approvalId));
 
         // Archiving must actually kill any live terminal/SSH session on the
-        // machine, not just leave the DB saying it was terminated while a real connection
-        // stays open. A no-op if the machine had none.
+        // device, not just leave the DB saying it was terminated while a real connection
+        // stays open. A no-op if the device had none.
         yield* wrap(
-          sessionTerminator.terminateForMachine(person.orgId, machineId, "policy_terminated"),
+          sessionTerminator.terminateForDevice(person.orgId, deviceId, "policy_terminated"),
         );
 
         yield* wrap(
           eventBus.publish([
-            buildEvent("machine.offboarded", {
+            buildEvent("device.offboarded", {
               orgId: person.orgId,
               actorType: "person",
               actorId: requestedByPersonId,
-              machineId,
+              deviceId,
               correlationId: approvalId,
               payload: { previousOwnerId: person.id, approvalId },
             }),
@@ -192,18 +192,18 @@ const runOffboardingSequence = (
         );
       });
 
-    for (const machine of ownedMachines) {
+    for (const device of ownedDevices) {
       const result = yield* Effect.either(
-        offboardOneMachine(machine.id, machine.provider, machine.externalResourceId),
+        offboardOneDevice(device.id, device.provider, device.externalResourceId),
       );
       if (result._tag === "Right") {
-        machinesOffboarded.push(machine.id);
+        devicesOffboarded.push(device.id);
       } else {
-        machineFailures.push({ machineId: machine.id, cause: result.left });
+        deviceFailures.push({ deviceId: device.id, cause: result.left });
       }
     }
 
-    return { machinesOffboarded, machineFailures };
+    return { devicesOffboarded, deviceFailures };
   });
 
 /**
@@ -217,7 +217,7 @@ const runOffboardingSequence = (
  * delegates to this.
  *
  * A DENIED (or pending/expired) approval is a true no-op beyond the approval
- * record itself: no certs are queried or revoked, no machine is touched.
+ * record itself: no certs are queried or revoked, no device is touched.
  * This function returns `approval.status` unchanged, straight from
  * `ApprovalService.request`, without querying anything else. `"pending"`
  * (single/dual approval mode) is NOT abandoned, though — once that approval
@@ -240,7 +240,7 @@ export const offboardPersonDetailed = (
       );
     }
 
-    // Person-level action: it may affect several machines, so
+    // Person-level action: it may affect several devices, so
     // `targetMachineId` is legitimately null here (see this unit's PR notes).
     // `targetPersonId` is what `resumeOffboarding` later looks this approval
     // back up by — without it, a pending offboarding approval would carry no
@@ -257,18 +257,18 @@ export const offboardPersonDetailed = (
     );
 
     // Only an already-granted approval proceeds. Denied/pending/expired halt
-    // right here — no certs queried, no machine touched: a confirmation
+    // right here — no certs queried, no device touched: a confirmation
     // dialog is self-approval and is not an approval.
     if (approval.status !== "approved") {
       return {
         approvalId: approval.id,
         status: approval.status,
-        machinesOffboarded: [],
-        machineFailures: [],
+        devicesOffboarded: [],
+        deviceFailures: [],
       };
     }
 
-    const { machinesOffboarded, machineFailures } = yield* runOffboardingSequence(
+    const { devicesOffboarded, deviceFailures } = yield* runOffboardingSequence(
       person,
       approval.id,
       requestedByPersonId,
@@ -278,8 +278,8 @@ export const offboardPersonDetailed = (
     return {
       approvalId: approval.id,
       status: approval.status,
-      machinesOffboarded,
-      machineFailures,
+      devicesOffboarded,
+      deviceFailures,
     };
   });
 
@@ -315,7 +315,7 @@ export const offboardPerson = (
  *
  * A safe no-op, callable repeatedly: still pending returns unchanged;
  * already resumed once finds no live certificates or owned (non-archived)
- * machines left and simply returns empty results, per
+ * devices left and simply returns empty results, per
  * `runOffboardingSequence`'s own idempotency note.
  */
 export const resumeOffboarding = (
@@ -337,8 +337,8 @@ export const resumeOffboarding = (
       return {
         approvalId: approval.id,
         status: approval.status,
-        machinesOffboarded: [],
-        machineFailures: [],
+        devicesOffboarded: [],
+        deviceFailures: [],
       };
     }
 
@@ -349,7 +349,7 @@ export const resumeOffboarding = (
       );
     }
 
-    const { machinesOffboarded, machineFailures } = yield* runOffboardingSequence(
+    const { devicesOffboarded, deviceFailures } = yield* runOffboardingSequence(
       person,
       approval.id,
       approval.requestedByPersonId,
@@ -359,7 +359,7 @@ export const resumeOffboarding = (
     return {
       approvalId: approval.id,
       status: approval.status,
-      machinesOffboarded,
-      machineFailures,
+      devicesOffboarded,
+      deviceFailures,
     };
   });

@@ -1,20 +1,20 @@
 import { Context, Data, type Effect } from "effect";
 
 /**
- * A verified machine identity, established by exchanging an opaque
+ * A verified device identity, established by exchanging an opaque
  * credential through an `AttestationMethod` — an attestation interface with
  * two methods, both taking opaque strings: agent gives a credential, control
- * plane verifies that credential and returns a machine identity.
+ * plane verifies that credential and returns a device identity.
  */
-export interface MachineIdentity {
+export interface DeviceIdentity {
   readonly orgId: string;
-  readonly machineId: string;
+  readonly deviceId: string;
 }
 
 /** What an `issueCredential` caller (an org admin, ultimately) asserts about the credential it wants minted. */
 export interface CredentialClaim {
   readonly orgId: string;
-  readonly machineId: string;
+  readonly deviceId: string;
 }
 
 export class AttestationError extends Data.TaggedError("AttestationError")<{
@@ -23,7 +23,7 @@ export class AttestationError extends Data.TaggedError("AttestationError")<{
    * (not a fixed union) — different `AttestationMethod` implementations
    * fail in different, method-specific ways (a join token can be
    * malformed or wrong-signature; a managed-identity token can also be
-   * unsupported-operation, missing-claim, unknown-machine, or one of
+   * unsupported-operation, missing-claim, unknown-device, or one of
    * `jose`'s own JWKS/JWT verification error codes) and each method owns
    * its own vocabulary here. This value is safe to put in the public
    * `agent.attestation_failed` event payload and in logs — every
@@ -36,13 +36,13 @@ export class AttestationError extends Data.TaggedError("AttestationError")<{
    * Best-effort identity the rejected credential *claimed* to be, decoded
    * without trusting its signature — present only when the credential had
    * enough structure to extract it. This lets the HTTP layer still
-   * attribute an `agent.attestation_failed` event to an org/machine for a
+   * attribute an `agent.attestation_failed` event to an org/device for a
    * wrong-signature credential. A fully garbage string won't decode at
    * all, and the caller falls back to an "unattributed" sentinel — see
    * `../../http/handlers/agent-protocol.ts`.
    */
   claimedOrgId?: string;
-  claimedMachineId?: string;
+  claimedDeviceId?: string;
   cause?: unknown;
 }> {}
 
@@ -60,8 +60,8 @@ export interface AttestationMethod {
   readonly method: "join_token" | "managed_identity";
   /** Mint a new opaque credential for the given claim (e.g. an org admin generating a join token). Methods whose credential is issued by an external party instead (Azure IMDS) fail with a `"not_supported"` reason. */
   issueCredential(claim: CredentialClaim): Effect.Effect<string, AttestationError>;
-  /** Verify an opaque credential, returning the machine identity it attests to. */
-  verifyCredential(credential: string): Effect.Effect<MachineIdentity, AttestationError>;
+  /** Verify an opaque credential, returning the device identity it attests to. */
+  verifyCredential(credential: string): Effect.Effect<DeviceIdentity, AttestationError>;
 }
 
 export class AttestationMethodTag extends Context.Tag("AttestationMethod")<

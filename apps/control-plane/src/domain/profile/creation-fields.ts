@@ -2,14 +2,14 @@
 // A profile's creation fields: provider, region, size and image.
 //
 // Each one is either a starting value or locked:
-// - unlocked: the create form fills it in, and the machine may differ. The admin may change it
-//   at any time. Existing machines never change (invariant 10).
-// - locked: every machine on the profile must have this value. While a machine that is not
+// - unlocked: the create form fills it in, and the device may differ. The admin may change it
+//   at any time. Existing devices never change (invariant 10).
+// - locked: every device on the profile must have this value. While a device that is not
 //   archived uses the profile, a locked field must match it, so it cannot change.
 //
 // A profile that extends a base takes each field it leaves blank from the base. Its own value
 // wins over the base's, unless the base locks the field: then the base's value is the one, for
-// the profile and every machine on it.
+// the profile and every device on it.
 //
 // See docs/inheritance.md.
 // ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ export const FIELD_LABEL = {
 export interface ResolvedCreationField {
   /** Null when no profile in the chain sets it: the create form asks for it. */
   value: string | null;
-  /** Every machine on the profile must have `value`. */
+  /** Every device on the profile must have `value`. */
   locked: boolean;
   /** The profile that set `value`, or null when none does. */
   fromProfileId: string | null;
@@ -61,7 +61,7 @@ export type CreationFieldSource = Pick<
 >;
 
 /**
- * What a machine on `profile` gets for each creation field. `base` is the profile it extends,
+ * What a device on `profile` gets for each creation field. `base` is the profile it extends,
  * if any: a field the base locks is the base's; otherwise the profile's own value wins, and a
  * field it leaves blank comes from the base.
  */
@@ -88,7 +88,7 @@ export const resolveCreationFields = (
   return out;
 };
 
-/** The resolved values alone, in the shape the validator and a machine row use. */
+/** The resolved values alone, in the shape the validator and a device row use. */
 export const resolvedValues = (resolved: ResolvedCreationFields) => ({
   provider: resolved.provider.value as "azure" | "docker" | "fake" | null,
   region: resolved.region.value,
@@ -119,7 +119,7 @@ export const baseLockConflict = (
   return null;
 };
 
-export interface MachineCreationValues {
+export interface DeviceCreationValues {
   provider: string | null;
   region: string | null;
   sizeSku: string | null;
@@ -127,20 +127,20 @@ export interface MachineCreationValues {
 }
 
 /**
- * Why a machine with these creation fields cannot be on a profile, or null when it can. Only a
- * locked field binds the machine. A field the machine leaves blank (null) fits too: on create,
+ * Why a device with these creation fields cannot be on a profile, or null when it can. Only a
+ * locked field binds the device. A field the device leaves blank (null) fits too: on create,
  * the profile fills it in.
  */
 export const lockedFieldConflict = (
   profileName: string,
   resolved: ResolvedCreationFields,
-  machine: MachineCreationValues,
+  device: DeviceCreationValues,
 ): string | null => {
   for (const field of CREATION_FIELDS) {
     const { value, locked } = resolved[field];
-    const fromMachine = machine[field];
-    if (locked && value !== null && fromMachine !== null && value !== fromMachine) {
-      return `profile "${profileName}" locks the ${FIELD_LABEL[field]} at "${value}", not "${fromMachine}"`;
+    const fromDevice = device[field];
+    if (locked && value !== null && fromDevice !== null && value !== fromDevice) {
+      return `profile "${profileName}" locks the ${FIELD_LABEL[field]} at "${value}", not "${fromDevice}"`;
     }
   }
   return null;

@@ -5,7 +5,7 @@
 // Two different questions. The catalog is the provider's own list of regions,
 // images and sizes, synced into the control plane. Capabilities is about this
 // deployment: Azure is only available if the control plane booted with a
-// subscription configured, and `lockedRegion` means machines can land in
+// subscription configured, and `lockedRegion` means devices can land in
 // exactly one region no matter what the catalog offers.
 // ---------------------------------------------------------------------------
 import { oneOf, parseArgs, readSpec, required } from "./args";
@@ -104,7 +104,7 @@ export async function runCapabilitiesCommand(argv: ReadonlyArray<string>): Promi
   ]);
   if (caps.azure.lockedRegion) {
     console.log(
-      `\nEvery machine lands in ${caps.azure.lockedRegion}; the subnet exists nowhere else.`,
+      `\nEvery device lands in ${caps.azure.lockedRegion}; the subnet exists nowhere else.`,
     );
   }
 }

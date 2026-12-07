@@ -9,7 +9,7 @@ import { gunzipSync } from "node:zlib";
 // the id the adapter mints contains the snapshot id, which is generated inside
 // `createSnapshot` and cannot be registered in advance.
 import * as schema from "@cloudable/schema";
-import { machines, orgs, people } from "@cloudable/schema";
+import { devices, orgs, people } from "@cloudable/schema";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
@@ -60,9 +60,9 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
   const run = <A, E>(effect: Effect.Effect<A, E, Db | EventBus | ProvisioningServiceTag>) =>
     Effect.runPromise(Effect.provide(effect, TestLayer));
 
-  /** Seeds a machine both in Postgres and in the fake adapter, so its `snapshot()`
+  /** Seeds a device both in Postgres and in the fake adapter, so its `snapshot()`
    * actually copies a disk instead of answering not_found. */
-  const seedMachine = async (volumeUsage: unknown) => {
+  const seedDevice = async (volumeUsage: unknown) => {
     const [org] = await db
       .insert(orgs)
       .values({ name: `measure-${crypto.randomUUID()}` })
@@ -73,8 +73,8 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
       .values({ orgId: org.id, email: `me-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         name: "measured",
@@ -87,32 +87,32 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
         volumeUsage: volumeUsage as never,
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
+    if (!device) throw new Error("seed failed");
 
-    return { machine, orgId: org.id };
+    return { device, orgId: org.id };
   };
 
   /**
-   * Registers the machine with the fake adapter and snapshots it IN ONE EFFECT.
+   * Registers the device with the fake adapter and snapshots it IN ONE EFFECT.
    *
    * Both halves must share a provider instance: `Effect.provide` builds the layer per
    * call, so a `create()` in one `run()` and a `createSnapshot()` in another see two
-   * different fakes with two different machine maps — the second answers not_found and
+   * different fakes with two different device maps — the second answers not_found and
    * copies nothing.
    */
-  const createAndSnapshot = (machineId: string, orgId: string, scope: "full" | "shallow") =>
+  const createAndSnapshot = (deviceId: string, orgId: string, scope: "full" | "shallow") =>
     run(
       Effect.gen(function* () {
         const provisioning = yield* ProvisioningServiceTag;
         yield* provisioning.create({
-          machineId,
+          deviceId,
           orgId,
           provider: "fake",
           region: null,
           sizeSku: "Standard_B2s",
           image: "ubuntu-24.04",
         });
-        return yield* createSnapshot(machineId, "manual", undefined, undefined, { scope });
+        return yield* createSnapshot(deviceId, "manual", undefined, undefined, { scope });
       }),
     );
 
@@ -120,8 +120,8 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
     // The case this exists for. Before it, these rows landed with usedBytes null and the
     // console fell back to the PROVISIONED size — "64.0 GiB max" for a disk holding
     // 1.56 GiB. A ceiling in the place a person reads a size.
-    const { machine, orgId } = await seedMachine(null);
-    const created = await createAndSnapshot(machine.id, orgId, "shallow");
+    const { device, orgId } = await seedDevice(null);
+    const created = await createAndSnapshot(device.id, orgId, "shallow");
 
     expect(created.capturedDisks).toHaveLength(1);
     expect(created.usedBytes).not.toBeNull();
@@ -131,18 +131,18 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
   });
 
   test("the agent's own figure still wins when it has one", async () => {
-    // It saw the live machine and covers every disk in scope; reading the copy only ever
+    // It saw the live device and covers every disk in scope; reading the copy only ever
     // covers the persistent one.
-    const { machine, orgId } = await seedMachine({ persistent: { usedBytes: 4_242 } });
-    const created = await createAndSnapshot(machine.id, orgId, "shallow");
+    const { device, orgId } = await seedDevice({ persistent: { usedBytes: 4_242 } });
+    const created = await createAndSnapshot(device.id, orgId, "shallow");
     expect(created.usedBytes).toBe(4_242);
   });
 
   test("a full snapshot is not measured from the disk", async () => {
     // Only the persistent disk is readable, so a full snapshot's total would understate
     // by whatever the OS disk holds. Better null than confidently wrong.
-    const { machine, orgId } = await seedMachine(null);
-    const created = await createAndSnapshot(machine.id, orgId, "full");
+    const { device, orgId } = await seedDevice(null);
+    const created = await createAndSnapshot(device.id, orgId, "full");
     // Both disks captured, so there is more than the readable one.
     expect(created.capturedDisks).toHaveLength(2);
     expect(created.usedBytes).toBeNull();

@@ -3,7 +3,7 @@ import { resolveSetting } from "@cloudable/schema";
 import { config } from "../../config";
 import type { AdminAccessPolicy, ApprovalMode, ElevationLevel } from "./types";
 
-/** Org policy for an admin connecting to a machine they do not own. Resolved via `resolveSetting`. */
+/** Org policy for an admin connecting to a device they do not own. Resolved via `resolveSetting`. */
 export const ADMIN_ACCESS_POLICY_SETTING_KEY = "admin_access_policy";
 
 /**
@@ -19,7 +19,7 @@ export const ADMIN_ACCESS_APPROVAL_MODE_SETTING_KEY = "admin_access_approval_mod
 /** Minutes a granted elevation stays live before it must be re-requested. Org-configurable. */
 export const ADMIN_ACCESS_ELEVATION_TTL_MINUTES_SETTING_KEY = "admin_access_elevation_ttl_minutes";
 
-/** What `ADMIN_ACCESS_POLICY` means when unset: admins get no live access to someone else's machine. */
+/** What `ADMIN_ACCESS_POLICY` means when unset: admins get no live access to someone else's device. */
 export const DEFAULT_ADMIN_ACCESS_POLICY: AdminAccessPolicy = "never";
 
 export const DEFAULT_APPROVAL_MODE: ApprovalMode = "single";
@@ -35,7 +35,7 @@ export function approvalModeSatisfiesFloor(configured: ApprovalMode, floor: Appr
 
 /**
  * Two elevation levels, two approval requirements. `shell` can
- * read live injected secrets on a machine, so — mirroring the
+ * read live injected secrets on a device, so — mirroring the
  * restore flow's
  * escalating restore-mode design, where "full restore including secret
  * bindings" is "deliberately hardest to reach" — it must never settle for
@@ -61,9 +61,9 @@ export function requiredApprovalModeFloor(level: ElevationLevel): ApprovalMode {
 export interface SettingsChain {
   orgId: string;
   profileId?: string | null;
-  /** The base the machine's profile extends, if any. */
+  /** The base the device's profile extends, if any. */
   baseProfileId?: string | null;
-  machineId: string;
+  deviceId: string;
 }
 
 /**

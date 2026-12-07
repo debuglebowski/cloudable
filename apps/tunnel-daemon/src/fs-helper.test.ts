@@ -161,7 +161,7 @@ describe("read", () => {
 });
 
 describe("write", () => {
-  test("refuses a save when the file changed on the machine since it was read", async () => {
+  test("refuses a save when the file changed on the device since it was read", async () => {
     const file = path.join(dir, "notes.txt");
     await fs.writeFile(file, "original");
     const stale = new Date(Date.now() - 60_000).toISOString();
@@ -281,7 +281,7 @@ describe("operation validation (the browser's JSON is not trusted)", () => {
   test("REQUIRED FAILURE PATH: a non-numeric sizeBytes cannot disable the upload cap", async () => {
     const uploads = new Map();
     // Math.min("abc", cap) is NaN, and every `written + len > NaN` is false — without the
-    // guard this is an unbounded write that can fill the machine's disk.
+    // guard this is an unbounded write that can fill the device's disk.
     const result = await run(
       {
         op: "upload",

@@ -26,7 +26,7 @@ export interface NavItem {
    * Fixed icon color (a `text-*` class, both themes), independent of
    * active/hover state — every nav item gets one, so the rail reads as a row
    * of distinct identities rather than two colored icons among a run of gray
-   * ones. Machines/People are exact hex, ground-truthed against the
+   * ones. Devices/People are exact hex, ground-truthed against the
    * reference product's own live sidebar (see their own comments below); the
    * rest draw from the dataviz skill's validated 8-slot categorical palette
    * (`references/palette.md`, slots 4/3/7/... — chosen for fit, not strict
@@ -40,8 +40,8 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   {
-    label: "Machines",
-    to: "/machines",
+    label: "Devices",
+    to: "/devices",
     group: "Operate",
     icon: Server,
     // Exact hex, not Tailwind's stock blue-500/-400: ground-truthed directly against
@@ -59,7 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
     to: "/people",
     group: "Operate",
     icon: Users,
-    // Same reasoning as Machines above — the reference product's "Contacts" nav icon
+    // Same reasoning as Devices above — the reference product's "Contacts" nav icon
     // computes to rgb(255,122,31), close to but not identical to Tailwind's
     // orange-500; corrected to the exact measured value plus a lightened dark variant.
     iconColorClassName: "text-[#ff7a1f] dark:text-[#ffa262]",
@@ -141,7 +141,7 @@ export type NavBadgeHook = () => number | undefined;
 export const NAV_BADGE_HOOKS: Record<string, NavBadgeHook> = {
   "/approvals": usePendingApprovalsCount,
   // Unread owner notifications ("owner notified") — Access is
-  // where elevation grants against a machine you own are visible, so that's
+  // where elevation grants against a device you own are visible, so that's
   // where the unread count surfaces. Same badge mechanism as Approvals
   // above, not a new one — see apps/console/src/api/notifications.ts.
   // `AccessPage` itself marks every notification read on mount (there's no

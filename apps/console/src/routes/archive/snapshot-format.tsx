@@ -68,8 +68,8 @@ function RetentionBar({
   );
 }
 
-/** Shared by the Archive page (governance, archive-trigger snapshots only) and a machine's own
- * Snapshots tab (that machine's full history) — kept here rather than duplicated in both. */
+/** Shared by the Archive page (governance, archive-trigger snapshots only) and a device's own
+ * Snapshots tab (that device's full history) — kept here rather than duplicated in both. */
 
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
@@ -93,11 +93,11 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * What the snapshot stores, preferring the machine's own measurement of its
+ * What the snapshot stores, preferring the device's own measurement of its
  * filesystems, and falling back to the provisioned size of the disks it copied.
  *
  * The fallback is labelled "max" because it is a ceiling, not a size: it is the same
- * figure for every machine with the same disks, which is how every snapshot in the
+ * figure for every device with the same disks, which is how every snapshot in the
  * fleet once displayed an identical 34 GB regardless of what was in it.
  */
 export function formatSnapshotSize(snapshot: {
@@ -105,7 +105,7 @@ export function formatSnapshotSize(snapshot: {
   usedBytes: number | null;
   capturedDiskCount: number;
 }): string {
-  // Measured by the machine itself: the real answer, and what the provider bills.
+  // Measured by the device itself: the real answer, and what the provider bills.
   if (snapshot.usedBytes !== null) return formatBytes(snapshot.usedBytes);
   // Nothing was copied, so `sizeBytes` is the hardcoded 32 GiB placeholder every
   // pre-real snapshot carries -- not a disk, not a ceiling, not a measurement of

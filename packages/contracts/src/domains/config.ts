@@ -5,8 +5,8 @@
 // `effect/Schema` structs with the same shape for runtime validation; these
 // interfaces are the type-only mirror used by non-Effect consumers.
 
-/** Where a setting is written: the whole org, one profile, or one machine. */
-export type SettingScopeType = "org" | "profile" | "machine";
+/** Where a setting is written: the whole org, one profile, or one device. */
+export type SettingScopeType = "org" | "profile" | "device";
 
 /**
  * The generic settings key for logging tier — the one literal
@@ -64,7 +64,7 @@ export interface ReconcileTriggerRequest {
 }
 
 export interface ReconcileTriggerResponse {
-  machineId: string;
+  deviceId: string;
   desiredStateVersion: number;
 }
 

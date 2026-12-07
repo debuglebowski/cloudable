@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { Deferred, Duration, Effect, Fiber, Ref } from "effect";
 import { config } from "../../config";
 import { Db } from "../../db/layer";
-import { MachineService } from "../../domain/machine/MachineService";
+import { DeviceService } from "../../domain/device/DeviceService";
 import {
   STANDING_READ_TIMEOUT_MS,
   allowedUntil,
@@ -59,8 +59,8 @@ export const TunnelLive = HttpApiBuilder.group(Api, "tunnel", (handlers) =>
       if (!token) {
         return yield* Effect.fail(new TunnelUnauthorized({ reason: "missing_bearer_token" }));
       }
-      // Any attested machine identity may fetch this — the public key isn't
-      // secret and doesn't vary per machine, so no further scoping beyond
+      // Any attested device identity may fetch this — the public key isn't
+      // secret and doesn't vary per device, so no further scoping beyond
       // "the bearer session is real" is meaningful here.
       yield* sessions
         .verify(token)
@@ -83,7 +83,7 @@ export const TunnelLive = HttpApiBuilder.group(Api, "tunnel", (handlers) =>
 
 /**
  * The tunnel daemon's persistent outbound connection — a reverse tunnel over an
- * outbound connection: one websocket per machine, bearer-authenticated the same way as
+ * outbound connection: one websocket per device, bearer-authenticated the same way as
  * every other agent-protocol call, registered in `TunnelRegistry` for the lifetime of the
  * connection. Raw-mounted via `HttpApiBuilder.Router.use(...)` — an `HttpApiEndpoint` can't
  * model a websocket upgrade at all (see `agent-wake.ts`'s doc comment, the only other place
@@ -94,7 +94,7 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
   Effect.gen(function* () {
     const sessions = yield* AgentSessionToken;
     const registry = yield* TunnelRegistry;
-    const machineService = yield* MachineService;
+    const deviceService = yield* DeviceService;
 
     yield* router.get(
       "/api/v1/tunnel/connect",
@@ -112,19 +112,19 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
         if (verified._tag === "Left") {
           return HttpServerResponse.unsafeJson({ reason: verified.left.reason }, { status: 401 });
         }
-        const { machineId, orgId } = verified.right;
+        const { deviceId, orgId } = verified.right;
 
         // Same archived-state check `attest`/`poll`/`report` all apply (`agent-protocol.ts`)
-        // — a bearer session survives past a machine being archived, for up to its own TTL,
+        // — a bearer session survives past a device being archived, for up to its own TTL,
         // and without this the daemon's persistent tunnel connection would too, keeping
-        // every live session on an offboarded machine reachable until that session expires.
-        const machineDetail = yield* machineService.getById(machineId, orgId).pipe(
-          Effect.catchTag("MachineNotFoundError", () => Effect.succeed(null)),
-          Effect.catchTag("MachineServiceError", (e) => Effect.die(e)),
+        // every live session on an offboarded device reachable until that session expires.
+        const deviceDetail = yield* deviceService.getById(deviceId, orgId).pipe(
+          Effect.catchTag("DeviceNotFoundError", () => Effect.succeed(null)),
+          Effect.catchTag("DeviceServiceError", (e) => Effect.die(e)),
         );
-        if (machineDetail === null || machineDetail.state.startsWith("archived")) {
+        if (deviceDetail === null || deviceDetail.state.startsWith("archived")) {
           return HttpServerResponse.unsafeJson(
-            { reason: machineDetail === null ? "machine_not_found" : "machine_archived" },
+            { reason: deviceDetail === null ? "device_not_found" : "device_archived" },
             { status: 401 },
           );
         }
@@ -141,8 +141,8 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
             write(new Socket.CloseEvent(1000, "closed")).pipe(Effect.catchAll(() => Effect.void)),
         };
 
-        yield* registry.registerDaemon(machineId, tunnelSocket);
-        yield* Effect.logInfo(`tunnel daemon connected: machine ${machineId}`);
+        yield* registry.registerDaemon(deviceId, tunnelSocket);
+        yield* Effect.logInfo(`tunnel daemon connected: device ${deviceId}`);
 
         yield* socket
           .run((bytes) =>
@@ -189,8 +189,8 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
             // means every session it was carrying is already dead (registry.ts's own
             // `deregisterDaemon` doc comment).
             Effect.ensuring(
-              Effect.logInfo(`tunnel daemon disconnected: machine ${machineId}`).pipe(
-                Effect.zipRight(registry.deregisterDaemon(machineId)),
+              Effect.logInfo(`tunnel daemon disconnected: device ${deviceId}`).pipe(
+                Effect.zipRight(registry.deregisterDaemon(deviceId)),
               ),
             ),
             Effect.catchAll(() => Effect.void),
@@ -210,8 +210,8 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
  *
  * Authorization is deliberately narrow — `sessions.orgId === currentUser.orgId &&
  * sessions.personId === currentUser.personId && endedAt IS NULL` — not "any admin can attach
- * to anyone's session". Admin access to someone else's machine is the elevation-approval
- * machinery's job (`domain/elevation/`), not a bypass added here.
+ * to anyone's session". Admin access to someone else's device is the elevation-approval
+ * devicery's job (`domain/elevation/`), not a bypass added here.
  */
 export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
   Effect.gen(function* () {
@@ -252,7 +252,7 @@ export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
      * ended any other way — the socket dropping, Ctrl-C, the terminal closing, an attach
      * that never completed — left its row open forever. `listActiveSessionsByOrg` filters
      * on `endedAt IS NULL`, so the Access tab counted all of them as live: ten of them on
-     * one machine, the oldest two days old, none of them attached to a running shell.
+     * one device, the oldest two days old, none of them attached to a running shell.
      *
      * A `TunnelError` here is expected rather than exceptional — Ctrl-] ends the session
      * over HTTP and the socket close then races in behind it, finding the row already
@@ -327,14 +327,14 @@ export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
           return HttpServerResponse.unsafeJson({ reason: "no_session_token" }, { status: 500 });
         }
 
-        const daemon = yield* registry.getDaemon(sessionRow.machineId);
+        const daemon = yield* registry.getDaemon(sessionRow.deviceId);
         if (!daemon) {
           // 503 BEFORE upgrading — cleaner than upgrade-then-immediately-disconnect, same
           // reasoning as verifying the daemon's own bearer token before its upgrade.
           //
           // Ended, not just refused: this session can never be served — the caller mints a
           // new one on its next attempt — and a row left open here is one the Access tab
-          // would show as an active shell on a machine whose daemon isn't even connected.
+          // would show as an active shell on a device whose daemon isn't even connected.
           yield* endSessionOnDisconnect(sessionId, sessionRow.orgId, "daemon_not_connected");
           return HttpServerResponse.unsafeJson({ reason: "daemon_not_connected" }, { status: 503 });
         }
@@ -384,7 +384,7 @@ export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
         const browserSocket: TunnelSocket = {
           send: (frame) =>
             Effect.gen(function* () {
-              // Nothing from the machine reaches the browser after the deadline. `close`
+              // Nothing from the device reaches the browser after the deadline. `close`
               // frames still go, so the browser learns why it ended.
               if (idpRoles && frame.kind !== "close" && (yield* isPastDeadline(deadline))) return;
               yield* write(JSON.stringify(frame)).pipe(Effect.catchAll(() => Effect.void));
@@ -393,7 +393,7 @@ export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
             write(new Socket.CloseEvent(1000, "closed")).pipe(Effect.catchAll(() => Effect.void)),
         };
 
-        yield* registry.registerRelay(sessionId, sessionRow.machineId, browserSocket);
+        yield* registry.registerRelay(sessionId, sessionRow.deviceId, browserSocket);
         yield* Effect.logInfo(`tunnel: browser attaching session ${sessionId}`);
 
         // From the moment the relay exists, so the deadline holds through the attach handshake

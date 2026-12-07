@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, machinePackages, machines, orgs } from "@cloudable/schema";
+import { events, devicePackages, devices, orgs } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -9,8 +9,8 @@ import { config } from "../../config";
 import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
-import { MachineService } from "../machine/MachineService";
-import { PackageLockConflictError } from "../machine/errors";
+import { DeviceService } from "../device/DeviceService";
+import { PackageLockConflictError } from "../device/errors";
 import { type OrgPackagesError, listOrgPackages, updateOrgPackages } from "./packages";
 
 // Runs against the docker-compose Postgres (already migrated — see
@@ -20,14 +20,14 @@ import { type OrgPackagesError, listOrgPackages, updateOrgPackages } from "./pac
 describe("org-scope package manifest write path", () => {
   let sql: ReturnType<typeof postgres>;
   let db: PostgresJsDatabase<typeof schema>;
-  let TestLayer: Layer.Layer<MachineService | Db | EventBus>;
+  let TestLayer: Layer.Layer<DeviceService | Db | EventBus>;
 
   beforeAll(() => {
     sql = postgres(config.databaseUrl);
     db = drizzle(sql, { schema });
     const dbLayer = Layer.succeed(Db, db);
     const eventBusLayer = EventBus.Default.pipe(Layer.provide(dbLayer));
-    // Mirrors `layers.ts`'s `buildAppLive`: `MachineService.Default` needs
+    // Mirrors `layers.ts`'s `buildAppLive`: `DeviceService.Default` needs
     // `EventBus`/`Db` internally (its own `dependencies: [EventBus.Default]`
     // only satisfies that internally, it doesn't re-expose the `EventBus` tag),
     // so `eventBusLayer` is listed both as its own sibling (to expose `EventBus`
@@ -35,7 +35,7 @@ describe("org-scope package manifest write path", () => {
     // `Layer.provide(dbLayer)` that resolves every sibling's remaining `Db` need.
     TestLayer = Layer.mergeAll(
       eventBusLayer,
-      MachineService.Default.pipe(Layer.provide(FakeProvisioningServiceLive)),
+      DeviceService.Default.pipe(Layer.provide(FakeProvisioningServiceLive)),
       dbLayer,
     ).pipe(Layer.provide(dbLayer));
   });
@@ -44,10 +44,10 @@ describe("org-scope package manifest write path", () => {
     await sql.end();
   });
 
-  const run = <A, E>(effect: Effect.Effect<A, E, MachineService | Db | EventBus>) =>
+  const run = <A, E>(effect: Effect.Effect<A, E, DeviceService | Db | EventBus>) =>
     Effect.runPromise(Effect.provide(effect, TestLayer));
 
-  const runFail = <A, E>(effect: Effect.Effect<A, E, MachineService | Db | EventBus>) =>
+  const runFail = <A, E>(effect: Effect.Effect<A, E, DeviceService | Db | EventBus>) =>
     Effect.runPromise(Effect.provide(Effect.flip(effect), TestLayer));
 
   async function seedOrg() {
@@ -59,9 +59,9 @@ describe("org-scope package manifest write path", () => {
     return org;
   }
 
-  async function seedMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -71,13 +71,13 @@ describe("org-scope package manifest write path", () => {
         image: "ubuntu-24.04",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
-  test("an org-scope package with no machine-level entry or override becomes the resolved default on a machine", async () => {
+  test("an org-scope package with no device-level entry or override becomes the resolved default on a device", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
 
     await run(
       updateOrgPackages({
@@ -98,8 +98,8 @@ describe("org-scope package manifest write path", () => {
 
     const detail = await run(
       Effect.gen(function* () {
-        const service = yield* MachineService;
-        return yield* service.getById(machine.id, org.id);
+        const service = yield* DeviceService;
+        return yield* service.getById(device.id, org.id);
       }),
     );
 
@@ -118,9 +118,9 @@ describe("org-scope package manifest write path", () => {
     ]);
   });
 
-  test("a locked org-scope entry rejects a conflicting machine-level override with PackageLockConflictError (422), not a silent no-op", async () => {
+  test("a locked org-scope entry rejects a conflicting device-level override with PackageLockConflictError (422), not a silent no-op", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
 
     await run(
       updateOrgPackages({
@@ -141,9 +141,9 @@ describe("org-scope package manifest write path", () => {
 
     const error = await runFail(
       Effect.gen(function* () {
-        const service = yield* MachineService;
+        const service = yield* DeviceService;
         return yield* service.updatePackages({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           upserts: [{ packageName: "docker", versionPin: "26" }],
         });
@@ -161,19 +161,19 @@ describe("org-scope package manifest write path", () => {
       },
     ]);
 
-    // The edit failed atomically — no machine-level row was ever written.
-    const machineRows = await db
+    // The edit failed atomically — no device-level row was ever written.
+    const deviceRows = await db
       .select()
-      .from(machinePackages)
+      .from(devicePackages)
       .where(
-        and(eq(machinePackages.scopeType, "machine"), eq(machinePackages.scopeId, machine.id)),
+        and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)),
       );
-    expect(machineRows).toEqual([]);
+    expect(deviceRows).toEqual([]);
   });
 
-  test("a locked org-scope entry also rejects a machine trying to exclude it", async () => {
+  test("a locked org-scope entry also rejects a device trying to exclude it", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
 
     await run(
       updateOrgPackages({
@@ -193,13 +193,13 @@ describe("org-scope package manifest write path", () => {
     );
 
     // Excluding is an override like changing a version is, so the lock has to
-    // stop it too. A machine that could opt out of a locked package would make
+    // stop it too. A device that could opt out of a locked package would make
     // the lock decorative.
     const error = await runFail(
       Effect.gen(function* () {
-        const service = yield* MachineService;
+        const service = yield* DeviceService;
         return yield* service.updatePackages({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           upserts: [{ packageName: "docker", excluded: true }],
         });
@@ -208,19 +208,19 @@ describe("org-scope package manifest write path", () => {
 
     expect(error).toBeInstanceOf(PackageLockConflictError);
 
-    const machineRows = await db
+    const deviceRows = await db
       .select()
-      .from(machinePackages)
+      .from(devicePackages)
       .where(
-        and(eq(machinePackages.scopeType, "machine"), eq(machinePackages.scopeId, machine.id)),
+        and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)),
       );
-    expect(machineRows).toEqual([]);
+    expect(deviceRows).toEqual([]);
   });
 
-  test("an unlocked org package can be excluded on one machine without touching the org's own entry", async () => {
+  test("an unlocked org package can be excluded on one device without touching the org's own entry", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
-    const other = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
+    const other = await seedDevice(org.id);
 
     await run(
       updateOrgPackages({
@@ -241,9 +241,9 @@ describe("org-scope package manifest write path", () => {
 
     const result = await run(
       Effect.gen(function* () {
-        const service = yield* MachineService;
+        const service = yield* DeviceService;
         return yield* service.updatePackages({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           upserts: [{ packageName: "docker", excluded: true }],
         });
@@ -253,7 +253,7 @@ describe("org-scope package manifest write path", () => {
     expect(result.manifest).toEqual([
       {
         packageName: "docker",
-        // The machine row carries no version of its own — it exists only to
+        // The device row carries no version of its own — it exists only to
         // say "not here". Lifting the exclusion deletes the row rather than
         // leaving this null behind to shadow the org's "24" (asserted below).
         versionPin: null,
@@ -262,23 +262,23 @@ describe("org-scope package manifest write path", () => {
         partOf: null,
         description: null,
         setting: "allowed",
-        source: "machine",
-        resolvedFromScopeId: machine.id,
+        source: "device",
+        resolvedFromScopeId: device.id,
       },
     ]);
 
     const lifted = await run(
       Effect.gen(function* () {
-        const service = yield* MachineService;
+        const service = yield* DeviceService;
         return yield* service.updatePackages({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           upserts: [{ packageName: "docker", excluded: false }],
         });
       }),
     );
 
-    // Back to inheriting, version pin and all — not an empty machine-level
+    // Back to inheriting, version pin and all — not an empty device-level
     // override declaring "any version" forever.
     expect(lifted.manifest).toEqual([
       {
@@ -294,10 +294,10 @@ describe("org-scope package manifest write path", () => {
       },
     ]);
 
-    // Every other machine still resolves the org's entry untouched.
+    // Every other device still resolves the org's entry untouched.
     const otherDetail = await run(
       Effect.gen(function* () {
-        const service = yield* MachineService;
+        const service = yield* DeviceService;
         return yield* service.getById(other.id, org.id);
       }),
     );

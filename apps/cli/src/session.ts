@@ -11,7 +11,7 @@
 // that one lives in ssh-agent and never touches disk. Two credentials,
 // because two different things verify them: this token is checked by the
 // control plane on every call, the certificate is checked by sshd on the
-// machine with nothing to call. One command, though.
+// device with nothing to call. One command, though.
 // ---------------------------------------------------------------------------
 import * as fs from "node:fs";
 import * as os from "node:os";

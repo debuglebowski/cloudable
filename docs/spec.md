@@ -13,28 +13,28 @@ Violating any of these breaks a stated customer promise. They are not preference
 
 1. **No cloud credential is ever stored.** Federation only. Client secrets are never acceptable.
 2. **Events are append-only.** No updates. The only delete is the retention sweep, which removes events older than the org's retention window (default 365 days, never below 90). Retention is expiry, not mutation.
-3. **A machine has exactly one owner, and the owner is a person.** No shared, team-owned or unowned machines.
+3. **A device has exactly one owner, and the owner is a person.** No shared, team-owned or unowned devices.
 4. **Software changes only through a recorded decision.** A person asks for a package, or an
    admin sets it to *Ensure installed* or *Ensure latest version*. Either way the request, its
    outcome and its failures are all recorded. Every other package in the manifest is *Allowed*.
-   Declaring an Allowed package says a machine may have it, never that something will go and
+   Declaring an Allowed package says a device may have it, never that something will go and
    install it. Setting a package to Ensure needs an approval. Nothing adopts software it found
    running into the manifest either. Cloudable's own components install without either decision.
    These are the agent, the tunnel daemon, and monitoring tools such as the vulnerability scanner.
    Monitoring tools install only after an admin turns them on for the org, and every install and
    update is recorded. The list is closed and lives in `docs/agents.md`. Why: compliance needs the
-   same monitoring on every machine, and asking per machine would leave gaps in the evidence.
+   same monitoring on every device, and asking per device would leave gaps in the evidence.
 5. **Drift is flagged. Cloudable fixes only what a package's setting covers.** *Ensure installed*
    fixes a missing package, and with a version pin also a version the pin does not allow.
    *Ensure latest version* also fixes an outdated one. Undeclared software
    is detected, surfaced and aged. It is never silently removed.
-6. **Machines are never deleted.** Only archived. Snapshot data expires; the record is permanent.
-7. **No inbound network access to any machine, ever.** Agents are pull-only; tunnels are outbound.
+6. **Devices are never deleted.** Only archived. Snapshot data expires; the record is permanent.
+7. **No inbound network access to any device, ever.** Agents are pull-only; tunnels are outbound.
 8. **Cloudable never stores customer secrets.** It injects at runtime from the customer's own store.
 9. **The CA private key never enters the control plane.** Sign operations only.
-10. **A machine changes only through an explicit, audited action.** Create, archive, restart,
+10. **A device changes only through an explicit, audited action.** Create, archive, restart,
     reimage, and per-package install/remove. Each one is asked for by a person, or required by an
-    admin's approved *Ensure* setting, and each is recorded. No background loop mutates a machine.
+    admin's approved *Ensure* setting, and each is recorded. No background loop mutates a device.
     An Ensure install is decided when the agent reports, and is queued as a recorded action like
     any other. The status-refresh pass only *observes*, and writes nothing but the state it read
     back.
@@ -45,7 +45,7 @@ Violating any of these breaks a stated customer promise. They are not preference
 
 ## 1. Terminology
 
-`machine` — in the API, CLI, database and UI. One word, no synonyms. "Workspace" is rejected.
+`device` — in the API, CLI, database and UI. One word, no synonyms. "Workspace" is rejected.
 
 Compliance evaluations are **compliance checks**, never "tests".
 
@@ -53,7 +53,7 @@ Compliance evaluations are **compliance checks**, never "tests".
 
 ## 2. Deployment modes
 
-| Mode | Control plane | Machines |
+| Mode | Control plane | Devices |
 |---|---|---|
 | Self-hosted | Customer tenant | Customer tenant |
 | BYOC (default) | Cloudable-hosted | Customer tenant |
@@ -71,7 +71,7 @@ SCIM 2.0 + SAML against Microsoft Entra ID. IdP and cloud provider are independe
 
 SCIM is **not required**. With no IdP connected, Cloudable's People section is the system of record and fully editable. When SCIM is connected, synced fields become read-only with an indicator of origin.
 
-**Roles.** A person is a member or an admin, and either can also be an approver. A member works on their own machine only. An admin runs the org but has no live access to anyone else's machine. Approvers and admins decide approval requests. Full rules: `docs/access.md`, "Roles". Why: the buyer answers the auditor, and "one person cannot see or reach another person's machine" has to hold for admins too, or it is not a control.
+**Roles.** A person is a member or an admin, and either can also be an approver. A member works on their own device only. An admin runs the org but has no live access to anyone else's device. Approvers and admins decide approval requests. Full rules: `docs/access.md`, "Roles". Why: the buyer answers the auditor, and "one person cannot see or reach another person's device" has to hold for admins too, or it is not a control.
 
 With an IdP declared in deployment config, sign-in is SSO only. Email and password exist for local development and first boot without an IdP.
 
@@ -87,15 +87,15 @@ If ever revisited, use OpenTofu.
 
 ## 5. Policy inheritance
 
-**Chain: organisation → profile → machine.** A profile is a named set of settings and packages machines link to. It was called "template" until 2026-11; renamed because a template sounds like something copied once. See `docs/inheritance.md`.
+**Chain: organisation → profile → device.** A profile is a named set of settings and packages devices link to. It was called "template" until 2026-11; renamed because a template sounds like something copied once. See `docs/inheritance.md`.
 
 Required from the first migration:
-- Machines carry a **nullable `profileId`**
-- Every setting carries a **`source` field** (`org` | `profile` | `machine`)
+- Devices carry a **nullable `profileId`**
+- Every setting carries a **`source` field** (`org` | `profile` | `device`)
 
 Applies to every setting: packages, access methods, logging tier, retention, approval modes, region.
 
-**No wizard prefill of any kind.** A machine is created from org defaults. Prefill-style templates that copy values and forget their origin are rejected — that is a different data model.
+**No wizard prefill of any kind.** A device is created from org defaults. Prefill-style templates that copy values and forget their origin are rejected — that is a different data model.
 
 Overrides render visibly with the inherited value struck through and its origin named.
 
@@ -103,31 +103,31 @@ Overrides render visibly with the inherited value struck through and its origin 
 
 ## 6. Package manifest
 
-An entry names a package and **optionally** pins a version. `docker` and `nodejs 20` are both valid. No dependency resolution; the machine's package manager does that.
+An entry names a package and **optionally** pins a version. `docker` and `nodejs 20` are both valid. No dependency resolution; the device's package manager does that.
 
-**Resolution: lowest level wins.** Machine beats profile beats organisation.
+**Resolution: lowest level wins.** Device beats profile beats organisation.
 
-**Setting:** each entry is *Allowed* (the default), *Ensure installed* or *Ensure latest version*. Allowed means a machine may have it and a person installs it. Ensure installed means Cloudable installs it when it is missing, or, with a version pin, when the installed version is not one the pin allows. Ensure latest version also updates it when the package repository has a newer version. Setting Ensure needs an approval. apt, npm, pipx, cargo and Nix packages can be installed and ensured; `home:` entries cannot. See `docs/inheritance.md`.
+**Setting:** each entry is *Allowed* (the default), *Ensure installed* or *Ensure latest version*. Allowed means a device may have it and a person installs it. Ensure installed means Cloudable installs it when it is missing, or, with a version pin, when the installed version is not one the pin allows. Ensure latest version also updates it when the package repository has a newer version. Setting Ensure needs an approval. apt, npm, pipx, cargo and Nix packages can be installed and ensured; `home:` entries cannot. See `docs/inheritance.md`.
 
-**Other managers, and why Nix on Ubuntu rather than NixOS.** People want tools from npm, pipx, cargo and Nix, so Cloudable installs through them too, one recorded request per package, as the machine user so no package install script runs as root. Nix is offered as a package manager on Ubuntu (24.04, the apt package `nix-setup-systemd`), not as NixOS. NixOS was assessed on 2026-11-19 and set aside: Defender for Endpoint does not support it, Trivy finds no packages on it, there is no CIS benchmark for it, and its model (converge the whole machine to a config) is the opposite of Cloudable's (nothing converges a machine except a recorded decision). Nix pins a nixpkgs commit, not a package version, so one org-wide commit (`packages.nix.snapshot`) decides every machine's Nix versions, which keeps machines alike and makes an update one admin decision.
+**Other managers, and why Nix on Ubuntu rather than NixOS.** People want tools from npm, pipx, cargo and Nix, so Cloudable installs through them too, one recorded request per package, as the device user so no package install script runs as root. Nix is offered as a package manager on Ubuntu (24.04, the apt package `nix-setup-systemd`), not as NixOS. NixOS was assessed on 2026-11-19 and set aside: Defender for Endpoint does not support it, Trivy finds no packages on it, there is no CIS benchmark for it, and its model (converge the whole device to a config) is the opposite of Cloudable's (nothing converges a device except a recorded decision). Nix pins a nixpkgs commit, not a package version, so one org-wide commit (`packages.nix.snapshot`) decides every device's Nix versions, which keeps devices alike and makes an update one admin decision.
 
 **Scanning what people install.** A scan can cover those tools too (scope `os_and_tools`). Trivy reads npm, pipx and cargo tools; cargo only when built with cargo-auditable, so Cloudable ships it as a scan tool. vulnix reads Nix packages and gives no fixed versions, so Nix findings are evidence but never fail the fixed-on-time check.
 
 **Locking:** the organisation or a profile can lock an entry (called "pinned" until 2026-11). A locked entry cannot be overridden below. Attempting to override one is a **validation error at edit time**, not a silent no-op at reconcile.
 
-**Scope 2:** per-machine policy disabling local installation entirely.
+**Scope 2:** per-device policy disabling local installation entirely.
 
 ---
 
-## 7. Machine model
+## 7. Device model
 
 **Disposable.** Persistent paths survive; the OS does not. An OS upgrade is: reimage, remount persistent volume, reinstall declared packages. One button.
 
-Per machine: package manifest, persistent paths, access methods enabled, logging tier, region, one owner.
+Per device: package manifest, persistent paths, access methods enabled, logging tier, region, one owner.
 
 **Allowlist:** anything installed outside the manifest is detected on reconcile and surfaced. It is never removed for you.
 
-No Ansible — push models break against ephemeral or sleeping machines. Packer baking is optional and compatible.
+No Ansible — push models break against ephemeral or sleeping devices. Packer baking is optional and compatible.
 
 ---
 
@@ -142,7 +142,7 @@ Two separate daemons. Different trust levels, different failure domains.
 - Poll ~30s with ETag / version check
 - **Backoff: exponential with full jitter, ~10 min cap.** Jitter is the part that matters — the failure mode is a synchronised fleet-wide poll after a control plane outage
 - Optional fast path: outbound websocket carrying exactly one message, *pull now*, with no payload. It cannot carry instructions
-- **Sleeping machines: never fake liveness.** Reconcile on wake, report `last verified at <timestamp>`
+- **Sleeping devices: never fake liveness.** Reconcile on wake, report `last verified at <timestamp>`
 
 ### 8.2 Tunnel daemon
 - Reverse tunnel over an outbound connection for interactive sessions
@@ -157,7 +157,7 @@ See `docs/agents.md` for implementation detail.
 
 An attestation interface with two methods, both taking opaque strings:
 - Agent: *give me a credential*
-- Control plane: *verify this credential, return a machine identity*
+- Control plane: *verify this credential, return a device identity*
 
 Implementations:
 - **Join tokens** — first-class, not a fallback. Build first. Used by local development, testing and bare metal
@@ -189,7 +189,7 @@ The signing key is Cloudable's own, in Cloudable's Key Vault. Not supplied by th
 
 **Certificate credentials** only where federation is impossible. **Client secrets: never.**
 
-Keep the provisioning boundary a clean interface (*"make this machine"* → *something with cloud permissions does it*) so the scope-2 in-tenant worker slots in behind it unchanged.
+Keep the provisioning boundary a clean interface (*"make this device"* → *something with cloud permissions does it*) so the scope-2 in-tenant worker slots in behind it unchanged.
 
 See `docs/cloud-auth.md` for implementation detail.
 
@@ -204,18 +204,18 @@ A **plain web terminal**, not code-server. Agent installs it, keeps it running, 
 
 **Disabling terminates live sessions.**
 
-**Session authorisation is a signed token, not tunnel trust.** The control plane mints a short-lived token carrying IdP identity, target machine and target OS user, signed via **the same Key Vault sign operation as the SSH CA**. The agent validates the signature before attaching.
+**Session authorisation is a signed token, not tunnel trust.** The control plane mints a short-lived token carrying IdP identity, target device and target OS user, signed via **the same Key Vault sign operation as the SSH CA**. The agent validates the signature before attaching.
 
-> ⚠️ **The agent must validate the signature on every session, including under load.** Trusting the tunnel because it is already authenticated makes a control plane compromise equal to root on every machine in the fleet.
+> ⚠️ **The agent must validate the signature on every session, including under load.** Trusting the tunnel because it is already authenticated makes a control plane compromise equal to root on every device in the fleet.
 
-Browser TLS terminates at the control plane by construction — end-to-end encryption to the machine is not available on this path at any logging tier.
+Browser TLS terminates at the control plane by construction — end-to-end encryption to the device is not available on this path at any logging tier.
 
 ### 11.2 SSH certificates
 `cloudable login` → browser → IdP → ~8h certificate into the user's ssh-agent.
 
 **No public key upload at all.** Not as a fallback. The web terminal covers users who cannot install the CLI.
 
-Consequently these do not exist and must not be built: per-key staleness clocks, 90-day access reviews, password-authentication toggles, per-machine connection passwords.
+Consequently these do not exist and must not be built: per-key staleness clocks, 90-day access reviews, password-authentication toggles, per-device connection passwords.
 
 The Access surface shows only: which certificates are live, for whom, expiring when.
 
@@ -251,9 +251,9 @@ See `docs/access.md` for implementation detail.
 
 **Approval mode is policy**, inherited through the chain, per action type: **none / single / dual**.
 
-Consumers: snapshot restore, break-glass, admin access to an unowned machine, offboarding, package installs, setting a package to Ensure, and changes to approval settings.
+Consumers: snapshot restore, break-glass, admin access to an unowned device, offboarding, package installs, setting a package to Ensure, and changes to approval settings.
 
-**Who decides.** An approver or an admin. Never the person who asked, the person the request is about, or the owner of the machine it is about. A change to approval settings needs an approver specifically, and can never resolve to "none": otherwise an admin could set a mode to "none" and then act alone.
+**Who decides.** An approver or an admin. Never the person who asked, the person the request is about, or the owner of the device it is about. A change to approval settings needs an approver specifically, and can never resolve to "none": otherwise an admin could set a mode to "none" and then act alone.
 
 Every decision writes an event, granted or denied. Denials are evidence.
 
@@ -261,18 +261,18 @@ A confirmation dialog is self-approval and is not an approval.
 
 ---
 
-## 14. Machine lifecycle
+## 14. Device lifecycle
 
-**`live → archived`.** Machines are never deleted.
+**`live → archived`.** Devices are never deleted.
 
 ### Archived sub-states
 - **Archived, restorable** — volume detached and snapshotted, retention clock running, restore available subject to approval
-- **Archived, expired** — clock elapsed, volume data hard-deleted. **The machine record persists permanently.** Its events age out with the rest of the org's under event retention (§17), unless a snapshot of the machine is under legal hold. Restore greyed out with a stated reason, never hidden
+- **Archived, expired** — clock elapsed, volume data hard-deleted. **The device record persists permanently.** Its events age out with the rest of the org's under event retention (§17), unless a snapshot of the device is under legal hold. Restore greyed out with a stated reason, never hidden
 
-Retention default 30 days, org-configurable. **Legal hold** flag exempts a volume from expiry and renders as a documented exception, not an error. Snapshot region inherits the machine's region.
+Retention default 30 days, org-configurable. **Legal hold** flag exempts a volume from expiry and renders as a documented exception, not an error. Snapshot region inherits the device's region.
 
 ### Snapshot contents
-Volume data **plus** machine desired state and configuration.
+Volume data **plus** device desired state and configuration.
 
 ### Restore modes — escalating approval
 1. **Data only** — default
@@ -282,10 +282,10 @@ Volume data **plus** machine desired state and configuration.
 Never silently reattach secret bindings. Every restore writes an event.
 
 ### Ownership
-Exactly one owner, always a person. No shared, team-owned or unowned machines.
+Exactly one owner, always a person. No shared, team-owned or unowned devices.
 
 ### Offboarding
-Approval-gated action: revoke live certificates, stop machine, clear owner, move to archived, start retention clock.
+Approval-gated action: revoke live certificates, stop device, clear owner, move to archived, start retention clock.
 
 **Build the action first, wire the trigger later.** SCIM changes the trigger from a human to a webhook; it does not change the action. It must work with a human pressing it.
 
@@ -298,21 +298,21 @@ See `docs/lifecycle.md` for implementation detail.
 
 ## 15. Admin access & break-glass
 
-**Admins have no live access to a machine they do not own.** No terminal, files, SSH or snapshot inspection. This replaced the earlier design, where an org policy of never / always / with approval let an admin in through a time-boxed elevation.
+**Admins have no live access to a device they do not own.** No terminal, files, SSH or snapshot inspection. This replaced the earlier design, where an org policy of never / always / with approval let an admin in through a time-boxed elevation.
 
-Why it changed: the policy was a setting, and anyone who could change the setting could open the machine. Approval did not help, because two admins can approve each other. "One person cannot reach another person's machine" only holds if no role inside Cloudable can.
+Why it changed: the policy was a setting, and anyone who could change the setting could open the device. Approval did not help, because two admins can approve each other. "One person cannot reach another person's device" only holds if no role inside Cloudable can.
 
 The elevation primitive is still in the code (two levels, file recovery and interactive shell, reason required, time-boxed, owner notified). It is gated by `ADMIN_ACCESS_POLICY`, set at deploy time, default and production value `never`. It is not a setting and cannot be changed from the console.
 
-**Break-glass is Azure PIM**, outside Cloudable: an operator activates an Azure role on the machines resource group, with MFA and a justification, and PIM records it. See `docs/access.md`, "Break-glass", including what is not set up yet.
+**Break-glass is Azure PIM**, outside Cloudable: an operator activates an Azure role on the devices resource group, with MFA and a justification, and PIM records it. See `docs/access.md`, "Break-glass", including what is not set up yet.
 
 ---
 
 ## 16. Configuration management
 
-Admins edit **desired state**, never a live machine. Editing desired state is inert and instant. The agent applies on next reconcile.
+Admins edit **desired state**, never a live device. Editing desired state is inert and instant. The agent applies on next reconcile.
 
-Reconcile is the only operation that mutates a machine, and it is confirmation-gated.
+Reconcile is the only operation that mutates a device, and it is confirmation-gated.
 
 Same path whether the change came from the UI or a Git commit.
 
@@ -327,13 +327,13 @@ Per-profile tier; cost follows.
 
 Full command capture is not offered. Nothing records the commands run in a session.
 
-**Retention location:** customer-controlled or Cloudable-held — single org-wide value, no per-machine setting. Residency changes are a DPA matter, not a toggle.
+**Retention location:** customer-controlled or Cloudable-held — single org-wide value, no per-device setting. Residency changes are a DPA matter, not a toggle.
 
 **Event retention.** Events are deleted once they are older than the org's event retention window: **365 days by default, configurable per org, never below 90**. The floor is fixed in code. It is a different setting from snapshot retention (§14), which governs volume data.
 
-- Deleted, not redacted. Redacting would need a maintained list of personal fields for every event type, and the result would still be a trail tied to the machine's owner, so it would be pseudonymisation rather than erasure. Expiry removes the row.
+- Deleted, not redacted. Redacting would need a maintained list of personal fields for every event type, and the result would still be a trail tied to the device's owner, so it would be pseudonymisation rather than erasure. Expiry removes the row.
 - A correlation group expires as a unit, because the compliance checks read an operation's events together. An event is held back while any event from the same operation is still inside the window.
-- A machine with a snapshot under legal hold keeps its events, and so does the rest of any operation that touched it. Org-level events are not covered by a machine's hold.
+- A device with a snapshot under legal hold keeps its events, and so does the rest of any operation that touched it. Org-level events are not covered by a device's hold.
 - Each sweep that deletes something records `org.events_expired` (tier 1) with the cutoff, the window and a count. The record and the deletion commit together, and it carries nothing from the deleted rows.
 - Consequence for evidence: an evidence export and the compliance checks see only what is still inside the window. A control that needs a longer look-back needs a longer window.
 
@@ -379,17 +379,17 @@ Most of ISO Annex A (physical security, HR screening, supplier contracts) has no
 | Check | Fails when |
 |---|---|
 | Access revoked on offboarding | A certificate is still valid 24h after the owner was offboarded |
-| Machine has an active owner | Owner absent from the IdP or deactivated |
+| Device has an active owner | Owner absent from the IdP or deactivated |
 | No undeclared software | Installed packages diverge from the resolved manifest |
 | Elevated access was approved | A break-glass or admin session has no approval record and reason |
 | Retention is honoured | A snapshot outlives its retention window without a legal hold |
-| Machines are reporting | `last verified at` older than the expected reconcile window |
+| Devices are reporting | `last verified at` older than the expected reconcile window |
 | Vulnerabilities are fixed on time | A fixable Critical or High vulnerability is open past its window, or scans are not keeping up |
 
 **These are a starting set, not a ceiling.** Unimplemented checks display as *not covered*.
 
 ### Checks are applicability-gated
-A check is only asked where it makes sense — by machine type, org policy and current state. Dashboards full of `N/A` train people to ignore them.
+A check is only asked where it makes sense — by device type, org policy and current state. Dashboards full of `N/A` train people to ignore them.
 
 ### Finding age
 Each open finding persists a first-seen timestamp and displays as *open 14d*. Surface median age and trend across the audit window, not just the current count.
@@ -406,7 +406,7 @@ Asset inventory CSV (owner, encryption, drift, patch status). Open findings CSV 
 ### Upgrades are transactional
 **Snapshot → apply → verify declared state → roll back to the pre-upgrade snapshot on verification failure.**
 
-A failed attempt resets the due-date clock exactly as a success does, so a persistently failing machine backs off a full interval instead of retrying every cycle. Failure deep-links to the drift view.
+A failed attempt resets the due-date clock exactly as a success does, so a persistently failing device backs off a full interval instead of retrying every cycle. Failure deep-links to the drift view.
 
 See `docs/compliance.md` for implementation detail.
 
@@ -414,7 +414,7 @@ See `docs/compliance.md` for implementation detail.
 
 ## 20. Console structure
 
-- **Operate:** Machines, People
+- **Operate:** Devices, People
 - **Govern:** Approvals (badged queue), Audit, Archive
 - **Configure:** Integrations, Profiles, Organisation
 
@@ -423,22 +423,22 @@ Deliberate omissions:
 - **No Secrets section.** Cloudable is not the vault; the nav item signals the opposite
 - **Audit is one section with two in-page views** — admin timeline, auditor evidence export — not two nav entries
 
-**Archive is separate from Machines.** Snapshots outlive machines and carry their own retention clock. The Machines page shows archived rows behind a filter; the Archive section governs retention.
+**Archive is separate from Devices.** Snapshots outlive devices and carry their own retention clock. The Devices page shows archived rows behind a filter; the Archive section governs retention.
 
 **People is top-level and fully editable.** SCIM is not assumed.
 
-**The console follows the role.** Members see Machines (their own) and Access (their own). Approvers also see Approvals. People, Audit, Archive, Integrations and Organisation are admin only. Hiding is for clarity; the control plane refuses the same things.
+**The console follows the role.** Members see Devices (their own) and Access (their own). Approvers also see Approvals. People, Audit, Archive, Integrations and Organisation are admin only. Hiding is for clarity; the control plane refuses the same things.
 
 ### LineageGutter
 Exactly three props:
 
 ```ts
-type Level = 'org' | 'profile' | 'machine'
+type Level = 'org' | 'profile' | 'device'
 
 interface LineageProps {
   source: Level              // where the effective value was set
   viewing: Level              // which level is being viewed
-  overriddenBelow?: number   // count of machines overriding this
+  overriddenBelow?: number   // count of devices overriding this
 }
 ```
 
@@ -453,14 +453,14 @@ See `docs/frontend.md` for implementation detail (tokens, routing/nav convention
 | | Reason |
 |---|---|
 | Billing, budget caps, spend history | Azure bills BYOC customers directly; any Cloudable figure disagrees with the real invoice. A rough sizing estimate at creation is fine — do not call it billing |
-| Per-machine verification codes / connect-time 2FA | A second, weaker auth system beside the customer's IdP. Step-up belongs in conditional access |
-| Per-machine connection passwords | A long-lived shared secret resident on the machine |
+| Per-device verification codes / connect-time 2FA | A second, weaker auth system beside the customer's IdP. Step-up belongs in conditional access |
+| Per-device connection passwords | A long-lived shared secret resident on the device |
 | SSH public key upload | Certificates replace it entirely |
-| Shared, team-owned or unowned machines | Breaks offboarding, ownership checks and break-glass notification |
+| Shared, team-owned or unowned devices | Breaks offboarding, ownership checks and break-glass notification |
 | Auto-correcting drift beyond what an Ensure setting covers | A tool that deletes an engineer's packages gets routed around. Ensure only installs a missing package or updates an outdated one. It never removes anything |
-| A loop that converges a machine to its whole manifest | Same reason. An Allowed package is installed only when a person asks. Only packages an admin set to Ensure, with an approval, are installed without one |
+| A loop that converges a device to its whole manifest | Same reason. An Allowed package is installed only when a person asks. Only packages an admin set to Ensure, with an approval, are installed without one |
 | code-server or any full IDE | Owning an IDE's update cadence and vulnerability surface |
-| Idle suspend / automatic cost optimisation | Lowers a bill, does not unlock a customer. A person stopping and starting their own machine is a different thing and exists: see "Stopping and starting a machine" in `docs/lifecycle.md` |
+| Idle suspend / automatic cost optimisation | Lowers a bill, does not unlock a customer. A person stopping and starting their own device is a different thing and exists: see "Stopping and starting a device" in `docs/lifecycle.md` |
 | General application hosting | Competing with Kubernetes and Vercel |
 | Consumer/homelab templates | Wrong signal to the buyer evaluating for 200 people |
 | AWS / GCP support | Azure only |
@@ -470,7 +470,7 @@ See `docs/frontend.md` for implementation detail (tokens, routing/nav convention
 
 ## 22. Build order
 
-1. Control plane schema + reconciliation loop (Azure SDK, no Terraform). Settings carry `source`; machines carry nullable `profileId` (first named `templateId`) from the first migration
+1. Control plane schema + reconciliation loop (Azure SDK, no Terraform). Settings carry `source`; devices carry nullable `profileId` (first named `templateId`) from the first migration
 2. Control agent with **join token** attestation, end to end
 3. **Generic approval object** — before any action that consumes it
 4. **One compliance check end to end** — *access revoked on offboarding*. Forces event fields, query, finding age and control mapping through the whole stack before the other five are built against an unvalidated shape
@@ -501,7 +501,7 @@ Outbound HTTPS, agent-initiated, ~30s interval with jitter. Four operations, not
 
 | Operation | Direction | Purpose |
 |---|---|---|
-| Attest | Agent → CP | Exchange platform credential for a machine identity |
+| Attest | Agent → CP | Exchange platform credential for a device identity |
 | Poll | Agent → CP | Fetch desired state. ETag / version check; `304` when unchanged |
 | Report | Agent → CP | Submit **observed state** after reconciling |
 | Wake | CP → Agent | Optional websocket. One message, *pull now*, no payload |
@@ -510,9 +510,9 @@ Outbound HTTPS, agent-initiated, ~30s interval with jitter. Four operations, not
 
 The agent reports what it observes. The control plane compares against last-known state and emits the resulting events itself.
 
-**A user with root on their own machine can patch the agent binary.** If the agent posted events, that user would author their own audit history — and they are precisely the person the compliance checks exist to catch. Deriving events server-side means `machine.drift_detected` is an assertion Cloudable makes, not a claim the machine submits.
+**A user with root on their own device can patch the agent binary.** If the agent posted events, that user would author their own audit history — and they are precisely the person the compliance checks exist to catch. Deriving events server-side means `device.drift_detected` is an assertion Cloudable makes, not a claim the device submits.
 
-A compromised machine can still misreport state. It cannot fabricate a clean history, and misreported state is detectable by contradiction — an agent reporting no change while the cloud provider shows a resized disk is itself a signal.
+A compromised device can still misreport state. It cannot fabricate a clean history, and misreported state is detectable by contradiction — an agent reporting no change while the cloud provider shows a resized disk is itself a signal.
 
 **Two exceptions, both emitted by the receiver rather than the agent:**
 - **Session events** — the agent alone knows when a terminal session opened and closed, but the control plane minted the session token, so a session the agent reports that Cloudable never authorised is a high-severity alert rather than a log line
@@ -520,9 +520,9 @@ A compromised machine can still misreport state. It cannot fabricate a clean his
 
 ### Tampering is detected, not prevented
 
-Root users can stop the agent, patch it, or feed it false state. This is inherent to giving someone administrative access to their own machine and is not a compliance failure — auditors expect tampering to be *detected and documented*, not made impossible.
+Root users can stop the agent, patch it, or feed it false state. This is inherent to giving someone administrative access to their own device and is not a compliance failure — auditors expect tampering to be *detected and documented*, not made impossible.
 
-A stopped agent stops reporting, which fails the *machines are reporting* check. A patched agent contradicts what the cloud provider reports.
+A stopped agent stops reporting, which fails the *devices are reporting* check. A patched agent contradicts what the cloud provider reports.
 
 **Claim accordingly:** *"we detect and report deviations from declared state"* is accurate and satisfies the control. *"We enforce software policy"* is not, while a root user can disable enforcement. The control map's *manual action required* status exists for exactly this.
 
@@ -543,18 +543,18 @@ Present on every event, regardless of type. These are real columns, not payload 
 | Field | Notes |
 |---|---|
 | `id` | ULID. Sortable by creation, no coordination needed |
-| `type` | e.g. `machine.archived`. Immutable once published |
+| `type` | e.g. `device.archived`. Immutable once published |
 | `occurred_at` | When the fact happened |
 | `recorded_at` | When the control plane wrote it |
 | `org_id` | Tenant scope. Never null |
 | `actor_type` | `person` \| `system` \| `agent` \| `idp` |
 | `actor_id` | Null when `actor_type` is `system` |
-| `machine_id` | Null for org-scoped events |
+| `device_id` | Null for org-scoped events |
 | `correlation_id` | Links every event produced by one operation |
 | `schema_version` | Per event type, starts at 1 |
 | `payload` | JSONB. Type-specific fields only |
 
-**`occurred_at` and `recorded_at` are separate because sleeping machines report late.** An agent that wakes after four hours reports facts that occurred four hours ago. Collapsing these makes every compliance timing check wrong for exactly the machines most likely to fail one.
+**`occurred_at` and `recorded_at` are separate because sleeping devices report late.** An agent that wakes after four hours reports facts that occurred four hours ago. Collapsing these makes every compliance timing check wrong for exactly the devices most likely to fail one.
 
 **`actor_type` distinguishes human from automation.** "Who did this" is the central compliance question, and *the system did it on a schedule* is a materially different answer from *a person did it*. Deriving this later from a null actor is guesswork.
 
@@ -582,16 +582,16 @@ Reads and page views. Successful no-op reconciles. Poll requests. Anything emitt
 
 | Check | Consumes |
 |---|---|
-| Access revoked on offboarding | `machine.offboarded`, `access.certificate_issued`, `access.certificate_revoked` |
-| Machine has an active owner | `machine.owner_assigned`, `machine.owner_cleared`, `person.deactivated` |
-| No undeclared software | `machine.drift_detected`, `machine.drift_resolved` |
+| Access revoked on offboarding | `device.offboarded`, `access.certificate_issued`, `access.certificate_revoked` |
+| Device has an active owner | `device.owner_assigned`, `device.owner_cleared`, `person.deactivated` |
+| No undeclared software | `device.drift_detected`, `device.drift_resolved` |
 | Elevated access was approved | `access.elevation_granted`, `approval.granted`, `approval.denied` |
 | Retention is honoured | `snapshot.created`, `snapshot.expired`, `snapshot.legal_hold_set` |
-| Machines are reporting | **Current state, not events** — see below |
+| Devices are reporting | **Current state, not events** — see below |
 
 > The events behind each check are only those still inside the org's event retention window (§17).
 
-> ⚠️ **"Machines are reporting" is not a query over the event stream.** It reads `last_verified_at` on the machine row, because the absence of an event is not itself an event and a healthy machine emits nothing. Checks read current state *or* events; most read events.
+> ⚠️ **"Devices are reporting" is not a query over the event stream.** It reads `last_verified_at` on the device row, because the absence of an event is not itself an event and a healthy device emits nothing. Checks read current state *or* events; most read events.
 
 ---
 
@@ -621,14 +621,14 @@ Bun was chosen over Go knowing the trade. A port is contained *only if the agent
 Revisit when any of these is true:
 - Binary size exceeds ~120MB
 - Resident memory grows measurably across a week of continuous polling
-- The first ARM machine size ships and cross-compilation is friction
+- The first ARM device size ships and cross-compilation is friction
 
 **Verified in this build:** `bun build --compile --target=bun-linux-arm64` does cross-compile from a non-Linux/ARM host (see `apps/agent`, `apps/cli`).
 
 ### Testing
 Testcontainers for PostgreSQL. A **fake cloud provider implementation** behind the provisioning interface, so most tests never touch Azure (`apps/control-plane/src/services/ProvisioningService.fake.ts`).
 
-> ⚠️ **Two invariants are invisible to "does it work when I run it".** A federated credential missing its subject binding provisions machines correctly all day. An agent skipping signature validation attaches sessions fine. Both need a test that asserts the *failure* — a token minted for tenant A must be **rejected** by tenant B's trust rule; a session token with a broken signature must be **refused** — written first and failing before it passes. See `docs/cloud-auth.md` and `docs/access.md`.
+> ⚠️ **Two invariants are invisible to "does it work when I run it".** A federated credential missing its subject binding provisions devices correctly all day. An agent skipping signature validation attaches sessions fine. Both need a test that asserts the *failure* — a token minted for tenant A must be **rejected** by tenant B's trust rule; a session token with a broken signature must be **refused** — written first and failing before it passes. See `docs/cloud-auth.md` and `docs/access.md`.
 
 ### Packaging and distribution
 - Control plane: one container image, published to GHCR
@@ -642,7 +642,7 @@ The three things a customer executes in their own tenant:
 2. **Control plane deployment** — self-hosters only
 3. The documentation accompanying both
 
-**Terraform only — no Bicep.** The rejection of Terraform above applies to provisioning machines — hundreds of independently-lifecycled instances with state files and drift. It does not apply to one-shot infrastructure a customer runs occasionally, which is what Terraform is good at, and most infrastructure teams already have it in their pipeline. A one-click alternative format was considered and dropped: this project is open source and self-hosted only, and a second IaC format to keep in sync is maintenance cost without a paying-customer onboarding-friction problem to justify it.
+**Terraform only — no Bicep.** The rejection of Terraform above applies to provisioning devices — hundreds of independently-lifecycled instances with state files and drift. It does not apply to one-shot infrastructure a customer runs occasionally, which is what Terraform is good at, and most infrastructure teams already have it in their pipeline. A one-click alternative format was considered and dropped: this project is open source and self-hosted only, and a second IaC format to keep in sync is maintenance cost without a paying-customer onboarding-friction problem to justify it.
 
 Use **OpenTofu** in Cloudable's own CI to stay licence-clean; publish HCL that works with either.
 
@@ -658,7 +658,7 @@ cloudable/                    (this repo — currently private)
     control-plane/            API, reconciliation loop, event derivation
     console/                  React + Vite frontend
     agent/                    systemd daemon
-    cli/                      cloudable login, machine management
+    cli/                      cloudable login, device management
   packages/
     events/                   event catalogue — single source of truth
     contracts/                API request/response types

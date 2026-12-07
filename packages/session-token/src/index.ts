@@ -54,7 +54,7 @@ interface RawClaims {
   /**
    * Deliberately `string`, not `SessionMethod`.
    *
-   * This is the VERSION-SKEW seam. A machine runs a compiled daemon that can be older than
+   * This is the VERSION-SKEW seam. A device runs a compiled daemon that can be older than
    * the control plane by weeks, and the claim set is additive — `"files"` was added after
    * daemons were already deployed. When the guard below required a known literal, an older
    * daemon rejected a perfectly well-formed, correctly-signed token naming a newer method as

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Short-lived bearer session minted by `POST /attest` and required on every
 // subsequent `/poll` and `/report` call. Deliberately separate
-// from `AttestationMethod`: *which credential method proved the machine's
+// from `AttestationMethod`: *which credential method proved the device's
 // identity* is a pluggable concern (join token today, managed identity
 // later), but *how long the resulting session lasts and how it's carried
 // on the wire* is not, and only ever needs one implementation — hence
@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 import * as crypto from "node:crypto";
 import { Data, Effect } from "effect";
-import type { MachineIdentity } from "./AttestationMethod";
+import type { DeviceIdentity } from "./AttestationMethod";
 
 export class AgentSessionError extends Data.TaggedError("AgentSessionError")<{
   reason: "malformed_token" | "invalid_signature" | "expired";
@@ -32,7 +32,7 @@ const sign = (data: string): string =>
 interface SessionPayload {
   readonly purpose: typeof PURPOSE;
   readonly orgId: string;
-  readonly machineId: string;
+  readonly deviceId: string;
   readonly exp: number; // epoch ms
 }
 
@@ -42,7 +42,7 @@ const isSessionPayload = (value: unknown): value is SessionPayload => {
   return (
     record.purpose === PURPOSE &&
     typeof record.orgId === "string" &&
-    typeof record.machineId === "string" &&
+    typeof record.deviceId === "string" &&
     typeof record.exp === "number"
   );
 };
@@ -54,12 +54,12 @@ export interface MintedSession {
 
 export class AgentSessionToken extends Effect.Service<AgentSessionToken>()("AgentSessionToken", {
   effect: Effect.gen(function* () {
-    const mint = (identity: MachineIdentity): MintedSession => {
+    const mint = (identity: DeviceIdentity): MintedSession => {
       const exp = Date.now() + ttlSeconds() * 1000;
       const payload: SessionPayload = {
         purpose: PURPOSE,
         orgId: identity.orgId,
-        machineId: identity.machineId,
+        deviceId: identity.deviceId,
         exp,
       };
       const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -69,7 +69,7 @@ export class AgentSessionToken extends Effect.Service<AgentSessionToken>()("Agen
       };
     };
 
-    const verify = (token: string): Effect.Effect<MachineIdentity, AgentSessionError> =>
+    const verify = (token: string): Effect.Effect<DeviceIdentity, AgentSessionError> =>
       Effect.gen(function* () {
         const parts = token.split(".");
         if (parts.length !== 3 || parts[0] !== PURPOSE) {
@@ -95,7 +95,7 @@ export class AgentSessionToken extends Effect.Service<AgentSessionToken>()("Agen
         if (decoded.exp < Date.now()) {
           return yield* Effect.fail(new AgentSessionError({ reason: "expired" }));
         }
-        return { orgId: decoded.orgId, machineId: decoded.machineId };
+        return { orgId: decoded.orgId, deviceId: decoded.deviceId };
       });
 
     return { mint, verify } as const;

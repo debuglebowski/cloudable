@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { events, machines, orgs, upgradeAttempts } from "@cloudable/schema";
+import { events, devices, orgs, upgradeAttempts } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
@@ -10,7 +10,7 @@ import {
   FAKE_VERIFICATION_FAILURE_IMAGE,
   FakeProvisioningServiceLive,
 } from "../../services/ProvisioningService.fake";
-import { isEligibleForUpgrade, upgradeMachine } from "./UpgradeService";
+import { isEligibleForUpgrade, upgradeDevice } from "./UpgradeService";
 import { UpgradeError } from "./types";
 
 // NOTE: `testcontainers-node`'s `.start()` promise never resolves under Bun
@@ -41,24 +41,24 @@ describe("UpgradeService", () => {
   }, 60_000);
 
   /**
-   * Fresh org + running machine, plus a `ManagedRuntime` over the layer
+   * Fresh org + running device, plus a `ManagedRuntime` over the layer
    * graph. `FakeProvisioningServiceLive` holds its state in a `Ref` that
    * lives for as long as the layer instance is running — a fresh
    * `Effect.provide(...)` per call would rebuild it from scratch each time
-   * and "forget" the machine, so every call for one test must share the
+   * and "forget" the device, so every call for one test must share the
    * SAME runtime (that's what `ManagedRuntime` is for).
    */
-  const setUpMachine = async (initialImage = "ubuntu-22.04") => {
+  const setUpDevice = async (initialImage = "ubuntu-22.04") => {
     const [org] = await testDb.db
       .insert(orgs)
       .values({ name: `org-${crypto.randomUUID()}` })
       .returning();
     if (!org) throw new Error("failed to insert test org");
-    const [machine] = await testDb.db
-      .insert(machines)
+    const [device] = await testDb.db
+      .insert(devices)
       .values({
         orgId: org.id,
-        name: "test-machine",
+        name: "test-device",
         provider: "fake",
         region: "eastus",
         sizeSku: "Standard_B2s",
@@ -66,7 +66,7 @@ describe("UpgradeService", () => {
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("failed to insert test machine");
+    if (!device) throw new Error("failed to insert test device");
 
     const DbTestLive = Layer.succeed(Db, testDb.db);
     const layer = Layer.mergeAll(DbTestLive, EventBus.Default, FakeProvisioningServiceLive).pipe(
@@ -75,14 +75,14 @@ describe("UpgradeService", () => {
     const runtime = ManagedRuntime.make(layer);
     runtimes.push(runtime);
 
-    // Seed the fake provisioning service so it already knows this machine —
-    // mirroring a machine that was created (and is running) before this
+    // Seed the fake provisioning service so it already knows this device —
+    // mirroring a device that was created (and is running) before this
     // upgrade attempt.
     await runtime.runPromise(
       Effect.gen(function* () {
         const provisioning = yield* ProvisioningServiceTag;
         yield* provisioning.create({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           provider: "fake",
           region: "eastus",
@@ -91,13 +91,13 @@ describe("UpgradeService", () => {
       }),
     );
 
-    return { org, machine, runtime };
+    return { org, device, runtime };
   };
 
-  test("success: updates machines.image, emits machine.reimaged, and advances nextEligibleAt", async () => {
-    const { machine, runtime } = await setUpMachine();
+  test("success: updates devices.image, emits device.reimaged, and advances nextEligibleAt", async () => {
+    const { device, runtime } = await setUpDevice();
 
-    const result = await runtime.runPromise(upgradeMachine(machine.id, "ubuntu-24.04"));
+    const result = await runtime.runPromise(upgradeDevice(device.id, "ubuntu-24.04"));
 
     expect(result.outcome).toBe("success");
     expect(result.previousImage).toBe("ubuntu-22.04");
@@ -107,13 +107,13 @@ describe("UpgradeService", () => {
 
     const [updated] = await testDb.db
       .select()
-      .from(machines)
-      .where(eq(machines.id, machine.id))
+      .from(devices)
+      .where(eq(devices.id, device.id))
       .limit(1);
     expect(updated?.image).toBe("ubuntu-24.04");
 
-    const emitted = await testDb.db.select().from(events).where(eq(events.machineId, machine.id));
-    const reimaged = emitted.find((e) => e.type === "machine.reimaged");
+    const emitted = await testDb.db.select().from(events).where(eq(events.deviceId, device.id));
+    const reimaged = emitted.find((e) => e.type === "device.reimaged");
     expect(reimaged).toBeDefined();
     expect(reimaged?.payload).toEqual({
       previousImage: "ubuntu-22.04",
@@ -123,11 +123,11 @@ describe("UpgradeService", () => {
     expect(result.nextEligibleAt.getTime()).toBeGreaterThan(Date.now());
   });
 
-  test("failure: verification failure is NOT rolled back — image unchanged, no machine.reimaged, drift link present", async () => {
-    const { machine, runtime } = await setUpMachine();
+  test("failure: verification failure is NOT rolled back — image unchanged, no device.reimaged, drift link present", async () => {
+    const { device, runtime } = await setUpDevice();
 
     const result = await runtime.runPromise(
-      upgradeMachine(machine.id, FAKE_VERIFICATION_FAILURE_IMAGE),
+      upgradeDevice(device.id, FAKE_VERIFICATION_FAILURE_IMAGE),
     );
 
     // This asserted "rolled_back" until the rollback stub stopped fabricating success.
@@ -140,28 +140,28 @@ describe("UpgradeService", () => {
     expect(result.failureReason).toContain("NOT rolled back");
     expect(result.previousImage).toBe("ubuntu-22.04");
     expect(result.currentImage).toBe("ubuntu-22.04");
-    expect(result.driftUrl).toBe(`/machines/${machine.id}#drift`);
+    expect(result.driftUrl).toBe(`/devices/${device.id}#drift`);
 
     const [updated] = await testDb.db
       .select()
-      .from(machines)
-      .where(eq(machines.id, machine.id))
+      .from(devices)
+      .where(eq(devices.id, device.id))
       .limit(1);
     expect(updated?.image).toBe("ubuntu-22.04");
 
-    const emitted = await testDb.db.select().from(events).where(eq(events.machineId, machine.id));
-    expect(emitted.find((e) => e.type === "machine.reimaged")).toBeUndefined();
+    const emitted = await testDb.db.select().from(events).where(eq(events.deviceId, device.id));
+    expect(emitted.find((e) => e.type === "device.reimaged")).toBeUndefined();
   });
 
   test("both success and failure equally advance nextEligibleAt", async () => {
-    const successSetup = await setUpMachine();
+    const successSetup = await setUpDevice();
     const successResult = await successSetup.runtime.runPromise(
-      upgradeMachine(successSetup.machine.id, "ubuntu-24.04"),
+      upgradeDevice(successSetup.device.id, "ubuntu-24.04"),
     );
 
-    const failureSetup = await setUpMachine();
+    const failureSetup = await setUpDevice();
     const failureResult = await failureSetup.runtime.runPromise(
-      upgradeMachine(failureSetup.machine.id, FAKE_VERIFICATION_FAILURE_IMAGE),
+      upgradeDevice(failureSetup.device.id, FAKE_VERIFICATION_FAILURE_IMAGE),
     );
 
     expect(successResult.nextEligibleAt.getTime()).toBeGreaterThan(Date.now());
@@ -169,11 +169,11 @@ describe("UpgradeService", () => {
   });
 
   test("repeated failures back off further each time (consecutive-failure backoff)", async () => {
-    const { machine, runtime } = await setUpMachine();
+    const { device, runtime } = await setUpDevice();
 
     // First failing attempt.
     const first = await runtime.runPromise(
-      upgradeMachine(machine.id, FAKE_VERIFICATION_FAILURE_IMAGE),
+      upgradeDevice(device.id, FAKE_VERIFICATION_FAILURE_IMAGE),
     );
 
     // Force eligibility open again (bypassing the real clock) so we can
@@ -181,10 +181,10 @@ describe("UpgradeService", () => {
     await testDb.db
       .update(upgradeAttempts)
       .set({ nextEligibleAt: new Date(Date.now() - 1000) })
-      .where(eq(upgradeAttempts.machineId, machine.id));
+      .where(eq(upgradeAttempts.deviceId, device.id));
 
     const second = await runtime.runPromise(
-      upgradeMachine(machine.id, FAKE_VERIFICATION_FAILURE_IMAGE),
+      upgradeDevice(device.id, FAKE_VERIFICATION_FAILURE_IMAGE),
     );
 
     const firstInterval = first.nextEligibleAt.getTime() - Date.now();
@@ -194,29 +194,29 @@ describe("UpgradeService", () => {
   });
 
   test("isEligibleForUpgrade is true with no history, false right after an attempt", async () => {
-    const { machine, runtime } = await setUpMachine();
+    const { device, runtime } = await setUpDevice();
 
-    const eligibleBefore = await runtime.runPromise(isEligibleForUpgrade(machine.id));
+    const eligibleBefore = await runtime.runPromise(isEligibleForUpgrade(device.id));
     expect(eligibleBefore).toBe(true);
 
-    await runtime.runPromise(upgradeMachine(machine.id, "ubuntu-24.04"));
+    await runtime.runPromise(upgradeDevice(device.id, "ubuntu-24.04"));
 
-    const eligibleAfter = await runtime.runPromise(isEligibleForUpgrade(machine.id));
+    const eligibleAfter = await runtime.runPromise(isEligibleForUpgrade(device.id));
     expect(eligibleAfter).toBe(false);
   });
 
-  test("calling upgradeMachine again before nextEligibleAt is rejected as not_eligible", async () => {
-    const { machine, runtime } = await setUpMachine();
+  test("calling upgradeDevice again before nextEligibleAt is rejected as not_eligible", async () => {
+    const { device, runtime } = await setUpDevice();
 
-    await runtime.runPromise(upgradeMachine(machine.id, "ubuntu-24.04"));
+    await runtime.runPromise(upgradeDevice(device.id, "ubuntu-24.04"));
 
-    const error = await runtime.runPromise(Effect.flip(upgradeMachine(machine.id, "ubuntu-26.04")));
+    const error = await runtime.runPromise(Effect.flip(upgradeDevice(device.id, "ubuntu-26.04")));
     expect(error).toBeInstanceOf(UpgradeError);
     expect((error as UpgradeError).reason).toBe("not_eligible");
     expect((error as UpgradeError).nextEligibleAt).toBeDefined();
   });
 
-  test("unknown machine fails with machine_not_found", async () => {
+  test("unknown device fails with device_not_found", async () => {
     const DbTestLive = Layer.succeed(Db, testDb.db);
     const layer = Layer.mergeAll(DbTestLive, EventBus.Default, FakeProvisioningServiceLive).pipe(
       Layer.provide(DbTestLive),
@@ -225,8 +225,8 @@ describe("UpgradeService", () => {
     runtimes.push(runtime);
 
     const error = await runtime.runPromise(
-      Effect.flip(upgradeMachine(crypto.randomUUID(), "ubuntu-24.04")),
+      Effect.flip(upgradeDevice(crypto.randomUUID(), "ubuntu-24.04")),
     );
-    expect((error as UpgradeError).reason).toBe("machine_not_found");
+    expect((error as UpgradeError).reason).toBe("device_not_found");
   });
 });

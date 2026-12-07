@@ -2,7 +2,7 @@ import { Server } from "lucide-react";
 
 /**
  * Real distro logos (simple-icons brand paths + official brand colors) next to a
- * machine's image, the same way Zero shows a company's real favicon in its tables —
+ * device's image, the same way Zero shows a company's real favicon in its tables —
  * a plain-text "ubuntu-22.04-lts" string doesn't give a table row anything to
  * visually anchor on; a recognizable mark does.
  */

@@ -44,6 +44,7 @@ const AttestSuccess = Schema.Struct({
   bearerToken: Schema.String,
   expiresAt: Schema.String,
   orgId: Schema.String,
+  // Wire name, kept: agents already deployed read this key.
   machineId: Schema.String,
 });
 
@@ -68,7 +69,7 @@ const DesiredState = Schema.Struct({
     }),
   ),
   version: Schema.String,
-  // What this machine is ALLOWED to have, not an install list — the agent
+  // What this device is ALLOWED to have, not an install list — the agent
   // acts on `pendingActions`, never on this.
   packages: Schema.Array(Schema.String),
   settings: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
@@ -90,7 +91,7 @@ const PackageActionResult = Schema.Struct({
 
 /**
  * One vulnerability the scanner found. Every string is length-bounded: the body comes from a
- * machine, and a report is only as large as these limits and `MAX_REPORTED_FINDINGS` allow.
+ * device, and a report is only as large as these limits and `MAX_REPORTED_FINDINGS` allow.
  */
 const VulnerabilityFinding = Schema.Struct({
   vulnerabilityId: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(128)),
@@ -164,9 +165,9 @@ const ReportPayload = Schema.Struct({
   ),
   openPorts: Schema.Array(Schema.Number),
   configState: ConfigState,
-  // The machine's own measurement of its filesystems. Absent means the agent could
+  // The device's own measurement of its filesystems. Absent means the agent could
   // not measure them, which must not be recorded as a measurement of zero — see
-  // `AgentReportRequest`. Each half is optional independently: a machine can have a
+  // `AgentReportRequest`. Each half is optional independently: a device can have a
   // readable root and an unmounted persistent volume.
   volumeUsage: Schema.optional(
     Schema.Struct({
@@ -176,14 +177,14 @@ const ReportPayload = Schema.Struct({
       root: Schema.optional(Schema.Struct({ usedBytes: Schema.Number, totalBytes: Schema.Number })),
     }),
   ),
-  // The label from the machine's own stamp file. Validated against the same pattern the
+  // The label from the device's own stamp file. Validated against the same pattern the
   // agent applies, because it is written to a column that an audit export prints.
   hardeningBaseline: Schema.optional(
     Schema.String.pipe(Schema.pattern(HARDENING_BASELINE_PATTERN)),
   ),
   actionResults: Schema.optional(Schema.Array(PackageActionResult)),
-  // Every apt source found on the machine, and the approved repositories it has in place.
-  // Bounded: a machine with hundreds of sources is misreporting, not configured.
+  // Every apt source found on the device, and the approved repositories it has in place.
+  // Bounded: a device with hundreds of sources is misreporting, not configured.
   aptSources: Schema.optional(
     Schema.Array(
       Schema.Struct({

@@ -33,11 +33,11 @@ export interface AttachInput {
 }
 
 export interface SessionManagerDeps {
-  /** This daemon's own attested machine id (from `attestation.ts`'s `attest()`) — a session
+  /** This daemon's own attested device id (from `attestation.ts`'s `attest()`) — a session
    * token whose `targetMachineId` claim doesn't match this is rejected, the same way a
    * mis-scoped SSH certificate's `validPrincipals` would be: a token minted for a different
-   * machine must never be honored just because it reached this daemon's socket. */
-  machineId: string;
+   * device must never be honored just because it reached this daemon's socket. */
+  deviceId: string;
   /**
    * The session-token signer's public key, as raw DER bytes.
    *
@@ -65,7 +65,7 @@ export interface SessionManagerDeps {
  * `Bun.Terminal`-backed PTY (`pty.ts`). Wired into the daemon's real connection loop by
  * `index.ts`; tests supply their own fakes instead of this. */
 export function createDefaultSessionManagerDeps(options: {
-  machineId: string;
+  deviceId: string;
   /** A bearer token that is valid *now* — `attestation.ts`'s `attest()`, which re-attests
    * when the cached session is within a minute of expiry. Not `currentBearerToken()`, which
    * hands back an expired token once the connection has been up longer than the 15-minute
@@ -81,7 +81,7 @@ export function createDefaultSessionManagerDeps(options: {
   };
 
   return {
-    machineId: options.machineId,
+    deviceId: options.deviceId,
     getSessionTokenPublicKeyBytes: async () => {
       try {
         return await fetchKeyBytes(await options.getBearerToken());
@@ -183,7 +183,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // expired bearer, a control plane that is restarting, a DNS blip. This function is
       // called from `connection.ts`'s inbound-frame dispatch, which does not await it, so a
       // rejection escaping here used to be an unhandled rejection — fatal in Bun. The daemon
-      // exited, systemd restarted it five seconds later, and EVERY session on this machine
+      // exited, systemd restarted it five seconds later, and EVERY session on this device
       // died with it (the control plane closes them all when a daemon connection drops).
       // One person's attach failing must cost one attach, not every live session on the box.
       console.error(`session ${input.sessionId}: could not verify session token: ${String(cause)}`);
@@ -194,8 +194,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return { ok: false, reason: result.reason };
     }
 
-    if (result.claims.targetMachineId !== deps.machineId) {
-      return { ok: false, reason: "wrong_machine" };
+    if (result.claims.targetMachineId !== deps.deviceId) {
+      return { ok: false, reason: "wrong_device" };
     }
 
     // WHICH KIND OF SESSION THIS IS COMES FROM THE VERIFIED TOKEN, NEVER FROM THE FRAME.

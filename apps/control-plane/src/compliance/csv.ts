@@ -3,7 +3,7 @@ export type CsvCell = string | number | boolean | null | undefined;
 
 // Neutralize CSV/formula injection: a field beginning with one of these
 // characters is interpreted as a formula by Excel/Sheets when the exported
-// file is opened there. Values here come from free-text fields (machine
+// file is opened there. Values here come from free-text fields (device
 // name, finding detail) that a user can set — prefixing a single quote
 // forces spreadsheet apps to treat the cell as plain text without changing
 // the value for any other consumer (CSV itself has no such convention).

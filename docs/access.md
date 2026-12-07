@@ -10,19 +10,19 @@ be an **approver** (`people.approver`). The rules live in `packages/contracts/sr
 The control plane checks them on every request (`apps/control-plane/src/domain/authz`). The
 console only hides what a person cannot use.
 
-**A member** sees and works on their own machine only. They cannot see anyone else's machine, not
-even that it exists: the API answers 404. They cannot create a machine.
+**A member** sees and works on their own device only. They cannot see anyone else's device, not
+even that it exists: the API answers 404. They cannot create a device.
 
 **An admin** runs the org. People, settings, integrations, audit, archive and compliance are
-admin only. An admin creates a machine for a person. The owner must be an active person of the
-org with no other live machine. An admin has **no live access** to someone else's machine: no
+admin only. An admin creates a device for a person. The owner must be an active person of the
+org with no other live device. An admin has **no live access** to someone else's device: no
 terminal, no files, no SSH, no snapshot inspection.
 
 **An approver** decides approval requests. Admins can decide them too. Nobody decides a request
-they made, a request about themselves, or a request about a machine they own. A change to
+they made, a request about themselves, or a request about a device they own. A change to
 approval settings needs an approver specifically, not just any admin.
 
-| On a machine | Owner | Admin (not owner) | Anyone else |
+| On a device | Owner | Admin (not owner) | Anyone else |
 | :--- | :--- | :--- | :--- |
 | See it | yes | yes | no (404) |
 | Connect: terminal, files, SSH | yes | no | no |
@@ -30,7 +30,7 @@ approval settings needs an approver specifically, not just any admin.
 | Archive | yes | only by offboarding the owner | no |
 | Restart, upgrade, take a snapshot | yes | yes | no |
 | Stop and start it (no approval) | yes | yes | no |
-| Ask to change its size (needs a `machine_resize` approval) | yes | yes | no |
+| Ask to change its size (needs a `device_resize` approval) | yes | yes | no |
 | See its CPU use and credits | yes | yes | no |
 | Ask for a package install or removal | yes | yes | no |
 | Change which packages it may have | no | yes | no |
@@ -41,22 +41,22 @@ Every one of these is recorded with the person who did it.
 
 | Elsewhere | Member | Approver | Admin |
 | :--- | :--- | :--- | :--- |
-| Machines list | own only | own only | all |
+| Devices list | own only | own only | all |
 | Access page: sessions, certificates | own only | own only | all |
 | Approvals | own requests | all, and decide | all, and decide |
 | People list | themselves only | all | all, and edit |
 | Audit, Archive, Integrations, Organisation, compliance | no | no | yes |
-| Any setting, at org or machine scope | no | no | yes |
+| Any setting, at org or device scope | no | no | yes |
 
 ### Live access is the owner's alone
 
 `ADMIN_ACCESS_POLICY` (`config.ts`, set by Terraform) decides whether an admin can ever get an
-elevation on someone else's machine. It defaults to `never`, and production pins it there. It is
+elevation on someone else's device. It defaults to `never`, and production pins it there. It is
 not a setting: the API refuses to write `admin_access_policy`, and an old setting row is ignored.
 The policy is checked when a session opens, not only when an elevation is asked for, so a grant
 from before the pin opens nothing.
 
-A machine with no owner (after offboarding) is open to nobody.
+A device with no owner (after offboarding) is open to nobody.
 
 ### Break-glass
 
@@ -65,8 +65,8 @@ activates an Azure role with MFA and a written justification. PIM records it and
 Security Delegates. See `cloudable-deploy/README.md` for who is eligible.
 
 **Not done yet:** today PIM in `cloudable-deploy` covers the Key Vault roles only. There is no
-PIM-eligible role on the machines resource group (`rg-cloudable-managed`) for reaching a VM. Until
-there is, break-glass to a machine means a standing Azure role, which is not the control this
+PIM-eligible role on the devices resource group (`rg-cloudable-managed`) for reaching a VM. Until
+there is, break-glass to a device means a standing Azure role, which is not the control this
 section describes.
 
 This is also the honest limit of the rule above. Anyone with Azure rights on that resource group
@@ -121,7 +121,7 @@ itself, not a background job:
   its person's exact deadline without reading anything first, re-reads the person every 10
   seconds before that (revocation, deactivation, a fresh SSO extending the deadline), and treats a
   failed or slow read as a lapse. Every frame in both directions is also checked against the
-  deadline, so nothing reaches the machine or the browser after it. The 60-second expiry sweep
+  deadline, so nothing reaches the device or the browser after it. The 60-second expiry sweep
   (`tunnel/relay.ts`) stays as a backstop for sessions whose watcher is gone (a replica that died);
 - SSH certificates, which never last past the person's deadline.
 
@@ -175,7 +175,7 @@ once: every person's credentials are revoked (`credentials_revoked_at`),
 role evidence is cleared, console sessions are deleted, and live SSH certificates are marked
 revoked. Everyone signs in through SSO again, and those new sessions are valid. A restart with
 unchanged config does nothing. Switching off is recorded and revokes nothing; roles stay as last
-set and admins manage them again. Requests wait until the activation is applied. Machine agent
+set and admins manage them again. Requests wait until the activation is applied. Device agent
 credentials are not human credentials and are never touched. An IdP certificate rollover is a new
 activation too: evidence verified under one set of trust anchors is never carried over to another.
 
@@ -201,21 +201,21 @@ offboarding still work. The bootstrap admin is added as a member: nothing is pro
 Recovery when the IdP is unavailable is server administration: switch the mode off and restart.
 
 **SSH certificates and revocation.** Cloudable cannot revoke an SSH certificate once issued: there
-is no key revocation list (KRL) on any machine (see "Revocation" below). What keeps that from
-mattering is that, as this repository sets machines up, nothing trusts the Cloudable CA:
+is no key revocation list (KRL) on any device (see "Revocation" below). What keeps that from
+mattering is that, as this repository sets devices up, nothing trusts the Cloudable CA:
 
-- *What the code guarantees.* No machine setup in this repository tells sshd or authorized_keys to
+- *What the code guarantees.* No device setup in this repository tells sshd or authorized_keys to
   accept a user CA (`TrustedUserCAKeys`, `cert-authority`, `AuthorizedPrincipalsFile`). The tunnel's
   `ssh` method opens a shell inside the tunnel daemon, behind the control plane's per-request
   checks, not a connection to sshd. `idp-roles/ssh-ca-trust.guard.test.ts` fails if any tracked or
   untracked file under the agent, tunnel daemon, control plane, infra or scripts introduces such
   trust, and has no escape hatch: trusting the CA must ship together with a working KRL.
-- *What it assumes about the deployment, and does not verify.* That machines are set up only by
+- *What it assumes about the deployment, and does not verify.* That devices are set up only by
   this code, and nobody adds CA trust by hand or in an image (the CA public key is inside every
-  certificate, so it is not secret). That machines take no inbound traffic: this repository's
-  Terraform denies all inbound traffic on the machines subnet it creates, but the Azure provisioner
-  accepts any `AZURE_MACHINES_SUBNET_ID` and gives each machine a public IP, so a deployment using
-  another subnet must enforce this itself. Cloudable does not attest either from the machines.
+  certificate, so it is not secret). That devices take no inbound traffic: this repository's
+  Terraform denies all inbound traffic on the devices subnet it creates, but the Azure provisioner
+  accepts any `AZURE_MACHINES_SUBNET_ID` and gives each device a public IP, so a deployment using
+  another subnet must enforce this itself. Cloudable does not attest either from the devices.
 
 If those assumptions fail, a certificate issued before a refusal or an activation keeps working
 against sshd until it expires: at most 8 hours with the mode off, at most the person's role
@@ -284,7 +284,7 @@ A person with no Cloudable app role is then refused at sign-in.
 ### Approvals that replace open paths
 
 - **Package installs** need an approval, by default from one person (`package_install` on the
-  Organisation page). The owner asks on their own machine, an admin on any. The install is queued
+  Organisation page). The owner asks on their own device, an admin on any. The install is queued
   only once it is approved. A removal is queued at once. A removal of a package set to Ensure is
   refused, because Cloudable would install it again.
 - **Setting a package to Ensure** needs an approval, by default from one person (`package_ensure`
@@ -301,11 +301,11 @@ A person with no Cloudable app role is then refused at sign-in.
 
 **"Which certificates are live, for whom, expiring when"** — nothing more. This build
 deliberately does not implement, and must not grow, any of: per-key staleness clocks, 90-day
-access reviews, password-authentication toggles, per-machine connection passwords, or SSH public
+access reviews, password-authentication toggles, per-device connection passwords, or SSH public
 key upload. Certificates replace key upload entirely.
 
 `GET /api/v1/access/certificates` is the entire read surface for this: id, person,
-machine scope, fingerprint, issued/expires timestamps, revoked-at/reason. See
+device scope, fingerprint, issued/expires timestamps, revoked-at/reason. See
 `packages/contracts/src/domains/access.ts` for the wire shape.
 
 ## 1. SSH CA (`apps/control-plane/src/services/ssh-ca/`)
@@ -335,7 +335,7 @@ string per the format documented in OpenSSH's `PROTOCOL.certkeys` — there is n
 dependency for this; it is ~150 lines of RFC 4251 §5 primitives (`string`/`uint32`/`uint64`
 framing) plus the fixed field layout. `SshCaService.issueCertificate`:
 
-1. Takes `{ orgId, personId, osUser, machineScope, subjectPublicKeyRaw }` — `subjectPublicKeyRaw`
+1. Takes `{ orgId, personId, osUser, deviceScope, subjectPublicKeyRaw }` — `subjectPublicKeyRaw`
    is the **caller's own ephemeral public key** (32 raw bytes, not SSH-wire-framed), generated
    locally by `cloudable login` and never seen as a private key by the control plane.
 2. Builds `CertificateFields`: `certType = 1` (user certificate), **principal = the OS user**
@@ -364,26 +364,26 @@ against our own decoder.
 `certificates.revokedAt`/`revokedReason` are set by `revokeCertificate`, scoped to the calling
 org (a certificate can only be revoked by the org that owns it — see the cross-org test in
 `SshCaService.test.ts`). **This is not consulted by sshd at connection time** — OpenSSH would
-need a live Key Revocation List (KRL) file on every machine for that, which this build does not
+need a live Key Revocation List (KRL) file on every device for that, which this build does not
 maintain. Revocation here means: the row is marked revoked (audit trail, satisfies the "access
 revoked on offboarding" compliance check via `access.certificate_revoked`), and the certificate's
 own ~8h TTL is the actual enforcement mechanism — a revoked certificate simply expires within 8
 hours regardless. This is a real limitation, not an oversight: closing it fully means shipping and
-distributing a KRL to every machine's sshd, out of scope for this build.
+distributing a KRL to every device's sshd, out of scope for this build.
 
 `serial` is left at `0` (unspecified) for the same reason — this CA does not track per-certificate
 serials for KRL purposes.
 
-### `machineScope` is recorded, not enforced
+### `deviceScope` is recorded, not enforced
 
-`issueCertificate` takes a `machineScope` (`"all"`, or a list of machine ids from `cloudable login
---machine-scope`). The handler checks it first: it may name only the person's own machines, and
+`issueCertificate` takes a `deviceScope` (`"all"`, or a list of device ids from `cloudable login
+--device-scope`). The handler checks it first: it may name only the person's own devices, and
 `"all"` is narrowed to exactly those. It writes the scope to the `certificates` row and puts it in
 `access.certificate_issued`, and then builds a certificate that does not mention it. The only principal is the OS user, and
 the only extension is `permit-pty`. sshd never learns the scope, so a certificate issued for
 `m-abc` authenticates to `m-def` exactly as well.
 
-Nothing is exploitable through this today, because no machine trusts the CA yet: the agent
+Nothing is exploitable through this today, because no device trusts the CA yet: the agent
 observes `sshd` (`apps/agent/src/access-methods.ts`) but never configures it, and
 `TrustedUserCAKeys` appears nowhere in this repo. Cloudable certificates currently authenticate to
 nothing. `cloudable connect` is the live path to a shell, and it is control-plane mediated
@@ -396,18 +396,18 @@ authoritative — reword them when it *is*.
 
 ### Making it real: scope in the principal
 
-This belongs to whoever wires up CA trust on the machine, in the same change, not to a later
+This belongs to whoever wires up CA trust on the device, in the same change, not to a later
 bolt-on. The certificate is the wrong place to fix it alone; the two halves only work together.
 
 Issue the scope as the principal rather than the bare OS user:
 
-| `--machine-scope` | `validPrincipals` |
+| `--device-scope` | `validPrincipals` |
 | :-- | :-- |
 | `all` | `["cloudable-all:alice"]` |
 | `m-abc` | `["m-abc:alice"]` |
 | `m-abc,m-def` | `["m-abc:alice", "m-def:alice"]` |
 
-On each machine, the agent writes `/etc/ssh/auth_principals/<osUser>` containing that machine's
+On each device, the agent writes `/etc/ssh/auth_principals/<osUser>` containing that device's
 own id and the wildcard, one per line:
 
 ```
@@ -418,17 +418,17 @@ cloudable-all:alice
 with `sshd_config` naming `TrustedUserCAKeys /etc/ssh/cloudable_ca.pub` and
 `AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u`.
 
-sshd then matches offline. A certificate whose principals are all for other machines matches
+sshd then matches offline. A certificate whose principals are all for other devices matches
 nothing on this one and is refused, with no call to the control plane and no new failure mode when
-the control plane is down (invariant 7). Multi-machine scope needs no second certificate, because
+the control plane is down (invariant 7). Multi-device scope needs no second certificate, because
 a certificate carries a list of principals natively.
 
 Two things to get right when building it:
 
-- **Cap the principal list.** A scope naming hundreds of machines would produce an enormous
+- **Cap the principal list.** A scope naming hundreds of devices would produce an enormous
   certificate. Reject past a sane bound at issue time rather than emitting something sshd will
   struggle with.
-- **The agent rewrites the file, it does not append.** Desired state is edited and live machines
+- **The agent rewrites the file, it does not append.** Desired state is edited and live devices
   are not (invariant 10); an append-only principals file would accumulate stale grants that
   nothing ever removes, which is the drift this product exists to catch.
 
@@ -444,7 +444,7 @@ sign-in, because two different things verify them:
 
 | | Verified by | Lifetime | Revocation |
 | :-- | :-- | :-- | :-- |
-| SSH certificate | `sshd` on the machine, offline | ~8h | The TTL. Nothing re-checks it once issued. |
+| SSH certificate | `sshd` on the device, offline | ~8h | The TTL. Nothing re-checks it once issued. |
 | API bearer token | The control plane, on every call | 30d | Immediate. The `people` row is re-read per request. |
 
 The certificate goes into ssh-agent and never touches disk. The token goes to
@@ -469,7 +469,7 @@ Build order step 10 is partially here: real login SSO (SAML, via `@better-auth/s
 `apps/control-plane/src/services/IdpSsoService.ts` and `docs/spec.md` §3) is wired; SCIM
 provisioning is not — `people.source` still only ever gets set to `"manual"` today.
 
-`cloudable login [--os-user <user>] [--machine-scope all|m1,m2]` opens the system browser to the
+`cloudable login [--os-user <user>] [--device-scope all|m1,m2]` opens the system browser to the
 console's `/cli-auth` page, which sits behind the ordinary session guard: an unauthenticated visit
 detours through `/login` (email/password, or "Sign in with SSO" once an org has connected one) and
 back. Once signed in, `/cli-auth` mints a short-lived signed code
@@ -537,7 +537,7 @@ specific identity file is the documented escape hatch.
 
 ## 3. Signed session tokens (`apps/control-plane/src/tunnel/session-token.ts`)
 
-*"The control plane mints a short-lived token carrying IdP identity, target machine
+*"The control plane mints a short-lived token carrying IdP identity, target device
 and target OS user, signed via the same Key Vault sign operation as the SSH CA. The agent
 validates the signature before attaching."*
 
@@ -591,24 +591,24 @@ terminal) can be trusted to gate on this token at all.
 ### What's real
 
 - **`mintSession`** — the one real policy gate this build has for session access: it looks up the
-  target machine and **denies** (emitting `access.session_denied` with a reason —
-  `machine_not_found` or `machine_<state>`) any request against a machine that isn't `running`. An
-  archived or stopped machine has no live tunnel daemon connection to attach a session to, so
+  target device and **denies** (emitting `access.session_denied` with a reason —
+  `device_not_found` or `device_<state>`) any request against a device that isn't `running`. An
+  archived or stopped device has no live tunnel daemon connection to attach a session to, so
   minting a token for it would be a token nobody could ever redeem — denying it up front, with an
-  audited reason, is more honest than minting a token that would silently never work. A machine
-  that is being stopped still reads `running`, so it is refused too, as `machine_stopping`. The
-  person reads a plain sentence for both: "The machine is stopped. Start it first." The event keeps
-  the code. Stopping a machine also ends its open sessions at once (`docs/lifecycle.md`).
+  audited reason, is more honest than minting a token that would silently never work. A device
+  that is being stopped still reads `running`, so it is refused too, as `device_stopping`. The
+  person reads a plain sentence for both: "The device is stopped. Start it first." The event keeps
+  the code. Stopping a device also ends its open sessions at once (`docs/lifecycle.md`).
 - On success: mints a session token (see the signed session tokens section above), inserts a `sessions` row (`method`, `osUser`,
   `startedAt`), and emits `access.session_started`.
 - **`endSession`** — marks a `sessions` row ended, computes `durationSeconds`, emits
   `access.session_ended`. Refuses (`reason: "not_found"`) if the session is already ended or
   doesn't belong to the calling org.
-- **`terminateSessionsForMachine(machineId, reason)`** — the *"disabling terminates live
-  sessions"* path. Ends every still-open session against a machine in one call and
+- **`terminateSessionsForDevice(deviceId, reason)`** — the *"disabling terminates live
+  sessions"* path. Ends every still-open session against a device in one call and
   emits `access.session_ended` for each. This is real and tested
   (`server.test.ts`) independent of whether anything is actually listening on the other end of a
-  tunnel — a future feature unit (whichever wires "disable access" into machine/policy settings)
+  tunnel — a future feature unit (whichever wires "disable access" into device/policy settings)
   calls this function; the termination *logic* doesn't wait on the transport.
   - `reason` is accepted and available to the caller for logging, but is **not** persisted as its
     own column or event field — neither the (already-built, out of this unit's scope)
@@ -617,9 +617,9 @@ terminal) can be trusted to gate on this token at all.
     handed to this unit as complete. Documented here as a known gap rather than worked around by
     quietly changing frozen files.
 - **The tunnel-signal channel** (`tunnel/signal.ts`, see `docs/agents.md`'s own section on it for
-  the full design/agent-side half): `mintSession`, `endSession`, and `terminateSessionsForMachine`
+  the full design/agent-side half): `mintSession`, `endSession`, and `terminateSessionsForDevice`
   all now push to it — `{type: "session_waiting", sessionId}` on a successful mint,
-  `{type: "session_terminate", sessionId}` for every session `endSession`/`terminateSessionsForMachine`
+  `{type: "session_terminate", sessionId}` for every session `endSession`/`terminateSessionsForDevice`
   ends. This is the piece that makes any of the three actually reach a *connected* agent, not just
   flip a database row — the first real (if minimal) slice of the CP → agent half of the transport
   described as fully stubbed below.
@@ -643,11 +643,11 @@ via `su`.
 
 **`targetOsUser` is no longer the caller's to choose.** It used to be a request field, validated
 only against a username-shaped regex — which `"root"` passes. The console's own terminal dialog
-sent exactly that, so every web terminal session in the product was a root shell on a machine
+sent exactly that, so every web terminal session in the product was a root shell on a device
 whose entire model is one unprivileged user. It also meant an admin holding a `shell` elevation
-against someone else's machine silently got root, which is more than that grant describes.
+against someone else's device silently got root, which is more than that grant describes.
 
-`mintSession` now sets it to `MACHINE_OS_USER` (`packages/contracts`), the same constant the
+`mintSession` now sets it to `DEVICE_OS_USER` (`packages/contracts`), the same constant the
 provisioner uses for `osProfile.adminUsername`, and the field is gone from the wire. The daemon's
 own username-shape check stays as defence-in-depth against an argv-injection vector into `su`,
 rather than being the only thing standing between a caller and an arbitrary account.
@@ -658,15 +658,15 @@ logged action inside a session, rather than the session itself.
 
 ### One replica, and why that is a constraint rather than a size
 
-`tunnel/registry.ts` holds live connections in an in-process `Map`. A machine's tunnel daemon
+`tunnel/registry.ts` holds live connections in an in-process `Map`. A device's tunnel daemon
 opens one outbound websocket to whichever control-plane instance answers; an attach request
 load-balances independently. If the two land on different instances, the attach finds no daemon
-for that machine and times out after 15s, and the CLI reports that the daemon may not be
-connected — which is true of *that instance*, and false of the machine.
+for that device and times out after 15s, and the CLI reports that the daemon may not be
+connected — which is true of *that instance*, and false of the device.
 
 This is not theoretical. A real deployment ran with `max_replicas = 3`, and connecting worked
 roughly one attempt in three, interleaved with `connection_lost` and attach timeouts. It reads
-exactly like a flaky machine, which is the wrong place to go looking.
+exactly like a flaky device, which is the wrong place to go looking.
 
 `max_replicas` therefore defaults to 1, and the variable says why. Lifting it requires sharing the
 registry across instances first — pub/sub, or Postgres `LISTEN`/`NOTIFY` — not just more capacity.
@@ -674,10 +674,10 @@ registry across instances first — pub/sub, or Postgres `LISTEN`/`NOTIFY` — n
 ### TLS terminates at the control plane, by construction
 
 *"Browser TLS terminates at the control plane by construction — end-to-end
-encryption to the machine is not available on this path at any logging tier."* This is not a
+encryption to the device is not available on this path at any logging tier."* This is not a
 configuration flag anywhere in this build — it falls directly out of the shape of the design: the
 browser's terminal talks HTTPS to the control plane's own domain (there is no public endpoint on
-any machine to connect to instead), so the control plane is unavoidably an
+any device to connect to instead), so the control plane is unavoidably an
 intermediary that sees the (decrypted) session bytes, regardless of what logging tier is
 configured. Logging records session start, end and denial; it does not record the commands run
 inside a session.
@@ -690,7 +690,7 @@ nothing in the product let anyone actually recover a file with it, so the lower 
 levels was unreachable.
 
 `docs/spec.md` §15 orders the two deliberately: file recovery is lower risk, interactive shell
-higher, because a shell can read injected secrets on a live machine.
+higher, because a shell can read injected secrets on a live device.
 `domain/elevation/policy.ts` charges a lower approval floor for file recovery on that basis.
 Everything below exists to keep that ordering true in practice rather than only on paper.
 
@@ -749,9 +749,9 @@ non-owner case elevation exists to serve. `closeSessionsWithLapsedAuthorization`
 
 `webTerminal` and `files` are separately disablable, so "disabling terminates live sessions"
 has to mean disabling *that* method terminates *that* method's sessions.
-`terminateSessionsForMachine` takes an optional `methods` filter, and
+`terminateSessionsForDevice` takes an optional `methods` filter, and
 `domain/config/apply-setting-change.ts` compares both flags and terminates each affected set
-with its own reason. Whole-machine events (archive, restart, offboarding) pass no filter and
+with its own reason. Whole-device events (archive, restart, offboarding) pass no filter and
 still close everything.
 
 ⚠️ **Known gap, pre-existing.** That path calls `TunnelServer` rather than `TunnelRelay`, so
@@ -760,16 +760,16 @@ websocket relay — the PTY or `su` helper keeps running and the browser stays c
 "disabling terminates live sessions" is currently true of the record and not the connection,
 for `webTerminal` just as much as `files`. The method filter makes that operation precise
 about which sessions it ends; it does not make it reach the transport. Closing it needs
-`terminateSessionsForMachine` to return the ids it ended so the relay can close exactly
-those — `TunnelRegistry.closeAllForMachine` keys on machine id alone and would otherwise
-drop every socket on the machine. See `tunnel/relay.ts`'s own note.
+`terminateSessionsForDevice` to return the ids it ended so the relay can close exactly
+those — `TunnelRegistry.closeAllForDevice` keys on device id alone and would otherwise
+drop every socket on the device. See `tunnel/relay.ts`'s own note.
 
 ### The privilege drop is the security property
 
 The tunnel daemon runs as root, because `pty.ts` needs root to `su` into an arbitrary OS user.
 If file operations ran in the daemon process they would run **as root**, and a `file_recovery`
 elevation would then grant strictly more than a `shell` one: readable `/etc/shadow`, readable
-secret material a `cloudable` shell on the same machine cannot touch. That inverts the ordering
+secret material a `cloudable` shell on the same device cannot touch. That inverts the ordering
 the whole feature rests on and makes the cheaper approval the dangerous one.
 
 So operations run in a separate unprivileged process. `files-session.ts` spawns
@@ -825,12 +825,12 @@ Failures are a fixed reason vocabulary and never carry the raw errno string, whi
 paths and internals into a browser and the control plane's logs — the same rule
 `AttestationError` follows for credentials.
 
-## 4c. Snapshot inspection (`method: "snapshot_files"`) — a session with no machine
+## 4c. Snapshot inspection (`method: "snapshot_files"`) — a session with no device
 
 `docs/lifecycle.md` owns this; what belongs here is why it is a `sessions` row at all when
-nothing in this document's machinery touches it.
+nothing in this document's devicery touches it.
 
-It never reaches a tunnel daemon. The control plane reads the archived machine's disk
+It never reaches a tunnel daemon. The control plane reads the archived device's disk
 snapshot itself, so there is no PTY, no `su`, no privilege drop, no attach websocket and
 **no session token** — nothing downstream would verify one. `SessionMethod` in
 `tunnel/session-token.ts` deliberately stays `terminal | ssh | files`: a method the daemon
@@ -845,8 +845,8 @@ gate — see below), and it emits `access.session_started` / `_ended` / `_denied
 `method: "snapshot_files"`.
 
 **Do not reuse `isAuthorizedForInteractiveAccess` for it.** That function treats a null
-owner as "allow anyone in the org", which is right for a machine mid-provisioning and wrong
-for an offboarded one — and every snapshot offboarding produces belongs to a machine with a
+owner as "allow anyone in the org", which is right for a device mid-provisioning and wrong
+for an offboarded one — and every snapshot offboarding produces belongs to a device with a
 null owner. `domain/archive/inspect-authorization.ts` is the gate, and
 `docs/lifecycle.md` has the full reasoning.
 

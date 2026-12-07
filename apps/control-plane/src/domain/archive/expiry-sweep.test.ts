@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, machines, orgs, snapshots } from "@cloudable/schema";
+import { events, devices, orgs, snapshots } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -97,9 +97,9 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
     return org;
   }
 
-  async function seedMachine(orgId: string) {
-    const [machine] = await db
-      .insert(machines)
+  async function seedDevice(orgId: string) {
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId,
         name: "m1",
@@ -109,8 +109,8 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
         image: "ubuntu-24.04",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
-    return machine;
+    if (!device) throw new Error("seed failed");
+    return device;
   }
 
   /** Inserts a snapshot directly (bypassing `createSnapshot`, which always computes
@@ -118,7 +118,7 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
    * through the public API) with `expiresAt` in the past. */
   async function seedOverdueSnapshot(
     orgId: string,
-    machineId: string,
+    deviceId: string,
     opts: { legalHold?: boolean; capturedDisks?: schema.CapturedDisk[] } = {},
   ) {
     const pastExpiry = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -126,7 +126,7 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
       .insert(snapshots)
       .values({
         orgId,
-        machineId,
+        deviceId,
         trigger: "manual",
         region: "eastus",
         containsData: true,
@@ -145,9 +145,9 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
   test("computeExpirySweepCandidates finds an overdue snapshot, excludes a legal-hold one, and scopes by orgId", async () => {
     const org = await seedOrg();
     const otherOrg = await seedOrg();
-    const machine = await seedMachine(org.id);
-    const overdue = await seedOverdueSnapshot(org.id, machine.id);
-    await seedOverdueSnapshot(org.id, machine.id, { legalHold: true });
+    const device = await seedDevice(org.id);
+    const overdue = await seedOverdueSnapshot(org.id, device.id);
+    await seedOverdueSnapshot(org.id, device.id, { legalHold: true });
 
     const unscoped = await run(computeExpirySweepCandidates(new Date()));
     expect(unscoped.map((s) => s.id)).toContain(overdue.id);
@@ -163,11 +163,11 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
 
   test("expireOverdueSnapshots sets expiredAt, publishes snapshot.expired, and never touches a legal-hold snapshot", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
-    const overdue = await seedOverdueSnapshot(org.id, machine.id, {
+    const device = await seedDevice(org.id);
+    const overdue = await seedOverdueSnapshot(org.id, device.id, {
       capturedDisks: [{ kind: "os", externalId: `disk-os-${crypto.randomUUID()}`, sizeBytes: 100 }],
     });
-    const held = await seedOverdueSnapshot(org.id, machine.id, { legalHold: true });
+    const held = await seedOverdueSnapshot(org.id, device.id, { legalHold: true });
 
     const sweep = runSweep();
     const count = await sweep.result;
@@ -188,7 +188,7 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
       .select()
       .from(events)
       .where(and(eq(events.type, "snapshot.expired"), eq(events.orgId, org.id)));
-    expect(publishedEvents.some((e) => e.machineId === machine.id)).toBe(true);
+    expect(publishedEvents.some((e) => e.deviceId === device.id)).toBe(true);
     // The event names what it destroyed rather than merely asserting that it did.
     const expiredEvent = publishedEvents.find(
       (e) => (e.payload as { deletedDiskExternalIds?: string[] }).deletedDiskExternalIds?.length,
@@ -197,16 +197,16 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
       (expiredEvent?.payload as { deletedDiskExternalIds: string[] }).deletedDiskExternalIds,
     ).toContain(overdueDiskId);
 
-    // Idempotent: a second sweep finds nothing left to do for this org's machine.
+    // Idempotent: a second sweep finds nothing left to do for this org's device.
     const secondPass = await run(computeExpirySweepCandidates(new Date(), org.id));
     expect(secondPass.map((s) => s.id)).not.toContain(overdue.id);
   });
 
   test("a snapshot whose disk could not be destroyed is left overdue, with no event", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
     const doomedDisk = `disk-fail-${crypto.randomUUID()}`;
-    const overdue = await seedOverdueSnapshot(org.id, machine.id, {
+    const overdue = await seedOverdueSnapshot(org.id, device.id, {
       capturedDisks: [{ kind: "os", externalId: doomedDisk, sizeBytes: 100 }],
     });
 
@@ -233,10 +233,10 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
 
   test("a partially deleted snapshot is not expired, and the retry re-runs the disk that already succeeded", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
     const okDisk = `disk-ok-${crypto.randomUUID()}`;
     const badDisk = `disk-bad-${crypto.randomUUID()}`;
-    const overdue = await seedOverdueSnapshot(org.id, machine.id, {
+    const overdue = await seedOverdueSnapshot(org.id, device.id, {
       capturedDisks: [
         { kind: "os", externalId: okDisk, sizeBytes: 100 },
         { kind: "data", externalId: badDisk, sizeBytes: 200 },
@@ -261,9 +261,9 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
 
   test("a row that captured nothing expires with an empty deleted list, claiming no deletion", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
     // The shape of the six rows in production written before snapshots captured real ids.
-    const legacy = await seedOverdueSnapshot(org.id, machine.id, { capturedDisks: [] });
+    const legacy = await seedOverdueSnapshot(org.id, device.id, { capturedDisks: [] });
 
     const sweep = runSweep();
     await sweep.result;
@@ -283,13 +283,13 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
 
   test("expireOverdueSnapshots is a no-op when nothing is overdue", async () => {
     const org = await seedOrg();
-    const machine = await seedMachine(org.id);
+    const device = await seedDevice(org.id);
     // A snapshot whose retention window hasn't elapsed — not seeded as overdue.
     const [fresh] = await db
       .insert(snapshots)
       .values({
         orgId: org.id,
-        machineId: machine.id,
+        deviceId: device.id,
         trigger: "manual",
         region: "eastus",
         containsData: true,

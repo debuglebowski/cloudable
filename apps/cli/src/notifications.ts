@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// `cloudable notifications *` — what a machine owner is told when someone else
-// is granted access to their machine.
+// `cloudable notifications *` — what a device owner is told when someone else
+// is granted access to their device.
 //
 // One row per elevation grant. Marking read is all-or-nothing because that is
 // what the endpoint does — there is no per-notification write.

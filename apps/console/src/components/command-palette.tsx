@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { listMachines, machinesKeys } from "@/api/machines";
+import { listDevices, devicesKeys } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { OsIcon } from "@/components/os-icon";
 import { PersonAvatar } from "@/components/person-avatar";
@@ -18,7 +18,7 @@ import {
 import { canSeePage, useRoleSubject } from "@/lib/role";
 import { NAV_ITEMS } from "@/nav-config";
 
-import { ARCHIVED_MACHINE_STATES, MACHINE_STATE_LABEL } from "@/routes/machines/machine-state";
+import { ARCHIVED_DEVICE_STATES, DEVICE_STATE_LABEL } from "@/routes/devices/device-state";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -26,8 +26,8 @@ export interface CommandPaletteProps {
 }
 
 /**
- * Global Cmd/Ctrl+K palette: jump to any nav page, search machines by name and go
- * straight to a machine's detail page, or search people by email (lands on /people —
+ * Global Cmd/Ctrl+K palette: jump to any nav page, search devices by name and go
+ * straight to a device's detail page, or search people by email (lands on /people —
  * see the People group's own comment below for why). Controlled from `RootLayout`
  * (root.tsx) so both the keyboard shortcut and the visible sidebar search button open
  * the same instance.
@@ -36,9 +36,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const navigate = useNavigate();
   const subject = useRoleSubject();
 
-  const { data: machines } = useQuery({
-    queryKey: machinesKeys.list(),
-    queryFn: listMachines,
+  const { data: devices } = useQuery({
+    queryKey: devicesKeys.list(),
+    queryFn: listDevices,
     enabled: open,
   });
   // The roster is admin-only; a member's list holds only themselves.
@@ -70,7 +70,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Search machines, people, or jump to a page…" />
+      <CommandInput placeholder="Search devices, people, or jump to a page…" />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
         <CommandGroup heading="Go to">
@@ -83,7 +83,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             return (
               <CommandItem key={item.to} value={item.label} onSelect={() => goTo(item.to)}>
                 {/* Same fixed identity color as the sidebar (see nav-config.ts) —
-                    Machines/People stay recognizable here too, not flattened to
+                    Devices/People stay recognizable here too, not flattened to
                     the item's default icon color. */}
                 <Icon className={item.iconColorClassName} />
                 {item.label}
@@ -91,26 +91,26 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             );
           })}
         </CommandGroup>
-        {machines && machines.length > 0 && (
+        {devices && devices.length > 0 && (
           <>
             <CommandSeparator />
-            <CommandGroup heading="Machines">
-              {machines
-                .filter((machine) => !ARCHIVED_MACHINE_STATES.has(machine.state))
-                .map((machine) => (
+            <CommandGroup heading="Devices">
+              {devices
+                .filter((device) => !ARCHIVED_DEVICE_STATES.has(device.state))
+                .map((device) => (
                   <CommandItem
-                    key={machine.id}
-                    value={machine.name}
-                    onSelect={() => goTo(`/machines/${machine.id}`)}
+                    key={device.id}
+                    value={device.name}
+                    onSelect={() => goTo(`/devices/${device.id}`)}
                   >
-                    {/* Same leading identity icon as the Machines table's own Name
+                    {/* Same leading identity icon as the Devices table's own Name
                         column (and this group's People sibling, via PersonAvatar) —
-                        a machine result shouldn't be the one place in this list
+                        a device result shouldn't be the one place in this list
                         that lost its icon. */}
-                    <OsIcon image={machine.image} className="size-4 shrink-0" />
-                    <span>{machine.name}</span>
+                    <OsIcon image={device.image} className="size-4 shrink-0" />
+                    <span>{device.name}</span>
                     <span className="ml-auto text-xs text-muted-foreground">
-                      {MACHINE_STATE_LABEL[machine.state]}
+                      {DEVICE_STATE_LABEL[device.state]}
                     </span>
                   </CommandItem>
                 ))}

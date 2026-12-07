@@ -1,21 +1,21 @@
 // ---------------------------------------------------------------------------
-// Profiles: named sets of settings machines link to (org → profile → machine).
+// Profiles: named sets of settings devices link to (org → profile → device).
 //
 // A profile's settings and packages are ordinary `setting_values` /
-// `machine_packages` rows with `scopeType: "profile"`, written through the same
+// `device_packages` rows with `scopeType: "profile"`, written through the same
 // paths the org's are (`applySettingChange`, `updateOrgPackages` with a
 // `profileId`). This module owns the profile row itself: its name, description,
 // creation fields, and archiving.
 //
-// Creation fields (provider, region, size, image) are used only when a machine is
+// Creation fields (provider, region, size, image) are used only when a device is
 // created. An unlocked one is a starting value: it can change at any time, and
-// existing machines keep theirs. A locked one must match every machine on the
+// existing devices keep theirs. A locked one must match every device on the
 // profile that is not archived, so it cannot change while one uses it. A profile
-// edit never resizes or moves a live machine (invariant 10). See
+// edit never resizes or moves a live device (invariant 10). See
 // docs/inheritance.md and ./creation-fields.ts.
 //
 // A profile may extend one base profile in the same org (`baseProfileId`). The chain is then
-// org → base → profile → machine, for settings, packages and creation fields alike. One level
+// org → base → profile → device, for settings, packages and creation fields alike. One level
 // only: a base has no base of its own, and a profile that is a base cannot get one.
 // ---------------------------------------------------------------------------
 import type {
@@ -23,7 +23,7 @@ import type {
   ProfileCreationFields,
   ProfileEvent,
 } from "@cloudable/events";
-import { machinePackages, machines, profiles, settingValues } from "@cloudable/schema";
+import { devicePackages, devices, profiles, settingValues } from "@cloudable/schema";
 import { and, asc, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { type Context, Effect } from "effect";
 import { ulid } from "ulid";
@@ -50,7 +50,7 @@ type DbHandle = Context.Tag.Service<typeof Db>;
 type ProfileRow = typeof profiles.$inferSelect;
 type Provider = "azure" | "docker" | "fake";
 
-const ARCHIVED_MACHINE_STATES = ["archived_restorable", "archived_expired"] as const;
+const ARCHIVED_DEVICE_STATES = ["archived_restorable", "archived_expired"] as const;
 
 export interface ProfileView {
   id: string;
@@ -64,12 +64,12 @@ export interface ProfileView {
   regionLocked: boolean;
   sizeLocked: boolean;
   imageLocked: boolean;
-  /** What a machine created on this profile gets for each creation field, and which are locked. */
+  /** What a device created on this profile gets for each creation field, and which are locked. */
   creation: ResolvedCreationFields;
   createdAt: string;
   archivedAt: string | null;
-  /** Machines on this profile that are not archived. A locked creation field must match them. */
-  machineCount: number;
+  /** Devices on this profile that are not archived. A locked creation field must match them. */
+  deviceCount: number;
   /** The profile this one extends, or null. */
   baseProfileId: string | null;
   baseProfileName: string | null;
@@ -84,7 +84,7 @@ export interface ProfileSettingView {
 }
 
 export interface ProfileDetail extends ProfileView {
-  /** The profile's own settings. What it does not set, its machines take from its base or the org. */
+  /** The profile's own settings. What it does not set, its devices take from its base or the org. */
   settings: ProfileSettingView[];
   /** The profile's own package entries. */
   packages: OrgPackageEntry[];
@@ -154,7 +154,7 @@ interface ViewContext {
 
 const toView = (
   row: ProfileRow,
-  machineCount: number,
+  deviceCount: number,
   context: ViewContext = { base: null, extendedBy: 0 },
 ): ProfileView => ({
   id: row.id,
@@ -171,7 +171,7 @@ const toView = (
   creation: resolveCreationFields(row, context.base),
   createdAt: row.createdAt.toISOString(),
   archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
-  machineCount,
+  deviceCount,
   baseProfileId: row.baseProfileId,
   baseProfileName: context.base?.name ?? null,
   extendedBy: context.extendedBy,
@@ -257,7 +257,7 @@ const loadChildren = (db: DbHandle, profileId: string) =>
 /** The view of one profile, with its base and how many live profiles extend it. */
 const viewOf = (db: DbHandle, row: ProfileRow) =>
   Effect.gen(function* () {
-    const counts = yield* liveMachineCounts(db, [row.id]);
+    const counts = yield* liveDeviceCounts(db, [row.id]);
     const base = yield* loadBase(db, row);
     const children = yield* loadChildren(db, row.id);
     return toView(row, counts.get(row.id) ?? 0, {
@@ -266,28 +266,28 @@ const viewOf = (db: DbHandle, row: ProfileRow) =>
     });
   });
 
-const liveMachineCounts = (db: DbHandle, profileIds: ReadonlyArray<string>) =>
+const liveDeviceCounts = (db: DbHandle, profileIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     if (profileIds.length === 0) return new Map<string, number>();
-    const rows = yield* write("counting machines", () =>
+    const rows = yield* write("counting devices", () =>
       db
-        .select({ profileId: machines.profileId, n: count() })
-        .from(machines)
+        .select({ profileId: devices.profileId, n: count() })
+        .from(devices)
         .where(
           and(
-            inArray(machines.profileId, [...profileIds]),
-            notInArray(machines.state, [...ARCHIVED_MACHINE_STATES]),
+            inArray(devices.profileId, [...profileIds]),
+            notInArray(devices.state, [...ARCHIVED_DEVICE_STATES]),
           ),
         )
-        .groupBy(machines.profileId),
+        .groupBy(devices.profileId),
     );
     return new Map(rows.map((row) => [row.profileId ?? "", Number(row.n)]));
   });
 
 /**
  * Checks the creation fields a profile sets, so a bad value is refused when the
- * profile is saved, not later when someone tries to create a machine from it.
- * Machine creation checks them again in full (`MachineService.create`).
+ * profile is saved, not later when someone tries to create a device from it.
+ * Device creation checks them again in full (`DeviceService.create`).
  */
 const validateCreationFields = (
   db: DbHandle,
@@ -314,7 +314,7 @@ const validateCreationFields = (
       if (region !== null) return yield* invalid(`provider "${provider}" has no region`);
       return;
     }
-    if (region !== null && !config.azureMachinesLocation) {
+    if (region !== null && !config.azureDevicesLocation) {
       const entry = yield* getCatalogEntry("azure", "region", region).pipe(
         Effect.provideService(Db, db),
         Effect.mapError(
@@ -371,7 +371,7 @@ const envelope = (orgId: string, actor: ProfileActor) => ({
   orgId,
   actorType: actor.actorType,
   actorId: actor.actorId,
-  machineId: null,
+  deviceId: null,
   correlationId: ulid(),
   schemaVersion: 1,
 });
@@ -393,7 +393,7 @@ export const listProfiles = (orgId: string): Effect.Effect<ProfileView[], Profil
     const rows = yield* write("listing profiles", () =>
       db.select().from(profiles).where(eq(profiles.orgId, orgId)).orderBy(asc(profiles.name)),
     );
-    const counts = yield* liveMachineCounts(
+    const counts = yield* liveDeviceCounts(
       db,
       rows.map((row) => row.id),
     );
@@ -564,9 +564,9 @@ export const updateProfile = (
     const changed = (Object.keys(next) as Array<keyof typeof next>).filter(
       (key) => next[key] !== row[key],
     );
-    const counts = yield* liveMachineCounts(db, [row.id]);
-    const machineCount = counts.get(row.id) ?? 0;
-    if (changed.length === 0) return toView(row, machineCount);
+    const counts = yield* liveDeviceCounts(db, [row.id]);
+    const deviceCount = counts.get(row.id) ?? 0;
+    if (changed.length === 0) return toView(row, deviceCount);
 
     const base = yield* loadBase(db, row);
     const children = yield* loadChildren(db, row.id);
@@ -597,10 +597,10 @@ export const updateProfile = (
           `profile "${child.name}", which extends this one`,
         );
       }
-      // A locked field must match every machine on the profile, and on the profiles that
+      // A locked field must match every device on the profile, and on the profiles that
       // extend it. Changing an unlocked one is always allowed: it is only where the create
-      // form starts, and no machine changes.
-      yield* requireLocksMatchMachines(db, [
+      // form starts, and no device changes.
+      yield* requireLocksMatchDevices(db, [
         { profile: row, resolved: resolveCreationFields(nextRow, base) },
         ...children.map((child) => ({
           profile: child,
@@ -629,19 +629,19 @@ export const updateProfile = (
       type: "profile.updated",
       payload: { profileId: row.id, previous, current },
     });
-    return toView(updated[0] ?? row, machineCount, {
+    return toView(updated[0] ?? row, deviceCount, {
       base,
       extendedBy: children.filter((child) => child.archivedAt === null).length,
     });
   });
 
 /**
- * Refuses an edit that would leave a locked creation field different from a machine on the
- * profile that is not archived. Such a machine was created, or moved here, under other rules,
- * and a profile edit never changes a machine (invariant 10). Each entry is one profile and
- * what its machines would get.
+ * Refuses an edit that would leave a locked creation field different from a device on the
+ * profile that is not archived. Such a device was created, or moved here, under other rules,
+ * and a profile edit never changes a device (invariant 10). Each entry is one profile and
+ * what its devices would get.
  */
-const requireLocksMatchMachines = (
+const requireLocksMatchDevices = (
   db: DbHandle,
   entries: ReadonlyArray<{ profile: ProfileRow; resolved: ResolvedCreationFields }>,
 ) =>
@@ -653,37 +653,37 @@ const requireLocksMatch = (db: DbHandle, profile: ProfileRow, resolved: Resolved
   Effect.gen(function* () {
     const lockedFields = CREATION_FIELDS.filter((field) => resolved[field].locked);
     if (lockedFields.length === 0) return;
-    const live = yield* write("reading machines", () =>
+    const live = yield* write("reading devices", () =>
       db
         .select({
-          provider: machines.provider,
-          region: machines.region,
-          sizeSku: machines.sizeSku,
-          image: machines.image,
+          provider: devices.provider,
+          region: devices.region,
+          sizeSku: devices.sizeSku,
+          image: devices.image,
         })
-        .from(machines)
+        .from(devices)
         .where(
           and(
-            eq(machines.profileId, profile.id),
-            notInArray(machines.state, [...ARCHIVED_MACHINE_STATES]),
+            eq(devices.profileId, profile.id),
+            notInArray(devices.state, [...ARCHIVED_DEVICE_STATES]),
           ),
         ),
     );
     for (const field of lockedFields) {
       const value = resolved[field].value;
-      const differing = live.filter((machine) => machine[field] !== value).length;
+      const differing = live.filter((device) => device[field] !== value).length;
       if (differing > 0) {
         return yield* editError(
           "profile_in_use",
-          `${differing} machine(s) on profile "${profile.name}" have a different ${FIELD_LABEL[field]}. A locked ${FIELD_LABEL[field]} must match every machine on the profile. Leave it unlocked, or move those machines first.`,
+          `${differing} device(s) on profile "${profile.name}" have a different ${FIELD_LABEL[field]}. A locked ${FIELD_LABEL[field]} must match every device on the profile. Leave it unlocked, or move those devices first.`,
         );
       }
     }
   });
 
 /**
- * Archives a profile. No new machine can use it. Machines already on it keep reading their
- * settings from it: archiving a profile must not change any machine (invariant 10). An admin
+ * Archives a profile. No new device can use it. Devices already on it keep reading their
+ * settings from it: archiving a profile must not change any device (invariant 10). An admin
  * who wants them off it moves them one by one, each move recorded.
  */
 export const archiveProfile = (input: {
@@ -694,7 +694,7 @@ export const archiveProfile = (input: {
   Effect.gen(function* () {
     const db = yield* Db;
     const row = yield* loadProfile(db, input.orgId, input.profileId);
-    const counts = yield* liveMachineCounts(db, [row.id]);
+    const counts = yield* liveDeviceCounts(db, [row.id]);
     const base = yield* loadBase(db, row);
     if (row.archivedAt !== null)
       return toView(row, counts.get(row.id) ?? 0, { base, extendedBy: 0 });
@@ -736,12 +736,12 @@ export interface SetBaseProfileInput {
  * Sets the profile `profileId` extends, or clears it. Recorded as `profile.base_changed`.
  *
  * Refused when the result would be more than one level, when the profile itself sets a
- * setting, package or creation field the new base locks, and when a machine on the profile
+ * setting, package or creation field the new base locks, and when a device on the profile
  * does not have a creation field the new base locks. Clearing is always allowed.
  *
- * Machines on the profile then resolve through the new base. The base's Ensure packages are
+ * Devices on the profile then resolve through the new base. The base's Ensure packages are
  * installed on them with no new approval: they were approved when they were set, the same as
- * when a machine moves onto a profile.
+ * when a device moves onto a profile.
  */
 export const setBaseProfile = (
   input: SetBaseProfileInput,
@@ -791,14 +791,14 @@ export const setBaseProfile = (
         .returning(),
     );
     // The allowed list the agent is sent may change with the base.
-    yield* write("notifying machines", () =>
+    yield* write("notifying devices", () =>
       db
-        .update(machines)
-        .set({ desiredStateVersion: sql`${machines.desiredStateVersion} + 1` })
+        .update(devices)
+        .set({ desiredStateVersion: sql`${devices.desiredStateVersion} + 1` })
         .where(
           and(
-            eq(machines.profileId, row.id),
-            notInArray(machines.state, [...ARCHIVED_MACHINE_STATES]),
+            eq(devices.profileId, row.id),
+            notInArray(devices.state, [...ARCHIVED_DEVICE_STATES]),
           ),
         ),
     );
@@ -838,15 +838,15 @@ const lockedOverrides = (db: DbHandle, profileId: string, baseId: string) =>
     const packages = yield* write("reading packages", () =>
       db
         .select({
-          scopeId: machinePackages.scopeId,
-          key: machinePackages.packageName,
-          locked: machinePackages.locked,
+          scopeId: devicePackages.scopeId,
+          key: devicePackages.packageName,
+          locked: devicePackages.locked,
         })
-        .from(machinePackages)
+        .from(devicePackages)
         .where(
           and(
-            eq(machinePackages.scopeType, "profile"),
-            inArray(machinePackages.scopeId, [profileId, baseId]),
+            eq(devicePackages.scopeType, "profile"),
+            inArray(devicePackages.scopeId, [profileId, baseId]),
           ),
         ),
     );
@@ -860,8 +860,8 @@ const lockedOverrides = (db: DbHandle, profileId: string, baseId: string) =>
   });
 
 /**
- * The profile a machine is being created on or moved to: this org's, not archived. Returns its
- * creation fields so the caller can fill in or check the machine's own.
+ * The profile a device is being created on or moved to: this org's, not archived. Returns its
+ * creation fields so the caller can fill in or check the device's own.
  */
 export const requireUsableProfile = (
   db: DbHandle,
@@ -873,27 +873,27 @@ export const requireUsableProfile = (
     if (row.archivedAt !== null) {
       return yield* editError(
         "profile_archived",
-        `Profile "${row.name}" is archived. No new machine can use it.`,
+        `Profile "${row.name}" is archived. No new device can use it.`,
       );
     }
     const base = yield* loadBase(db, row);
     return { ...row, creation: resolveCreationFields(row, base) };
   });
 
-/** A profile a machine may be created on or moved to, with what its machines get. */
+/** A profile a device may be created on or moved to, with what its devices get. */
 export type UsableProfile = ProfileRow & { creation: ResolvedCreationFields };
 
 /**
- * Why a machine with these creation fields cannot be on this profile, or null when it can.
- * Only a locked field binds the machine, whether the profile or its base locks it. See
+ * Why a device with these creation fields cannot be on this profile, or null when it can.
+ * Only a locked field binds the device, whether the profile or its base locks it. See
  * `lockedFieldConflict`.
  */
 export const profileFieldConflict = (
   profile: UsableProfile,
-  machine: {
+  device: {
     provider: string | null;
     region: string | null;
     sizeSku: string | null;
     image: string | null;
   },
-): string | null => lockedFieldConflict(profile.name, profile.creation, machine);
+): string | null => lockedFieldConflict(profile.name, profile.creation, device);

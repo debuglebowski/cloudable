@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type * as schema from "@cloudable/schema";
-import { machines, orgs, settingValues } from "@cloudable/schema";
+import { devices, orgs, settingValues } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
@@ -11,7 +11,7 @@ import { getOrgSettings } from "./settings";
 
 // Focused on `loggingTierOverrideCount` — the one genuinely new query this
 // unit added to `getOrgSettings` (an `innerJoin` scoping a `settingValues`
-// count to one org's own machines). Every other field on `OrgSettingsView`
+// count to one org's own devices). Every other field on `OrgSettingsView`
 // is exercised indirectly by `logging/settings.test.ts` and
 // `ApprovalService`'s own tests; this file exists so the join itself has
 // direct coverage.
@@ -35,7 +35,7 @@ afterEach(async () => {
     const orgId = testOrgIds.pop();
     if (orgId) {
       await db.delete(settingValues).where(eq(settingValues.scopeId, orgId));
-      await db.delete(machines).where(eq(machines.orgId, orgId));
+      await db.delete(devices).where(eq(devices.orgId, orgId));
       await db.delete(orgs).where(eq(orgs.id, orgId));
     }
   }
@@ -51,9 +51,9 @@ async function seedOrg(): Promise<string> {
   return org.id;
 }
 
-async function seedMachine(orgId: string): Promise<string> {
-  const [machine] = await db
-    .insert(machines)
+async function seedDevice(orgId: string): Promise<string> {
+  const [device] = await db
+    .insert(devices)
     .values({
       orgId,
       name: "m1",
@@ -63,49 +63,49 @@ async function seedMachine(orgId: string): Promise<string> {
       image: "ubuntu-24.04",
     })
     .returning();
-  if (!machine) throw new Error("seed failed");
-  return machine.id;
+  if (!device) throw new Error("seed failed");
+  return device.id;
 }
 
 const run = (orgId: string) =>
   Effect.runPromise(Effect.provideService(getOrgSettings(orgId), Db, db));
 
-const seedMachineOverride = (machineId: string, tier: 1 | 2) =>
+const seedDeviceOverride = (deviceId: string, tier: 1 | 2) =>
   db.insert(settingValues).values({
-    scopeType: "machine",
-    scopeId: machineId,
+    scopeType: "device",
+    scopeId: deviceId,
     key: LOGGING_TIER_KEY,
     value: tier,
-    source: "machine",
+    source: "device",
   });
 
 describe("getOrgSettings — loggingTierOverrideCount", () => {
-  test("is 0 when no machine in the org has its own logging-tier override", async () => {
+  test("is 0 when no device in the org has its own logging-tier override", async () => {
     const orgId = await seedOrg();
-    await seedMachine(orgId);
+    await seedDevice(orgId);
 
     const settings = await run(orgId);
     expect(settings.loggingTierOverrideCount).toBe(0);
   });
 
-  test("counts machine-scoped logging_tier rows, one per overriding machine", async () => {
+  test("counts device-scoped logging_tier rows, one per overriding device", async () => {
     const orgId = await seedOrg();
-    const overriddenMachine = await seedMachine(orgId);
-    await seedMachine(orgId); // a second machine with no override of its own
+    const overriddenDevice = await seedDevice(orgId);
+    await seedDevice(orgId); // a second device with no override of its own
 
-    await seedMachineOverride(overriddenMachine, 2);
+    await seedDeviceOverride(overriddenDevice, 2);
 
     const settings = await run(orgId);
     expect(settings.loggingTierOverrideCount).toBe(1);
   });
 
-  test("never counts another org's machine-level override", async () => {
+  test("never counts another org's device-level override", async () => {
     const orgId = await seedOrg();
-    await seedMachine(orgId);
+    await seedDevice(orgId);
 
     const otherOrgId = await seedOrg();
-    const otherMachine = await seedMachine(otherOrgId);
-    await seedMachineOverride(otherMachine, 1);
+    const otherDevice = await seedDevice(otherOrgId);
+    await seedDeviceOverride(otherDevice, 1);
 
     const settings = await run(orgId);
     expect(settings.loggingTierOverrideCount).toBe(0);

@@ -17,16 +17,16 @@ export const OffboardPersonRequest = Schema.Struct({
 export const OffboardPersonResponse = Schema.Struct({
   approvalId: Schema.String,
   // `"approved"` means the sequence below ran for at least an attempt at
-  // every owned machine; any other status means it never started (a true
+  // every owned device; any other status means it never started (a true
   // no-op beyond the approval record itself).
   status: Schema.Literal("approved", "pending", "rejected", "expired"),
-  // Machines that completed the full stop -> clear owner -> archive sequence.
-  machinesOffboarded: Schema.Array(Schema.String),
-  // Machines whose sequence failed partway through — isolated from each
-  // other, so one machine failing does not stop the rest from being
+  // Devices that completed the full stop -> clear owner -> archive sequence.
+  devicesOffboarded: Schema.Array(Schema.String),
+  // Devices whose sequence failed partway through — isolated from each
+  // other, so one device failing does not stop the rest from being
   // attempted. See `domain/offboarding/offboardPerson.ts`'s doc comment on
-  // the residual risk of a machine left mid-sequence.
-  machineFailures: Schema.Array(Schema.Struct({ machineId: Schema.String, reason: Schema.String })),
+  // the residual risk of a device left mid-sequence.
+  deviceFailures: Schema.Array(Schema.Struct({ deviceId: Schema.String, reason: Schema.String })),
 });
 
 export const SyncOffboardingParams = Schema.Struct({

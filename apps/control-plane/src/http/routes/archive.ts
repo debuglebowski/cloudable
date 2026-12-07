@@ -6,8 +6,8 @@ import {
   InspectionSessionNotFoundError,
   InvalidLegalHoldReasonError,
   InvalidRestoreApprovalError,
-  MachineAlreadyArchivedError,
-  MachineNotFoundError,
+  DeviceAlreadyArchivedError,
+  DeviceNotFoundError,
   RestoreFailedError,
   RestoreModeUnsupportedError,
   RestoreNotApprovedError,
@@ -31,16 +31,16 @@ const SnapshotTrigger = Schema.Literal("archive", "upgrade", "manual");
 const SnapshotSubState = Schema.Literal("restorable", "expired", "empty", "data_missing");
 const ApprovalStatus = Schema.Literal("pending", "approved", "rejected", "expired");
 
-const MachineIdPath = Schema.Struct({ machineId: Schema.String });
+const DeviceIdPath = Schema.Struct({ deviceId: Schema.String });
 const SnapshotIdPath = Schema.Struct({ snapshotId: Schema.String });
 const ApprovalIdPath = Schema.Struct({ approvalId: Schema.String });
 
-const ArchiveMachinePayload = Schema.Struct({
+const ArchiveDevicePayload = Schema.Struct({
   approvalId: Schema.optional(Schema.String),
 });
 
-const ArchiveMachineSuccess = Schema.Struct({
-  machineId: Schema.String,
+const ArchiveDeviceSuccess = Schema.Struct({
+  deviceId: Schema.String,
   state: Schema.Literal("archived_restorable"),
   snapshotId: Schema.String,
   retentionExpiresAt: Schema.String,
@@ -49,20 +49,20 @@ const ArchiveMachineSuccess = Schema.Struct({
 // `requestedByPersonId` is gone from the wire — derived from
 // `CurrentUserTag.personId` in the handler, not trusted from the client.
 // What the restore lands on. A tagged union on the wire for the same reason the domain
-// models it as one: "restore into a new machine" and "overwrite this machine" are
+// models it as one: "restore into a new device" and "overwrite this device" are
 // different operations, and a shape where both or neither could be filled in invites a
 // client to mean something it did not.
 const RestoreTargetPayload = Schema.Union(
   Schema.Struct({
-    kind: Schema.Literal("new_machine"),
-    // Required. The owner is never inferred from the snapshot's original machine — see
+    kind: Schema.Literal("new_device"),
+    // Required. The owner is never inferred from the snapshot's original device — see
     // `RestoreTarget` in domain/archive/restore.ts.
     ownerPersonId: Schema.String,
     name: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    kind: Schema.Literal("existing_machine"),
-    machineId: Schema.String,
+    kind: Schema.Literal("existing_device"),
+    deviceId: Schema.String,
     confirmDestroysData: Schema.optional(Schema.Boolean),
   }),
 );
@@ -76,7 +76,7 @@ const RestoreSnapshotPayload = Schema.Struct({
 
 const RestoreSnapshotSuccess = Schema.Struct({
   snapshotId: Schema.String,
-  /** Null while a new-machine restore is still pending: the machine is not created until
+  /** Null while a new-device restore is still pending: the device is not created until
    * the restore that would create it has been approved. */
   targetMachineId: Schema.NullOr(Schema.String),
   mode: RestoreMode,
@@ -96,13 +96,13 @@ const LegalHoldSuccess = Schema.Struct({
 const SnapshotViewSuccess = Schema.Struct({
   id: Schema.String,
   orgId: Schema.String,
-  machineId: Schema.String,
+  deviceId: Schema.String,
   trigger: SnapshotTrigger,
   region: Schema.NullOr(Schema.String),
-  /** Provisioned size of the disks captured. Identical on every machine in a fleet
+  /** Provisioned size of the disks captured. Identical on every device in a fleet
    * with identical disks, so it is a ceiling, not a measurement. */
   sizeBytes: Schema.NullOr(Schema.Number),
-  /** What the snapshot actually stores, as the machine measured its own filesystems
+  /** What the snapshot actually stores, as the device measured its own filesystems
    * just before the copy. Null when never measured — never a zero standing in for it.
    * This is the figure a provider bills. */
   usedBytes: Schema.NullOr(Schema.Number),
@@ -180,12 +180,12 @@ const TakeSnapshotPayload = Schema.Struct({
 
 const TakeSnapshotSuccess = Schema.Struct({
   snapshotId: Schema.String,
-  machineId: Schema.String,
+  deviceId: Schema.String,
   scope: Schema.Literal("full", "shallow"),
   capturedDiskCount: Schema.Number,
   sizeBytes: Schema.NullOr(Schema.Number),
   /** What the copy actually holds, when it could be measured. `sizeBytes` is the
-   * provisioned ceiling of the disks it came from -- the same figure for every machine
+   * provisioned ceiling of the disks it came from -- the same figure for every device
    * in a fleet with identical disks -- so a caller that prints one unlabelled reports a
    * 64 GiB snapshot of a 1.6 GiB home directory. Null means nothing measured it, which
    * is not the same as zero. */
@@ -196,8 +196,8 @@ const TakeSnapshotSuccess = Schema.Struct({
 const OpenInspectionSuccess = Schema.Struct({
   sessionId: Schema.String,
   snapshotId: Schema.String,
-  machineId: Schema.String,
-  /** Where a browser should open: the machine's home directory. */
+  deviceId: Schema.String,
+  /** Where a browser should open: the device's home directory. */
   rootPath: Schema.String,
   expiresAt: Schema.String,
 });
@@ -242,12 +242,12 @@ const FsResultSchema = Schema.Union(
 
 export const ArchiveGroup = HttpApiGroup.make("archive")
   .add(
-    HttpApiEndpoint.post("archiveMachine", "/api/v1/archive/machines/:machineId/archive")
-      .setPath(MachineIdPath)
-      .setPayload(ArchiveMachinePayload)
-      .addSuccess(ArchiveMachineSuccess)
-      .addError(MachineNotFoundError, { status: 404 })
-      .addError(MachineAlreadyArchivedError, { status: 409 }),
+    HttpApiEndpoint.post("archiveDevice", "/api/v1/archive/devices/:deviceId/archive")
+      .setPath(DeviceIdPath)
+      .setPayload(ArchiveDevicePayload)
+      .addSuccess(ArchiveDeviceSuccess)
+      .addError(DeviceNotFoundError, { status: 404 })
+      .addError(DeviceAlreadyArchivedError, { status: 409 }),
   )
   .add(
     HttpApiEndpoint.post("restoreSnapshot", "/api/v1/archive/snapshots/:snapshotId/restore")
@@ -255,17 +255,17 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .setPayload(RestoreSnapshotPayload)
       .addSuccess(RestoreSnapshotSuccess)
       .addError(SnapshotNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(SnapshotExpiredError, { status: 409 })
       .addError(SnapshotEmptyError, { status: 409 })
       .addError(SnapshotDataMissingError, { status: 409 })
       .addError(FullRestoreNotAcknowledgedError, { status: 400 })
       // 400: the request asked for something this build does not implement (`config`,
-      // `full`) or did not acknowledge destroying a live machine's data.
+      // `full`) or did not acknowledge destroying a live device's data.
       .addError(RestoreModeUnsupportedError, { status: 400 })
       .addError(RestoreTargetNotConfirmedError, { status: 400 })
       // 409: the snapshot and the target cannot go together — wrong region, no data disk,
-      // a non-azure or un-restorable machine.
+      // a non-azure or un-restorable device.
       .addError(RestoreSourceIncompatibleError, { status: 409 })
       // 502: approved and attempted, and the provider failed. Ours to explain, not the
       // caller's to fix — and deliberately not a success.
@@ -327,22 +327,22 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .addError(SnapshotNotFoundError, { status: 404 }),
   )
   .add(
-    // Takes a snapshot of a LIVE machine, on purpose, right now.
+    // Takes a snapshot of a LIVE device, on purpose, right now.
     //
     // `createSnapshot` has supported `trigger: "manual"` since it was written and nothing
-    // ever called it: the only ways to produce a snapshot were archiving a machine or
+    // ever called it: the only ways to produce a snapshot were archiving a device or
     // upgrading it, both destructive. So "let me keep a copy of this before I do
     // something" and "let me look at what is on here" were both impossible without
-    // tearing the machine down.
+    // tearing the device down.
     //
-    // Never quiesced. Stopping someone's running machine to take a snapshot they asked
+    // Never quiesced. Stopping someone's running device to take a snapshot they asked
     // for would be a worse surprise than a crash-consistent copy, which is what pulling
     // the power gives you and what ext4 journals for.
-    HttpApiEndpoint.post("takeSnapshot", "/api/v1/archive/machines/:machineId/snapshots")
-      .setPath(MachineIdPath)
+    HttpApiEndpoint.post("takeSnapshot", "/api/v1/archive/devices/:deviceId/snapshots")
+      .setPath(DeviceIdPath)
       .setPayload(TakeSnapshotPayload)
       .addSuccess(TakeSnapshotSuccess)
-      .addError(MachineNotFoundError, { status: 404 }),
+      .addError(DeviceNotFoundError, { status: 404 }),
   )
   .add(
     // Opening is a POST because it creates a session row and writes an event. The reads
@@ -351,7 +351,7 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .setPath(SnapshotIdPath)
       .addSuccess(OpenInspectionSuccess)
       .addError(SnapshotNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(SnapshotExpiredError, { status: 409 })
       .addError(SnapshotEmptyError, { status: 409 })
       .addError(SnapshotDiskNotReadableError, { status: 409 })
@@ -371,7 +371,7 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .addSuccess(FsResultSchema)
       .addError(InspectionSessionNotFoundError, { status: 404 })
       .addError(SnapshotNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(SnapshotExpiredError, { status: 409 })
       .addError(SnapshotEmptyError, { status: 409 })
       .addError(SnapshotDiskNotReadableError, { status: 409 })
@@ -384,7 +384,7 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .addSuccess(FsResultSchema)
       .addError(InspectionSessionNotFoundError, { status: 404 })
       .addError(SnapshotNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(SnapshotExpiredError, { status: 409 })
       .addError(SnapshotEmptyError, { status: 409 })
       .addError(SnapshotDiskNotReadableError, { status: 409 })
@@ -400,7 +400,7 @@ export const ArchiveGroup = HttpApiGroup.make("archive")
       .addSuccess(FileBytes)
       .addError(InspectionSessionNotFoundError, { status: 404 })
       .addError(SnapshotNotFoundError, { status: 404 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(SnapshotExpiredError, { status: 409 })
       .addError(SnapshotEmptyError, { status: 409 })
       .addError(SnapshotDiskNotReadableError, { status: 409 })

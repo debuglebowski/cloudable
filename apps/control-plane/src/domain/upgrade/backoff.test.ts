@@ -30,7 +30,7 @@ describe("computeBackoff", () => {
     expect(result).toEqual({ consecutiveFailures: 1, intervalMs: UPGRADE_BASE_BACKOFF_MS });
   });
 
-  test("repeated consecutive failures back off exponentially — a persistently failing machine waits longer each time, not the same interval every cycle", () => {
+  test("repeated consecutive failures back off exponentially — a persistently failing device waits longer each time, not the same interval every cycle", () => {
     const first = computeBackoff({ outcome: "failure", previousConsecutiveFailures: 0 });
     const second = computeBackoff({
       outcome: "failure",

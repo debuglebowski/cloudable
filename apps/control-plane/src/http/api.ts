@@ -1,6 +1,6 @@
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
-import { MachineNotVisibleError, NotPermittedError } from "../domain/authz";
+import { DeviceNotVisibleError, NotPermittedError } from "../domain/authz";
 import { AdminRoleRequiredError } from "../domain/people/authorization";
 import { EvidenceGroup } from "../evidence/api";
 import { AccessGroup } from "./routes/access";
@@ -14,7 +14,7 @@ import { ComplianceGroup } from "./routes/compliance";
 import { ConfigGroup } from "./routes/config";
 import { ElevationsGroup } from "./routes/elevations";
 import { IntegrationsGroup } from "./routes/integrations";
-import { MachinesGroup } from "./routes/machines";
+import { DevicesGroup } from "./routes/devices";
 import { NotificationsGroup } from "./routes/notifications";
 import { OffboardingGroup } from "./routes/offboarding";
 import { OrganisationGroup } from "./routes/organisation";
@@ -35,7 +35,7 @@ const HealthGroup = HttpApiGroup.make("health").add(
 
 export class Api extends HttpApi.make("cloudable")
   .add(HealthGroup)
-  .add(MachinesGroup)
+  .add(DevicesGroup)
   .add(AgentProtocolGroup)
   .add(ApprovalsGroup)
   .add(ComplianceGroup)
@@ -61,7 +61,7 @@ export class Api extends HttpApi.make("cloudable")
   .add(ProfilesGroup)
   // Role checks can refuse any endpoint (see `domain/authz`), so every endpoint declares them.
   .addError(NotPermittedError)
-  .addError(MachineNotVisibleError)
+  .addError(DeviceNotVisibleError)
   .addError(AdminRoleRequiredError) {}
 // Feature units: import your HttpApiGroup and append `.add(YourGroup)` to the chain above.
 // Never reorder existing `.add()` calls.

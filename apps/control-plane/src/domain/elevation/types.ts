@@ -7,7 +7,7 @@ export type Elevation = typeof elevations.$inferSelect;
 export type ElevationLevel = Elevation["level"];
 export type ElevationStatus = Elevation["status"];
 
-/** Org policy for an admin connecting to a machine they do not own. */
+/** Org policy for an admin connecting to a device they do not own. */
 export type AdminAccessPolicy = "never" | "always" | "with_approval";
 
 /** Approval mode — resolved generically per action type via `resolveSetting`. */
@@ -15,7 +15,7 @@ export type ApprovalMode = "none" | "single" | "dual";
 
 export interface RequestElevationInput {
   personId: string;
-  machineId: string;
+  deviceId: string;
   level: ElevationLevel;
   reason: string;
 }
@@ -31,9 +31,9 @@ export class ElevationValidationError extends Schema.TaggedError<ElevationValida
   { reason: Schema.String },
 ) {}
 
-export class MachineNotFoundError extends Schema.TaggedError<MachineNotFoundError>()(
-  "MachineNotFoundError",
-  { machineId: Schema.String },
+export class DeviceNotFoundError extends Schema.TaggedError<DeviceNotFoundError>()(
+  "DeviceNotFoundError",
+  { deviceId: Schema.String },
 ) {}
 
 export class PersonNotFoundError extends Schema.TaggedError<PersonNotFoundError>()(
@@ -46,10 +46,10 @@ export class ElevationNotFoundError extends Schema.TaggedError<ElevationNotFound
   { elevationId: Schema.String },
 ) {}
 
-/** The requester already owns the machine — this whole flow is for admin access to machines you don't own. */
-export class SelfOwnedMachineError extends Schema.TaggedError<SelfOwnedMachineError>()(
-  "SelfOwnedMachineError",
-  { machineId: Schema.String, personId: Schema.String },
+/** The requester already owns the device — this whole flow is for admin access to devices you don't own. */
+export class SelfOwnedDeviceError extends Schema.TaggedError<SelfOwnedDeviceError>()(
+  "SelfOwnedDeviceError",
+  { deviceId: Schema.String, personId: Schema.String },
 ) {}
 
 /** Org policy forbids the request outright (`never`), or the configured approval mode is too weak for the requested level. */
@@ -78,10 +78,10 @@ export class ElevationInfraError extends Schema.TaggedError<ElevationInfraError>
 
 export type ElevationDomainError =
   | ElevationValidationError
-  | MachineNotFoundError
+  | DeviceNotFoundError
   | PersonNotFoundError
   | ElevationNotFoundError
-  | SelfOwnedMachineError
+  | SelfOwnedDeviceError
   | ElevationPolicyDeniedError
   | ElevationStateError
   | ApprovalServiceCallError

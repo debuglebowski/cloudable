@@ -10,7 +10,7 @@ The left nav is grouped under three fixed headers, per spec:
 
 | Group     | Contains          |
 | :-------- | :---------------- |
-| Operate   | Machines, People, Access |
+| Operate   | Devices, People, Access |
 | Govern    | Approvals, Audit, Archive |
 | Configure | Integrations, Profiles, Organisation |
 
@@ -19,13 +19,13 @@ Nothing is hardcoded into the nav beyond the three group headers — see "Nav re
 ## Deliberate omissions
 
 - **No Policies section.** Settings are inline in each object's page via `SettingRow` +
-  `LineageGutter` (org → profile → machine lineage shown per-field), not centralized into a
+  `LineageGutter` (org → profile → device lineage shown per-field), not centralized into a
   separate policy editor.
 - **No Secrets section.** Cloudable injects secrets, it never stores them —
   there is nothing to list or manage in the console for this.
-- **Archive is separate from Machines.** Machines are archived, never deleted;
-  archived machines live under their own Govern nav item rather than as a filtered view of the
-  Machines list, so the two lifecycles don't get conflated in one table.
+- **Archive is separate from Devices.** Devices are archived, never deleted;
+  archived devices live under their own Govern nav item rather than as a filtered view of the
+  Devices list, so the two lifecycles don't get conflated in one table.
 - **Audit is one nav item with two in-page views**, not two nav items. It covers the
   events → checks → controls pipeline (raw event stream, and compliance/control status derived
   from it) as tabs or an in-page toggle within a single Audit page, since both views read from the
@@ -33,9 +33,9 @@ Nothing is hardcoded into the nav beyond the three group headers — see "Nav re
 - **Profiles live under Configure.** A profile is configuration, like the org page, and admin
   only. Its page reuses the org's package card (`OrgPackageManifestCard` with a `profileId`).
   A profile that extends a base shows it in a "Base profile" card, and shows inherited settings,
-  packages and creation fields as "from base <name>". The machine's packages table says "From the
-  base profile" for a row whose `sourceProfileId` is not the machine's own profile. The level type
-  stays `org | profile | machine`: a base is a profile.
+  packages and creation fields as "from base <name>". The device's packages table says "From the
+  base profile" for a row whose `sourceProfileId` is not the device's own profile. The level type
+  stays `org | profile | device`: a base is a profile.
 
 ## Design tokens
 
@@ -109,7 +109,7 @@ recipes came out of it, by surface size/role, not by this app's own guess at "im
   adjacency `Popover` has against the sidebar — see either component's own comment for why a shadow
   alone doesn't separate them from what's behind them in dark mode.
 
-  Dark mode is the one place `Card` (and its manual duplicates: the sidebar, the machine-detail
+  Dark mode is the one place `Card` (and its manual duplicates: the sidebar, the device-detail
   Properties rail, and 5 table wrappers) departs from "no border" — a black shadow has nothing left
   to darken once it's cast onto an already-near-black surface (pixel-sampled: zero shadow
   contribution at the rendered card/floor boundary, a flat color-step). The fix is two small,
@@ -158,13 +158,13 @@ variants (soft background + solid text/border) in addition to shadcn's defaults,
 `Card`: a chevron-toggle header (label, optional count, optional "+" add action) over borderless
 content, for a sub-section of one record's page — `Card` remains the choice for a self-contained
 panel (e.g. Integrations' one-topic-per-card grid), not a collapsible piece of a bigger page. Used
-today by `machines/machine-detail-page.tsx`, which also introduced that page's right-hand
+today by `devices/device-detail-page.tsx`, which also introduced that page's right-hand
 "Properties" rail (region/size/image/last-verified) as a plain `<aside>` — not (yet) a shared
 component, since it's the only detail page; extract if a second one needs the same shape.
 
 Two small icon-naming conventions, both under `src/components/`: `page-header-icon.tsx`'s
 `PageHeaderIcon` is the small square before every page's `<h1>` (colored for the two true object
-types, Machines/People, matching their sidebar nav icon; plain muted for everything else), and
+types, Devices/People, matching their sidebar nav icon; plain muted for everything else), and
 `table-header-icon.tsx`'s `TableHeaderIcon` is the small muted glyph before every table column's
 label naming what kind of field it is. Both reused as-is rather than duplicated inline — check
 these before adding a new page or table column, most icon choices already have a precedent.
@@ -213,8 +213,8 @@ Native `<select>` was deliberately *not* kept anywhere — every picker in the a
 `Select` for visual consistency with the rest of the design system.
 
 `src/components/command-palette.tsx` — global ⌘K/Ctrl+K palette (mounted in `root.tsx`, needs
-router context so it can't live in `main.tsx`). "Go to" any `NAV_ITEMS` page; searches machines by
-name (jumps to that machine's detail page) and people by email (jumps to `/people` — there's no
+router context so it can't live in `main.tsx`). "Go to" any `NAV_ITEMS` page; searches devices by
+name (jumps to that device's detail page) and people by email (jumps to `/people` — there's no
 per-person route to land on more specifically). `NAV_ITEMS[].to` is a plain `string`, not a route
 literal, so navigation goes through `useNavigate()`'s imperative `navigate({ to })` rather than the
 typed `Link` — confirmed via `tsc -b` that a widened string `to` is accepted without a cast.
@@ -227,11 +227,11 @@ in place instead.
 `src/components/lineage-gutter.tsx`:
 
 ```tsx
-export type Level = "org" | "profile" | "machine";
+export type Level = "org" | "profile" | "device";
 export interface LineageGutterProps {
   source: Level; // where the effective value was set
   viewing: Level; // which level is being viewed
-  overriddenBelow?: number; // count of machines overriding this
+  overriddenBelow?: number; // count of devices overriding this
 }
 ```
 
@@ -247,7 +247,7 @@ export interface FreshnessProps { occurredAt: string; recordedAt: string }
 export interface SettingRowProps {
   label: string;
   value: unknown;
-  source: "org" | "profile" | "machine";
+  source: "org" | "profile" | "device";
   onOverride?: (next: unknown) => void;
 }
 ```
@@ -264,35 +264,35 @@ export interface ControlStatusProps {
 
 ## Session pages (web terminal, files, snapshot files)
 
-Every session is its own route rather than a tab on the machine page. That is because a session is a real object with a lifetime — it holds a
+Every session is its own route rather than a tab on the device page. That is because a session is a real object with a lifetime — it holds a
 signed token, appears in the Access list, can be terminated, and is closed by the
 re-authorization sweep when the elevation behind it lapses. Inside a tab, that lifetime would
 be implicit and tied to whether someone happened to navigate away.
 
 | Route | Component | Entry points |
 | :--- | :--- | :--- |
-| `/machines/$machineId/sessions/$sessionId/terminal` | `components/terminal/terminal-session.tsx` | machine page "Connect" (fresh mint), Access page row or the machine's Sessions tab (rejoin) |
-| `/machines/$machineId/sessions/$sessionId/files` | `components/files/file-browser.tsx` | machine page "Files" (fresh mint), Access page row or the machine's Sessions tab (rejoin) |
-| `/inspections/$sessionId` | `routes/archive/snapshot-files-page.tsx` | A machine's Snapshots tab, "Browse files" |
+| `/devices/$deviceId/sessions/$sessionId/terminal` | `components/terminal/terminal-session.tsx` | device page "Connect" (fresh mint), Access page row or the device's Sessions tab (rejoin) |
+| `/devices/$deviceId/sessions/$sessionId/files` | `components/files/file-browser.tsx` | device page "Files" (fresh mint), Access page row or the device's Sessions tab (rejoin) |
+| `/inspections/$sessionId` | `routes/archive/snapshot-files-page.tsx` | A device's Snapshots tab, "Browse files" |
 
-The machine page mints via `useMintSession({ targetMachineId, method })` and navigates.
+The device page mints via `useMintSession({ targetMachineId, method })` and navigates.
 No button checks the access-method policy locally — the server's own `method_disabled`
 denial is the single authority, and a button predicting policy from a stale cached read would
 sometimes be wrong in the permissive direction. That matters most for the snapshot route,
 where wrong-in-the-permissive-direction means offering a departed colleague's home directory
 to someone who cannot open it.
 
-**The two machine sessions live under `/machines/$machineId`, not `/access`.** Both are
-opened on a machine — its "Connect" and "Files" buttons mint one, and the Access page and
-the machine's own Sessions tab rejoin one that exists — so a `/access/...` URL described a
+**The two device sessions live under `/devices/$deviceId`, not `/access`.** Both are
+opened on a device — its "Connect" and "Files" buttons mint one, and the Access page and
+the device's own Sessions tab rejoin one that exists — so a `/access/...` URL described a
 route through the console nobody had taken, and the breadcrumb read `Access / Terminal`
-and linked back to a page the person had never been on. `machineId` rides in the path so
-`SessionBreadcrumb` can say `Machines / <name> / Terminal` without first resolving the
+and linked back to a page the person had never been on. `deviceId` rides in the path so
+`SessionBreadcrumb` can say `Devices / <name> / Terminal` without first resolving the
 session. Access keeps the fleet-wide list: "who is connected right now, anywhere" is asked
-under time pressure and must not require walking machines.
+under time pressure and must not require walking devices.
 
-**The snapshot route is under neither**, because the thing it reads is not a machine: it is
-an archived machine's disk snapshot, reached from a machine's Snapshots tab, and it mints
+**The snapshot route is under neither**, because the thing it reads is not a device: it is
+an archived device's disk snapshot, reached from a device's Snapshots tab, and it mints
 through `POST /api/v1/archive/snapshots/:id/inspections` rather than through `mintSession`.
 There is no daemon on the other end and no session token — see `docs/access.md` §4c.
 
@@ -305,7 +305,7 @@ exceeds the argument limit and throws, which the terminal never hit because keys
 ### The file browser's two panes and five modes
 
 `FileBrowser` takes its transport as a prop rather than opening one, because there are two:
-`use-file-session.ts` is a websocket to a tunnel daemon on a live machine, and
+`use-file-session.ts` is a websocket to a tunnel daemon on a live device, and
 `use-snapshot-inspection.ts` is plain HTTP against a snapshot the control plane reads itself.
 Both satisfy the same `FileSession` shape, and everything above the transport is the same
 browser. `readOnly` hides Save, Rename, New folder and Upload — not decoration on the
@@ -353,14 +353,14 @@ without being wired into this tree.
 
 **Adding a page:**
 
-1. Build your domain's route(s) under its own directory, e.g. `src/routes/machines/route.ts`,
+1. Build your domain's route(s) under its own directory, e.g. `src/routes/devices/route.ts`,
    using `createRoute({ getParentRoute: () => rootRoute, ... })`. (`rootRoute` itself lives in
    `route-tree.ts` — import it from there.)
 2. In `route-tree.ts`, import your route and append it to the `rootRoute.addChildren([...])` array.
    **Append only — never reorder or remove existing entries.** The file has a comment showing the
    exact pattern.
 3. Add your own entry to `NAV_ITEMS` in `src/nav-config.ts` — one object literal per line:
-   `{ label: "Machines", to: "/machines", group: "Operate" }`. `NAV_ITEMS` starts empty; each
+   `{ label: "Devices", to: "/devices", group: "Operate" }`. `NAV_ITEMS` starts empty; each
    feature unit owns adding its own line, nobody else's.
 
 The root layout (`src/routes/root.tsx`) renders `NAV_ITEMS` grouped under the three fixed

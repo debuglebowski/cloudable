@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 // this bug class, and the first that could not be fixed by teaching a pure function more
 // about the row.
 import * as schema from "@cloudable/schema";
-import { machines, orgs, people, snapshots } from "@cloudable/schema";
+import { devices, orgs, people, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -63,8 +63,8 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
       .values({ orgId: org.id, email: `i-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         name: "m",
@@ -76,12 +76,12 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
         state: "archived_restorable",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
+    if (!device) throw new Error("seed failed");
     const [snapshot] = await db
       .insert(snapshots)
       .values({
         orgId: org.id,
-        machineId: machine.id,
+        deviceId: device.id,
         trigger: "archive",
         retentionDays: 30,
         expiresAt: new Date(Date.now() + 20 * 86_400_000),
@@ -191,10 +191,10 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
     expect(payload.recordedDiskCount).toBe(2);
   });
 
-  test("a manual snapshot of a live machine is restorable, and the sweep leaves it alone", async () => {
-    // The whole point of `trigger: "manual"`: a snapshot someone asked for, on a machine
+  test("a manual snapshot of a live device is restorable, and the sweep leaves it alone", async () => {
+    // The whole point of `trigger: "manual"`: a snapshot someone asked for, on a device
     // that keeps running. Until this there was no way to produce one — archive and
-    // upgrade were the only paths, and both destroy the machine.
+    // upgrade were the only paths, and both destroy the device.
     const [org] = await db
       .insert(orgs)
       .values({ name: `manual-${crypto.randomUUID()}` })
@@ -205,8 +205,8 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
       .values({ orgId: org.id, email: `m-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         name: "still-running",
@@ -218,17 +218,17 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
         state: "running",
       })
       .returning();
-    if (!machine) throw new Error("seed failed");
+    if (!device) throw new Error("seed failed");
 
-    // The fake adapter answers `not_found` for a machine it never created, so this
+    // The fake adapter answers `not_found` for a device it never created, so this
     // records a row naming nothing — the honest outcome for infrastructure that is not
-    // really there, and the same thing a real machine with no cloud resource produces.
-    const snap = await run(createSnapshot(machine.id, "manual"));
+    // really there, and the same thing a real device with no cloud resource produces.
+    const snap = await run(createSnapshot(device.id, "manual"));
     expect(snap.trigger).toBe("manual");
     expect(getSnapshotSubState(snap)).toBe("empty");
 
-    // The machine is untouched — a manual snapshot must never stop it.
-    const [after] = await db.select().from(machines).where(eq(machines.id, machine.id));
+    // The device is untouched — a manual snapshot must never stop it.
+    const [after] = await db.select().from(devices).where(eq(devices.id, device.id));
     expect(after?.state).toBe("running");
   });
 

@@ -169,7 +169,7 @@ describe("runAsUser", () => {
 
 describe("output marker", () => {
   test("what the shell prints before the command is dropped; the command's output is kept", async () => {
-    // Ubuntu's bash.bashrc prints this on stdout on every new machine, until the user has
+    // Ubuntu's bash.bashrc prints this on stdout on every new device, until the user has
     // used sudo once. It made `npm ls --json` unparseable and Ensure reinstall in a loop.
     const tip =
       'To run a command as administrator (user "root"), use "sudo <command>".\nSee "man sudo_root" for details.\n\n';
@@ -223,7 +223,7 @@ describe("listUserPackages", () => {
     },
   });
 
-  test("prefixes each manager's packages, keeps versions, and runs as the machine user", async () => {
+  test("prefixes each manager's packages, keeps versions, and runs as the device user", async () => {
     const calls: string[][] = [];
     const packages = await listUserPackages(runner(calls), "someone");
     expect(Object.fromEntries(packages)).toEqual({

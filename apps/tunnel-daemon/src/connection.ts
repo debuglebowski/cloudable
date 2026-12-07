@@ -2,7 +2,7 @@
 // The daemon's persistent outbound connection ("reverse tunnel
 // over an outbound connection") — one websocket to the control plane's
 // `GET /api/v1/tunnel/connect` (control-plane side built and live-verified
-// separately), multiplexing every session on this machine over it via
+// separately), multiplexing every session on this device over it via
 // `session-manager.ts`. Never accepts inbound traffic: this
 // file only ever opens connections outward.
 //
@@ -198,7 +198,7 @@ function runOneConnection(
       // `handleInboundFrame` is async and nobody awaits it, so any rejection it produces is
       // an unhandled rejection — which Bun treats as fatal. The daemon exits, systemd
       // restarts it five seconds later, and the control plane closes every session on this
-      // machine because its daemon connection dropped. That is the blast radius of one bad
+      // device because its daemon connection dropped. That is the blast radius of one bad
       // frame, so the individual handlers fail closed on their own AND this catches whatever
       // still gets through. A frame that cannot be handled is logged and dropped; the
       // connection, and every session on it, survives.

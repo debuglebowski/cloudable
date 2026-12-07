@@ -1,13 +1,13 @@
 import { isValidDeclaredPackageName } from "@cloudable/contracts";
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
-import { PackageEnsureSettingError, PackageLockConflictError } from "../../domain/machine/errors";
+import { PackageEnsureSettingError, PackageLockConflictError } from "../../domain/device/errors";
 import { AptRepositoryError } from "../../domain/organisation/apt-repositories";
 import { OrgPackagesError } from "../../domain/organisation/packages";
 import { OrgSettingsError } from "../../domain/organisation/settings";
 import { CurrentUserAuthentication } from "../middleware/auth";
 import { ApprovalResource } from "./approvals";
-import { ensureApprovalSchema, packageSettingSchema } from "./machines";
+import { ensureApprovalSchema, packageSettingSchema } from "./devices";
 
 // Real backend for the Organisation page. An aggregate
 // read/write over settings that already live in, and are governed by,
@@ -33,7 +33,7 @@ const ApprovalActionType = Schema.Literal(
   "package_install",
   "package_ensure",
   "apt_repository",
-  "machine_resize",
+  "device_resize",
 );
 const ApprovalMode = Schema.Literal("none", "single", "dual");
 const LoggingTier = Schema.Literal(1, 2);
@@ -46,7 +46,7 @@ const OrgSettingsResource = Schema.Struct({
   name: Schema.String,
   approvalModes: ApprovalModes,
   loggingTier: LoggingTier,
-  // How many machines in this org have their own logging-tier override —
+  // How many devices in this org have their own logging-tier override —
   // see `domain/organisation/settings.ts`'s `OrgSettingsView` doc comment.
   loggingTierOverrideCount: Schema.Number,
   retentionDefaultDays: Schema.Number,
@@ -77,9 +77,9 @@ const UpdateOrgSettingsPayload = Schema.Struct({
   retentionLocation: Schema.optional(RetentionLocation),
 });
 
-// Org-scope package manifest entries. Sibling of `PATCH /api/v1/machines/:id/packages`
-// (`http/routes/machines.ts`) but for the `org`-scoped rows of the same
-// `machine_packages` table — see `domain/organisation/packages.ts`.
+// Org-scope package manifest entries. Sibling of `PATCH /api/v1/devices/:id/packages`
+// (`http/routes/devices.ts`) but for the `org`-scoped rows of the same
+// `device_packages` table — see `domain/organisation/packages.ts`.
 // An apt name, or `<manager>:<name>`. See `PACKAGE_MANAGERS` in the contracts package.
 const DeclaredPackageName = Schema.String.pipe(
   Schema.filter(isValidDeclaredPackageName, {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { machines, notifications, orgs, people } from "@cloudable/schema";
+import { devices, notifications, orgs, people } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -56,8 +56,8 @@ describe("ElevationService (live DB) — owner notification", () => {
   const run = <A, E>(effect: Effect.Effect<A, E, ElevationService | ApprovalService>) =>
     Effect.runPromise(Effect.provide(effect, TestLayer));
 
-  /** A fresh org, an owner, an admin (distinct from the owner), and a machine the owner owns. */
-  async function seedOrgOwnerAdminMachine() {
+  /** A fresh org, an owner, an admin (distinct from the owner), and a device the owner owns. */
+  async function seedOrgOwnerAdminDevice() {
     const [org] = await db
       .insert(orgs)
       .values({ name: `org-${crypto.randomUUID()}` })
@@ -73,28 +73,28 @@ describe("ElevationService (live DB) — owner notification", () => {
       .returning();
     if (!owner || !admin) throw new Error("failed to insert people");
 
-    const [machine] = await db
-      .insert(machines)
+    const [device] = await db
+      .insert(devices)
       .values({
         orgId: org.id,
         ownerPersonId: owner.id,
-        name: "owned-machine",
+        name: "owned-device",
         provider: "fake",
         region: "eastus",
         sizeSku: "Standard_B2s",
         image: "ubuntu-22.04",
       })
       .returning();
-    if (!machine) throw new Error("failed to insert machine");
+    if (!device) throw new Error("failed to insert device");
 
-    return { org, owner, admin, machine };
+    return { org, owner, admin, device };
   }
 
   const notificationsFor = (ownerPersonId: string) =>
     db.select().from(notifications).where(eq(notifications.ownerPersonId, ownerPersonId));
 
   test("org policy 'always': granting immediately persists one owner notification", async () => {
-    const { org, owner, admin, machine } = await seedOrgOwnerAdminMachine();
+    const { org, owner, admin, device } = await seedOrgOwnerAdminDevice();
     pinAdminAccessPolicyForTest("always");
 
     const elevation = await run(
@@ -102,7 +102,7 @@ describe("ElevationService (live DB) — owner notification", () => {
         const svc = yield* ElevationService;
         return yield* svc.request({
           personId: admin.id,
-          machineId: machine.id,
+          deviceId: device.id,
           level: "file_recovery",
           reason: "need it",
         });
@@ -119,7 +119,7 @@ describe("ElevationService (live DB) — owner notification", () => {
   });
 
   test("org policy 'with_approval': the owner is notified only once the approval is actually granted", async () => {
-    const { org, owner, admin, machine } = await seedOrgOwnerAdminMachine();
+    const { org, owner, admin, device } = await seedOrgOwnerAdminDevice();
     pinAdminAccessPolicyForTest("with_approval");
 
     const requested = await run(
@@ -127,7 +127,7 @@ describe("ElevationService (live DB) — owner notification", () => {
         const svc = yield* ElevationService;
         return yield* svc.request({
           personId: admin.id,
-          machineId: machine.id,
+          deviceId: device.id,
           level: "file_recovery",
           reason: "need it",
         });
@@ -141,7 +141,7 @@ describe("ElevationService (live DB) — owner notification", () => {
     await run(
       Effect.gen(function* () {
         const approvalService = yield* ApprovalService;
-        // A third person: the owner may not approve access to their own machine.
+        // A third person: the owner may not approve access to their own device.
         return yield* approvalService.decide(approvalId, org.id, crypto.randomUUID(), "approved");
       }),
     );

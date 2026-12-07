@@ -166,7 +166,7 @@ describe("connection: inbound frame handling (via a fake WebSocket)", () => {
 
   // REGRESSION: a rejection from a frame handler used to be an unhandled rejection, which
   // Bun treats as fatal — the daemon exited, systemd restarted it five seconds later, and
-  // the control plane closed every session on the machine because its daemon had dropped.
+  // the control plane closed every session on the device because its daemon had dropped.
   // One unhandleable frame must cost that frame, nothing else.
   test("a rejecting frame handler does not take the connection down with it", async () => {
     const { manager, calls } = fakeSessionManager({

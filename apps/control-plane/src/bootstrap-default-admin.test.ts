@@ -8,7 +8,7 @@ import { bootstrapDefaultAdmin } from "./bootstrap-default-admin";
 import { connectAndMigrate } from "./test-support/db";
 
 // Real Postgres, not a fake — same convention/skip-guard as
-// `domain/machine/MachineService.test.ts`: `bun test`/`test:unit` must stay
+// `domain/device/DeviceService.test.ts`: `bun test`/`test:unit` must stay
 // green with no DB running.
 const databaseUrl =
   process.env.DATABASE_URL ?? "postgres://cloudable:cloudable@localhost:5442/cloudable";

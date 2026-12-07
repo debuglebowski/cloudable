@@ -5,7 +5,7 @@ import type { Db } from "../../db/layer";
 import { ApprovalService } from "../../services/ApprovalService";
 import { EventBus, type EventBusError } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
-import type { MachineService } from "../machine/MachineService";
+import type { DeviceService } from "../device/DeviceService";
 import {
   type RestoreMode,
   type RestoreTargetKind,
@@ -28,12 +28,12 @@ import {
 import { makeEnvelope } from "./events";
 import {
   dataDiskOf,
-  performRestoreIntoNewMachine,
-  performRestoreOntoMachine,
+  performRestoreIntoNewDevice,
+  performRestoreOntoDevice,
 } from "./perform-restore";
-import type { MachineRow } from "./queries";
+import type { DeviceRow } from "./queries";
 import {
-  fetchMachine,
+  fetchDevice,
   fetchSnapshot,
   findRestoreRequest,
   markRestoreRequestCompleted,
@@ -48,27 +48,27 @@ export type { RestoreMode } from "./approval-escalation";
  * What a restore lands on.
  *
  * A union rather than optional fields so "both" and "neither" cannot be expressed. The two
- * kinds are genuinely different operations: one provisions a machine and touches nothing
- * existing, the other destroys a machine's current data disk and replaces it.
+ * kinds are genuinely different operations: one provisions a device and touches nothing
+ * existing, the other destroys a device's current data disk and replaces it.
  */
 export type RestoreTarget =
   | {
-      kind: "new_machine";
+      kind: "new_device";
       /**
-       * Never inferred from the snapshot's original machine. A common restore is
+       * Never inferred from the snapshot's original device. A common restore is
        * recovering an offboarded person's data, and that former owner is precisely who
-       * should not be handed the new machine — invariant 3, exactly one owner, always a
+       * should not be handed the new device — invariant 3, exactly one owner, always a
        * person.
        */
       ownerPersonId: string;
       name?: string;
     }
   | {
-      kind: "existing_machine";
-      machineId: string;
+      kind: "existing_device";
+      deviceId: string;
       /** Required when the target still has a data disk to lose, i.e. any state but
        * archived. Explicit and separate, like `confirmSecretBindings`, so that reusing a
-       * request shape aimed at an archived machine can never silently destroy a running
+       * request shape aimed at an archived device can never silently destroy a running
        * one's /home. */
       confirmDestroysData?: boolean;
     };
@@ -90,7 +90,7 @@ export interface RestoreSnapshotInput {
 
 export interface RestoreSnapshotResult {
   snapshotId: string;
-  /** `null` only while a new-machine restore is still pending approval: the machine is
+  /** `null` only while a new-device restore is still pending approval: the device is
    * deliberately not created until someone has approved creating it. */
   targetMachineId: string | null;
   mode: RestoreMode;
@@ -117,7 +117,7 @@ const publishOrDie = <A>(
  * and load-bearing — callers rely on it directly.
  *
  * Validates both that the snapshot exists and that `targetMachineId` refers to a real
- * machine before requesting approval — an approval should never be requested (and,
+ * device before requesting approval — an approval should never be requested (and,
  * once `ApprovalService` is real, granted) for a restore whose target doesn't exist.
  *
  * Approval gate: always calls `ApprovalService.request()` with
@@ -163,7 +163,7 @@ const requireSupportedMode = (snapshotId: string, mode: RestoreMode) =>
       );
 
 /** The snapshot must actually contain a data disk. Reachable for real: `snapshot()`
- * captures each disk only if it exists, so a machine with no data disk yields an OS-only
+ * captures each disk only if it exists, so a device with no data disk yields an OS-only
  * snapshot whose `capturedDisks` is non-empty — which `capturedNothing` does not catch. */
 const requireDataDisk = (snapshot: SnapshotRow) =>
   Effect.gen(function* () {
@@ -183,51 +183,51 @@ const requireDataDisk = (snapshot: SnapshotRow) =>
  * Everything about the target that must be true before an approval is requested.
  *
  * The region check is the one that matters most for ordering: a managed disk cannot be
- * created from a snapshot in another region, and ARM would only say so after the machine
+ * created from a snapshot in another region, and ARM would only say so after the device
  * had already been torn down.
  */
 const requireRestorableTarget = (
   snapshot: SnapshotRow,
-  sourceMachine: MachineRow,
-  targetMachine: MachineRow | null,
+  sourceDevice: DeviceRow,
+  targetDevice: DeviceRow | null,
   target: RestoreTarget,
 ) =>
   Effect.gen(function* () {
     const incompatible = (reason: string) =>
       Effect.fail(new RestoreSourceIncompatibleError({ snapshotId: snapshot.id, reason }));
 
-    const machine = targetMachine ?? sourceMachine;
-    if (machine.provider !== "azure") {
+    const device = targetDevice ?? sourceDevice;
+    if (device.provider !== "azure") {
       return yield* incompatible(
-        `Only azure machines capture disks; ${machine.provider} has nothing to restore.`,
+        `Only azure devices capture disks; ${device.provider} has nothing to restore.`,
       );
     }
-    if (snapshot.region !== null && machine.region !== null && snapshot.region !== machine.region) {
+    if (snapshot.region !== null && device.region !== null && snapshot.region !== device.region) {
       return yield* incompatible(
-        `The snapshot is in ${snapshot.region} and the machine is in ${machine.region}. A disk cannot be restored across regions.`,
+        `The snapshot is in ${snapshot.region} and the device is in ${device.region}. A disk cannot be restored across regions.`,
       );
     }
 
-    if (targetMachine === null || target.kind !== "existing_machine") return;
+    if (targetDevice === null || target.kind !== "existing_device") return;
 
-    if (targetMachine.state === "archived_expired") {
+    if (targetDevice.state === "archived_expired") {
       return yield* incompatible(
-        "This machine's archive has expired; its data was destroyed and it cannot be restored onto.",
+        "This device's archive has expired; its data was destroyed and it cannot be restored onto.",
       );
     }
-    if (targetMachine.state === "provisioning") {
+    if (targetDevice.state === "provisioning") {
       return yield* incompatible(
-        "This machine is still being provisioned. Wait for it to settle before restoring onto it.",
+        "This device is still being provisioned. Wait for it to settle before restoring onto it.",
       );
     }
-    // An archived machine has no disks left to lose, so it needs no acknowledgement. Any
+    // An archived device has no disks left to lose, so it needs no acknowledgement. Any
     // other state does.
-    if (!ARCHIVED_STATES.has(targetMachine.state) && target.confirmDestroysData !== true) {
+    if (!ARCHIVED_STATES.has(targetDevice.state) && target.confirmDestroysData !== true) {
       return yield* Effect.fail(
         new RestoreTargetNotConfirmedError({
           snapshotId: snapshot.id,
-          targetMachineId: targetMachine.id,
-          state: targetMachine.state,
+          targetMachineId: targetDevice.id,
+          state: targetDevice.state,
         }),
       );
     }
@@ -242,20 +242,20 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 
     // FIRST, before anything else and long before an approval is requested: a mode with no
     // implementation behind it must not consume a sign-off and then refuse itself. `config`
-    // and `full` used to pass the gate and write `snapshot.restored` over a machine nobody
+    // and `full` used to pass the gate and write `snapshot.restored` over a device nobody
     // touched.
     yield* requireSupportedMode(snapshot.id, input.mode);
-    // The snapshot's own machine: the shape a new machine is rebuilt from, and the source
+    // The snapshot's own device: the shape a new device is rebuilt from, and the source
     // of the provider/region a restore has to stay inside. Still present even when
     // archived — invariant 6 archives, never deletes.
-    const sourceMachine = yield* fetchMachine(snapshot.machineId, snapshot.orgId);
+    const sourceDevice = yield* fetchDevice(snapshot.deviceId, snapshot.orgId);
 
     // Validate the target up front, same reasoning as before: an approval must never be
-    // requested for a typo'd, nonexistent, or cross-tenant machine, with
+    // requested for a typo'd, nonexistent, or cross-tenant device, with
     // `snapshot.restored` written against something that was never real.
-    const targetMachine =
-      input.target.kind === "existing_machine"
-        ? yield* fetchMachine(input.target.machineId, snapshot.orgId)
+    const targetDevice =
+      input.target.kind === "existing_device"
+        ? yield* fetchDevice(input.target.deviceId, snapshot.orgId)
         : null;
 
     // Before the expiry check and before any approval is requested: asking two people
@@ -302,14 +302,14 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
     // Everything below is still cheap and non-destructive, and all of it happens before an
     // approval is requested.
     const dataDisk = yield* requireDataDisk(snapshot);
-    yield* requireRestorableTarget(snapshot, sourceMachine, targetMachine, input.target);
+    yield* requireRestorableTarget(snapshot, sourceDevice, targetDevice, input.target);
 
     const targetKind: RestoreTargetKind =
-      targetMachine === null
-        ? "new_machine"
-        : ARCHIVED_STATES.has(targetMachine.state)
-          ? "archived_machine"
-          : "live_machine";
+      targetDevice === null
+        ? "new_device"
+        : ARCHIVED_STATES.has(targetDevice.state)
+          ? "archived_device"
+          : "live_device";
 
     const approvalFloor = resolveRestoreApprovalFloor(input.mode, targetKind);
 
@@ -321,7 +321,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
         orgId: snapshot.orgId,
         actionType: "snapshot_restore",
         requestedByPersonId: input.requestedByPersonId,
-        targetMachineId: targetMachine?.id ?? null,
+        targetMachineId: targetDevice?.id ?? null,
         reason: annotatedReason,
         requiredModeFloor: approvalFloor,
       })
@@ -353,13 +353,13 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
         approvalId: approvalResult.id,
         snapshotId: snapshot.id,
         targetKind: input.target.kind,
-        // Null for a new machine: it is deliberately not created until the restore that
+        // Null for a new device: it is deliberately not created until the restore that
         // would create it has been approved.
-        targetMachineId: targetMachine?.id ?? null,
-        ownerPersonId: input.target.kind === "new_machine" ? input.target.ownerPersonId : null,
-        newMachineName: input.target.kind === "new_machine" ? (input.target.name ?? null) : null,
+        targetMachineId: targetDevice?.id ?? null,
+        ownerPersonId: input.target.kind === "new_device" ? input.target.ownerPersonId : null,
+        newDeviceName: input.target.kind === "new_device" ? (input.target.name ?? null) : null,
         confirmDestroysData:
-          input.target.kind === "existing_machine" && input.target.confirmDestroysData === true,
+          input.target.kind === "existing_device" && input.target.confirmDestroysData === true,
         mode: input.mode,
         confirmSecretBindings: input.confirmSecretBindings ?? false,
         requestedByPersonId: input.requestedByPersonId,
@@ -372,7 +372,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 
       return {
         snapshotId: snapshot.id,
-        targetMachineId: targetMachine?.id ?? null,
+        targetMachineId: targetDevice?.id ?? null,
         mode: input.mode,
         approvalId: approvalResult.id,
         approvalStatus: approvalResult.status,
@@ -381,24 +381,24 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
     }
 
     // The provider work, BEFORE the event. `snapshot.restored` is the permanent claim
-    // that a machine got its data back; writing it on approval alone — which is what this
+    // that a device got its data back; writing it on approval alone — which is what this
     // did for its whole life — records a restore that never happened.
-    const restoredMachineId =
-      targetMachine === null
-        ? yield* performRestoreIntoNewMachine(sourceMachine, dataDisk, {
+    const restoredDeviceId =
+      targetDevice === null
+        ? yield* performRestoreIntoNewDevice(sourceDevice, dataDisk, {
             ownerPersonId: (input.target as { ownerPersonId: string }).ownerPersonId,
-            ...(input.target.kind === "new_machine" && input.target.name !== undefined
+            ...(input.target.kind === "new_device" && input.target.name !== undefined
               ? { name: input.target.name }
               : {}),
             actorPersonId: input.requestedByPersonId,
           })
-        : yield* performRestoreOntoMachine(snapshot, targetMachine, dataDisk);
+        : yield* performRestoreOntoDevice(snapshot, targetDevice, dataDisk);
 
-    if (restoredMachineId === null) {
+    if (restoredDeviceId === null) {
       return yield* Effect.fail(
         new RestoreFailedError({
           snapshotId: snapshot.id,
-          targetMachineId: targetMachine?.id ?? null,
+          targetMachineId: targetDevice?.id ?? null,
         }),
       );
     }
@@ -408,7 +408,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
         {
           ...makeEnvelope({
             orgId: snapshot.orgId,
-            machineId: restoredMachineId,
+            deviceId: restoredDeviceId,
             correlationId,
             actorType: "person",
             actorId: input.requestedByPersonId,
@@ -416,9 +416,9 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
           type: "snapshot.restored",
           payload: {
             mode: input.mode,
-            targetMachineId: restoredMachineId,
+            targetMachineId: restoredDeviceId,
             approvalId: approvalResult.id,
-            createdNewMachine: targetMachine === null,
+            createdNewDevice: targetDevice === null,
           },
         },
       ]),
@@ -426,7 +426,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 
     return {
       snapshotId: snapshot.id,
-      targetMachineId: restoredMachineId,
+      targetMachineId: restoredDeviceId,
       mode: input.mode,
       approvalId: approvalResult.id,
       approvalStatus: "approved",
@@ -438,16 +438,16 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
  * Replays the target a pending restore was approved for.
  *
  * Reads it off the persisted row rather than re-deciding: what was approved is what must
- * happen, and the machine's own state may well have moved since. A new-machine restore
- * creates the machine HERE, not at request time — provisioning one for a restore nobody
+ * happen, and the device's own state may well have moved since. A new-device restore
+ * creates the device HERE, not at request time — provisioning one for a restore nobody
  * had approved would be exactly the thing the approval gate exists to prevent.
  */
 const resumeTargetOf = (
   request: {
-    targetKind: "new_machine" | "existing_machine";
+    targetKind: "new_device" | "existing_device";
     targetMachineId: string | null;
     ownerPersonId: string | null;
-    newMachineName: string | null;
+    newDeviceName: string | null;
     requestedByPersonId: string;
   },
   snapshot: SnapshotRow,
@@ -455,25 +455,25 @@ const resumeTargetOf = (
   orgId: string,
 ) =>
   Effect.gen(function* () {
-    if (request.targetKind === "new_machine") {
+    if (request.targetKind === "new_device") {
       if (!request.ownerPersonId) return null;
-      const sourceMachine = yield* fetchMachine(snapshot.machineId, orgId).pipe(
+      const sourceDevice = yield* fetchDevice(snapshot.deviceId, orgId).pipe(
         Effect.catchAll(() => Effect.succeed(null)),
       );
-      if (!sourceMachine) return null;
-      return yield* performRestoreIntoNewMachine(sourceMachine, dataDisk, {
+      if (!sourceDevice) return null;
+      return yield* performRestoreIntoNewDevice(sourceDevice, dataDisk, {
         ownerPersonId: request.ownerPersonId,
-        ...(request.newMachineName === null ? {} : { name: request.newMachineName }),
+        ...(request.newDeviceName === null ? {} : { name: request.newDeviceName }),
         actorPersonId: request.requestedByPersonId,
       });
     }
 
     if (!request.targetMachineId) return null;
-    const targetMachine = yield* fetchMachine(request.targetMachineId, orgId).pipe(
+    const targetDevice = yield* fetchDevice(request.targetMachineId, orgId).pipe(
       Effect.catchAll(() => Effect.succeed(null)),
     );
-    if (!targetMachine) return null;
-    return yield* performRestoreOntoMachine(snapshot, targetMachine, dataDisk);
+    if (!targetDevice) return null;
+    return yield* performRestoreOntoDevice(snapshot, targetDevice, dataDisk);
   });
 
 /**
@@ -496,7 +496,7 @@ export const resumeRestore = (
 ): Effect.Effect<
   RestoreSnapshotResult,
   InvalidRestoreApprovalError | RestoreNotApprovedError | RestoreFailedError | ArchiveDbError,
-  Db | EventBus | ApprovalService | ProvisioningServiceTag | MachineService
+  Db | EventBus | ApprovalService | ProvisioningServiceTag | DeviceService
 > =>
   Effect.gen(function* () {
     const approvalService = yield* ApprovalService;
@@ -567,8 +567,8 @@ export const resumeRestore = (
       );
     }
 
-    const restoredMachineId = yield* resumeTargetOf(restoreRequest, snapshot, dataDisk, orgId);
-    if (restoredMachineId === null) {
+    const restoredDeviceId = yield* resumeTargetOf(restoreRequest, snapshot, dataDisk, orgId);
+    if (restoredDeviceId === null) {
       return yield* Effect.fail(
         new RestoreFailedError({
           snapshotId: restoreRequest.snapshotId,
@@ -583,7 +583,7 @@ export const resumeRestore = (
         {
           ...makeEnvelope({
             orgId,
-            machineId: restoredMachineId,
+            deviceId: restoredDeviceId,
             correlationId: ulid(),
             actorType: "person",
             actorId: restoreRequest.requestedByPersonId,
@@ -591,14 +591,14 @@ export const resumeRestore = (
           type: "snapshot.restored",
           payload: {
             mode: restoreRequest.mode,
-            targetMachineId: restoredMachineId,
+            targetMachineId: restoredDeviceId,
             approvalId,
-            createdNewMachine: restoreRequest.targetKind === "new_machine",
+            createdNewDevice: restoreRequest.targetKind === "new_device",
           },
         },
       ]),
     );
-    yield* markRestoreRequestCompleted(approvalId, restoredMachineId).pipe(
+    yield* markRestoreRequestCompleted(approvalId, restoredDeviceId).pipe(
       Effect.mapError(
         (cause) =>
           new ArchiveDbError({ reason: `mark_restore_request_completed_failed: ${cause.reason}` }),
@@ -607,7 +607,7 @@ export const resumeRestore = (
 
     return {
       snapshotId: restoreRequest.snapshotId,
-      targetMachineId: restoredMachineId,
+      targetMachineId: restoredDeviceId,
       mode: restoreRequest.mode,
       approvalId,
       approvalStatus: "approved",

@@ -32,7 +32,7 @@ const toWire = (row: PersonRow) => ({
   deactivatedAt: row.deactivatedAt ? row.deactivatedAt.toISOString() : null,
 });
 
-/** A `person.*` event about `subject`, by the signed-in admin. `machineId` is null: these are about a person. */
+/** A `person.*` event about `subject`, by the signed-in admin. `deviceId` is null: these are about a person. */
 const personEvent = <T extends DomainEvent["type"]>(
   actor: CurrentUser,
   correlationId: string,
@@ -47,7 +47,7 @@ const personEvent = <T extends DomainEvent["type"]>(
     orgId: actor.orgId,
     actorType: "person",
     actorId: actor.personId,
-    machineId: null,
+    deviceId: null,
     correlationId,
     schemaVersion: 1,
     type,

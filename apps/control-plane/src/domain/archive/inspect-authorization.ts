@@ -6,13 +6,13 @@
 // the difference is one line — what a null owner means.
 //
 // That gate opens with `ownerPersonId === null || ownerPersonId === personId`
-// and allows a null owner through. Correct for what it guards: a machine
+// and allows a null owner through. Correct for what it guards: a device
 // mid-provisioning or mid owner-reassignment must not become unreachable to
-// the whole org, and a live machine always has exactly one owner.
+// the whole org, and a live device always has exactly one owner.
 //
 // Here the same condition is a hole. `offboardPerson.ts` clears the owner and
 // THEN archives, so every snapshot produced by offboarding belongs to a
-// machine whose `ownerPersonId` is null. Reusing that gate would mean any
+// device whose `ownerPersonId` is null. Reusing that gate would mean any
 // member of the org could read a departed colleague's home directory with no
 // elevation, no approval, and no reason recorded — precisely the case this
 // whole feature exists to govern.
@@ -41,39 +41,39 @@ import type { ElevationLevel } from "../elevation/types";
 type DbHandle = PostgresJsDatabase<typeof schema>;
 
 /**
- * The same pair `"files"` accepts on a live machine, for the same reason: `shell`
- * dominates `file_recovery`, so someone trusted with a shell on the machine is already
+ * The same pair `"files"` accepts on a live device, for the same reason: `shell`
+ * dominates `file_recovery`, so someone trusted with a shell on the device is already
  * trusted with what was on its disk. The reverse must never hold.
  *
  * Inspection is not charged a level of its own. It is strictly less than a live files
  * session — read-only, no write/rename/upload, and against a frozen copy rather than a
- * running machine — so requiring MORE than `file_recovery` would make the safer operation
+ * running device — so requiring MORE than `file_recovery` would make the safer operation
  * the harder one to reach, and anyone blocked would simply restore the snapshot instead,
  * which is a bigger grant.
  */
 const ACCEPTED_ELEVATION_LEVELS: ReadonlyArray<ElevationLevel> = ["file_recovery", "shell"];
 
 /**
- * `personId` may inspect a snapshot of the machine `machineId`, whose current owner is
+ * `personId` may inspect a snapshot of the device `deviceId`, whose current owner is
  * `ownerPersonId`, when:
  *
  *  - `personId` IS that owner — their own data, and they could have read it on the live
- *    machine before it was archived; or
- *  - `personId` holds a currently `granted`, non-expired elevation on exactly this machine
+ *    device before it was archived; or
+ *  - `personId` holds a currently `granted`, non-expired elevation on exactly this device
  *    at `file_recovery` or `shell`.
  *
  * A null owner satisfies NEITHER and falls through to the elevation check. See this file's
  * header for why that is the opposite of the live-access gate and must stay that way.
  *
- * Note this is per-MACHINE, not per-snapshot: an elevation is granted against a machine,
- * and a machine's snapshots are all copies of that same machine's disks. Someone cleared
+ * Note this is per-DEVICE, not per-snapshot: an elevation is granted against a device,
+ * and a device's snapshots are all copies of that same device's disks. Someone cleared
  * to recover a file from it is cleared for the copies of it.
  */
 export const isAuthorizedToInspectSnapshot = (
   db: DbHandle,
   input: {
     personId: string;
-    machineId: string;
+    deviceId: string;
     ownerPersonId: string | null;
   },
 ): Effect.Effect<boolean, Error> => {
@@ -93,7 +93,7 @@ export const isAuthorizedToInspectSnapshot = (
         .where(
           and(
             eq(elevations.personId, input.personId),
-            eq(elevations.machineId, input.machineId),
+            eq(elevations.deviceId, input.deviceId),
             inArray(elevations.level, [...ACCEPTED_ELEVATION_LEVELS]),
             eq(elevations.status, "granted"),
             gt(elevations.expiresAt, now),

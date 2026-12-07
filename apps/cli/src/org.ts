@@ -8,10 +8,10 @@ import type {
 // `cloudable org *` — org-wide settings and the org layer of the package
 // manifest.
 //
-// These are the defaults every machine inherits (docs/inheritance.md): change
-// one here and it resolves down to every machine that has no override of its
-// own. Nothing here touches a live machine. A package set to Ensure is
-// installed by the control plane on each machine's next report, once the
+// These are the defaults every device inherits (docs/inheritance.md): change
+// one here and it resolves down to every device that has no override of its
+// own. Nothing here touches a live device. A package set to Ensure is
+// installed by the control plane on each device's next report, once the
 // setting is approved.
 // ---------------------------------------------------------------------------
 import { oneOf, parseArgs, positiveInt, readSpec } from "./args";
@@ -23,7 +23,7 @@ import {
   describeEnsureApprovals,
   packageEdits,
   settingLabel,
-} from "./machines";
+} from "./devices";
 import { dash, printEmpty, printFields, printJson, printTable } from "./output";
 import { usageFor } from "./program";
 import {
@@ -43,7 +43,7 @@ const APPROVAL_ACTIONS = [
   "package_install",
   "package_ensure",
   "apt_repository",
-  "machine_resize",
+  "device_resize",
 ] as const;
 const APPROVAL_MODES = ["none", "single", "dual"] as const;
 const RETENTION_LOCATIONS = ["customer", "cloudable_sweden_central"] as const;
@@ -76,10 +76,10 @@ function printOrgPackages(items: ReadonlyArray<OrgPackageEntry>): void {
   );
 }
 
-/** "1 machine overrides it", not "1 machines override it". */
+/** "1 device overrides it", not "1 devices override it". */
 function overrideNote(count: number): string {
   if (count === 0) return "";
-  return count === 1 ? " (1 machine overrides it)" : ` (${count} machines override it)`;
+  return count === 1 ? " (1 device overrides it)" : ` (${count} devices override it)`;
 }
 
 function printOrg(org: OrgWire): void {
@@ -288,7 +288,7 @@ export async function runOrgPackagesSetCommand(argv: ReadonlyArray<string>): Pro
     printJson(res);
     return;
   }
-  console.log("Org manifest updated. Every machine without its own entry inherits it.");
+  console.log("Org manifest updated. Every device without its own entry inherits it.");
   for (const line of describeEnsureApprovals(res.ensureApprovals ?? [], upserts)) console.log(line);
   printOrgPackages(res.items);
 }
@@ -317,7 +317,7 @@ interface AptRepositoryChangeWire {
 
 function describeRepoChange(res: AptRepositoryChangeWire): string {
   return res.status === "approved"
-    ? "Done. Machines pick it up on their next check-in."
+    ? "Done. Devices pick it up on their next check-in."
     : `Approval requested (${res.approvalId}). Nothing changes until an approver signs it off.`;
 }
 

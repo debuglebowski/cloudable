@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 // Runs against the local dev Postgres — see `../services/ssh-ca/SshCaService.test.ts` for why
 // (testcontainers timed out in this sandbox). Every row is scoped to a fresh random `orgId`.
-import { MACHINE_OS_USER } from "@cloudable/contracts";
+import { DEVICE_OS_USER } from "@cloudable/contracts";
 import {
   events,
   elevations,
-  machines,
+  devices,
   orgs,
   people,
   sessions,
@@ -15,7 +15,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../db/layer";
-import { ACCESS_METHODS_ENABLED_KEY } from "../domain/machine/settings";
+import { ACCESS_METHODS_ENABLED_KEY } from "../domain/device/settings";
 import { EventBus } from "../services/EventBus";
 import { LocalSignerLive } from "../services/Signer.local";
 import { useAdminAccessPolicy } from "../test-support/admin-access-policy";
@@ -41,9 +41,9 @@ const TestLayer = TunnelServer.Default.pipe(
   ),
 );
 
-async function withOrgAndMachine<T>(
+async function withOrgAndDevice<T>(
   state: "running" | "stopped" | "archived_restorable",
-  run: (ctx: { orgId: string; machineId: string; ownerPersonId: string }) => Promise<T>,
+  run: (ctx: { orgId: string; deviceId: string; ownerPersonId: string }) => Promise<T>,
 ): Promise<T> {
   const program = Effect.gen(function* () {
     const db = yield* Db;
@@ -54,7 +54,7 @@ async function withOrgAndMachine<T>(
         .returning({ id: orgs.id }),
     );
     if (!org) throw new Error("failed to insert org");
-    // A real owner: a machine with no owner is open to nobody (`access-authorization.ts`).
+    // A real owner: a device with no owner is open to nobody (`access-authorization.ts`).
     const [owner] = yield* Effect.tryPromise(() =>
       db
         .insert(people)
@@ -62,9 +62,9 @@ async function withOrgAndMachine<T>(
         .returning({ id: people.id }),
     );
     if (!owner) throw new Error("failed to insert owner");
-    const [machine] = yield* Effect.tryPromise(() =>
+    const [device] = yield* Effect.tryPromise(() =>
       db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId: org.id,
           name: "m-1",
@@ -75,10 +75,10 @@ async function withOrgAndMachine<T>(
           state,
           ownerPersonId: owner.id,
         })
-        .returning({ id: machines.id }),
+        .returning({ id: devices.id }),
     );
-    if (!machine) throw new Error("failed to insert machine");
-    return { orgId: org.id, machineId: machine.id, ownerPersonId: owner.id };
+    if (!device) throw new Error("failed to insert device");
+    return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };
   });
   const ctx = await Effect.runPromise(Effect.provide(program, DbLive));
   return run(ctx);
@@ -88,8 +88,8 @@ const queryDb = <A>(effect: Effect.Effect<A, unknown, Db>) =>
   Effect.runPromise(Effect.provide(effect, DbLive));
 
 describe("TunnelServer (against local dev Postgres)", () => {
-  test("mintSession against a running machine persists a session and emits access.session_started", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("mintSession against a running device persists a session and emits access.session_started", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const personId = ownerPersonId;
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
@@ -97,7 +97,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
       });
@@ -119,7 +119,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
         }),
       );
 
-      expect(sessionRow?.machineId).toBe(machineId);
+      expect(sessionRow?.deviceId).toBe(deviceId);
       expect(sessionRow?.personId).toBe(personId);
       expect(sessionRow?.method).toBe("terminal");
       expect(sessionRow?.endedAt).toBeNull();
@@ -132,28 +132,28 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("mintSession against a stopped machine is denied and emits access.session_denied", async () => {
-    await withOrgAndMachine("stopped", async ({ orgId, machineId, ownerPersonId }) => {
+  test("mintSession against a stopped device is denied and emits access.session_denied", async () => {
+    await withOrgAndDevice("stopped", async ({ orgId, deviceId, ownerPersonId }) => {
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
         return yield* tunnel.mintSession({
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "ssh",
         });
       });
 
       const error = await Effect.runPromise(Effect.provide(Effect.flip(program), TestLayer));
       expect(error.reason).toBe("denied");
-      expect(error.detail).toBe("machine_stopped");
+      expect(error.detail).toBe("device_stopped");
 
       const deniedEvents = await queryDb(
         Effect.gen(function* () {
           const db = yield* Db;
           return yield* Effect.tryPromise(() =>
-            db.select().from(events).where(eq(events.machineId, machineId)),
+            db.select().from(events).where(eq(events.deviceId, deviceId)),
           );
         }),
       );
@@ -161,8 +161,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("mintSession against a nonexistent machine is denied with machine_not_found", async () => {
-    await withOrgAndMachine("running", async ({ orgId }) => {
+  test("mintSession against a nonexistent device is denied with device_not_found", async () => {
+    await withOrgAndDevice("running", async ({ orgId }) => {
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
         return yield* tunnel.mintSession({
@@ -174,18 +174,18 @@ describe("TunnelServer (against local dev Postgres)", () => {
         });
       });
       const error = await Effect.runPromise(Effect.provide(Effect.flip(program), TestLayer));
-      expect(error.detail).toBe("machine_not_found");
+      expect(error.detail).toBe("device_not_found");
     });
   });
 
-  // REQUIRED FAILURE PATH: mintSession's machine lookup used to be `WHERE id = ?` with no
-  // org filter at all — a machine belonging to a DIFFERENT org than the caller resolved
+  // REQUIRED FAILURE PATH: mintSession's device lookup used to be `WHERE id = ?` with no
+  // org filter at all — a device belonging to a DIFFERENT org than the caller resolved
   // successfully, letting any authenticated person in any org mint a session against any
-  // other org's machine by id (a cross-tenant IDOR). It must resolve exactly like a
-  // nonexistent machine: same "machine_not_found" reason, never a distinct "wrong org"
+  // other org's device by id (a cross-tenant IDOR). It must resolve exactly like a
+  // nonexistent device: same "device_not_found" reason, never a distinct "wrong org"
   // reason that would confirm the id belongs to someone else's tenant.
-  test("REQUIRED FAILURE PATH: mintSession against a real machine in a DIFFERENT org is denied with machine_not_found, not leaked as a distinct reason", async () => {
-    await withOrgAndMachine("running", async ({ machineId }) => {
+  test("REQUIRED FAILURE PATH: mintSession against a real device in a DIFFERENT org is denied with device_not_found, not leaked as a distinct reason", async () => {
+    await withOrgAndDevice("running", async ({ deviceId }) => {
       const otherOrgId = crypto.randomUUID();
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
@@ -193,22 +193,22 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId: otherOrgId,
           personId: crypto.randomUUID(),
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
       });
       const error = await Effect.runPromise(Effect.provide(Effect.flip(program), TestLayer));
       expect(error.reason).toBe("denied");
-      expect(error.detail).toBe("machine_not_found");
+      expect(error.detail).toBe("device_not_found");
 
-      // Session bookkeeping must show no trace of a session against the real machine
+      // Session bookkeeping must show no trace of a session against the real device
       // under the wrong org — a leaked cross-org session row would itself be a tenant
       // isolation break in the audit trail, denial or not.
       const sessionRows = await queryDb(
         Effect.gen(function* () {
           const db = yield* Db;
           return yield* Effect.tryPromise(() =>
-            db.select().from(sessions).where(eq(sessions.machineId, machineId)),
+            db.select().from(sessions).where(eq(sessions.deviceId, deviceId)),
           );
         }),
       );
@@ -221,23 +221,23 @@ describe("TunnelServer (against local dev Postgres)", () => {
    * `"-c"` and asserted it was refused. There is no such input any more: the
    * field left the wire, because shape-checking it was never the point. It
    * accepted `"root"`, and the console's terminal dialog sent exactly that,
-   * so every web terminal session ran as root on a machine whose whole model
+   * so every web terminal session ran as root on a device whose whole model
    * is one unprivileged user.
    *
    * The property worth guarding is now stronger and simpler — the session is
-   * for the machine's own user, and nothing a caller sends can change that.
+   * for the device's own user, and nothing a caller sends can change that.
    * Asserted on the signed token's claims, which is what the daemon reads and
    * hands to `su`.
    */
-  test("mintSession always targets the machine's own OS user, never root", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("mintSession always targets the device's own OS user, never root", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
         return yield* tunnel.mintSession({
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
       });
@@ -246,19 +246,19 @@ describe("TunnelServer (against local dev Postgres)", () => {
       const [claimsSegment] = minted.token.split(".") as [string, string];
       const claims = JSON.parse(Buffer.from(claimsSegment, "base64url").toString("utf8"));
 
-      expect(claims.targetOsUser).toBe(MACHINE_OS_USER);
+      expect(claims.targetOsUser).toBe(DEVICE_OS_USER);
       expect(claims.targetOsUser).not.toBe("root");
     });
   });
 
   // Access method is policy, inherited through the chain. These four tests
   // cover: no configured policy (default = both enabled), an org-level restriction, a
-  // machine-level override of an org-level restriction, and a machine-level restriction on
-  // top of no org-level setting at all — the same org→machine chain every other inherited
+  // device-level override of an org-level restriction, and a device-level restriction on
+  // top of no org-level setting at all — the same org→device chain every other inherited
   // setting in this codebase uses.
   describe("mintSession: access method policy", () => {
     test("with no access_methods setting configured anywhere, both terminal and ssh are allowed", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         for (const method of ["terminal", "ssh"] as const) {
           const minted = await Effect.runPromise(
             Effect.provide(
@@ -268,7 +268,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                   orgId,
                   personId: ownerPersonId,
                   idpIdentity: "kalle@normain.com",
-                  targetMachineId: machineId,
+                  targetMachineId: deviceId,
                   method,
                 });
               }),
@@ -287,7 +287,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
     // every org that had ever configured access methods. Fails closed, so not a hole; it
     // just means the feature silently does not exist for existing installs.
     test("a stored access_methods row predating `files` still resolves files as enabled", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         await queryDb(
           Effect.gen(function* () {
             const db = yield* Db;
@@ -311,7 +311,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                 orgId,
                 personId: ownerPersonId,
                 idpIdentity: "kalle@normain.com",
-                targetMachineId: machineId,
+                targetMachineId: deviceId,
                 method: "files",
               });
             }),
@@ -323,7 +323,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
 
     test("REQUIRED FAILURE PATH: an explicit files:false still denies a files session", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         await queryDb(
           Effect.gen(function* () {
             const db = yield* Db;
@@ -348,7 +348,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                   orgId,
                   personId: ownerPersonId,
                   idpIdentity: "kalle@normain.com",
-                  targetMachineId: machineId,
+                  targetMachineId: deviceId,
                   method: "files",
                 });
               }),
@@ -361,7 +361,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
 
     test("REQUIRED FAILURE PATH: an org-level access_methods setting that excludes a method denies mintSession with method_disabled", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         await queryDb(
           Effect.gen(function* () {
             const db = yield* Db;
@@ -383,7 +383,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           });
         });
@@ -393,8 +393,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
       });
     });
 
-    test("a machine-level access_methods setting overrides an org-level restriction (lowest scope wins)", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+    test("a device-level access_methods setting overrides an org-level restriction (lowest scope wins)", async () => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         await queryDb(
           Effect.gen(function* () {
             const db = yield* Db;
@@ -408,11 +408,11 @@ describe("TunnelServer (against local dev Postgres)", () => {
                   source: "org",
                 },
                 {
-                  scopeType: "machine",
-                  scopeId: machineId,
+                  scopeType: "device",
+                  scopeId: deviceId,
                   key: ACCESS_METHODS_ENABLED_KEY,
                   value: { webTerminal: true, ssh: true },
-                  source: "machine",
+                  source: "device",
                 },
               ]),
             );
@@ -427,7 +427,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                 orgId,
                 personId: ownerPersonId,
                 idpIdentity: "kalle@normain.com",
-                targetMachineId: machineId,
+                targetMachineId: deviceId,
                 method: "terminal",
               });
             }),
@@ -438,18 +438,18 @@ describe("TunnelServer (against local dev Postgres)", () => {
       });
     });
 
-    test("REQUIRED FAILURE PATH: a machine-level restriction denies mintSession even with no org-level setting at all", async () => {
-      await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+    test("REQUIRED FAILURE PATH: a device-level restriction denies mintSession even with no org-level setting at all", async () => {
+      await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
         await queryDb(
           Effect.gen(function* () {
             const db = yield* Db;
             yield* Effect.tryPromise(() =>
               db.insert(settingValues).values({
-                scopeType: "machine",
-                scopeId: machineId,
+                scopeType: "device",
+                scopeId: deviceId,
                 key: ACCESS_METHODS_ENABLED_KEY,
                 value: { webTerminal: true, ssh: false },
-                source: "machine",
+                source: "device",
               }),
             );
           }),
@@ -461,7 +461,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "ssh",
           });
         });
@@ -472,15 +472,15 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  // Admin connecting to a machine they do not own needs a granted elevation.
-  // Every other test in this file mints against a NULL-owner machine (the established
+  // Admin connecting to a device they do not own needs a granted elevation.
+  // Every other test in this file mints against a NULL-owner device (the established
   // fixture shape for everything above), which this gate deliberately exempts — see
   // `access-authorization.ts`'s own doc comment. These tests need a REAL owner, so they
-  // use their own seeding helper rather than `withOrgAndMachine` (which always creates a
+  // use their own seeding helper rather than `withOrgAndDevice` (which always creates a
   // fresh org internally and has no way to attach a pre-existing person to it as owner).
   describe("mintSession: ownership & elevation", () => {
     useAdminAccessPolicy("with_approval");
-    const seedOrgAndOwnedMachine = () =>
+    const seedOrgAndOwnedDevice = () =>
       queryDb(
         Effect.gen(function* () {
           const db = yield* Db;
@@ -502,9 +502,9 @@ describe("TunnelServer (against local dev Postgres)", () => {
               .returning(),
           );
           if (!owner) throw new Error("failed to insert owner");
-          const [machine] = yield* Effect.tryPromise(() =>
+          const [device] = yield* Effect.tryPromise(() =>
             db
-              .insert(machines)
+              .insert(devices)
               .values({
                 orgId: org.id,
                 name: "m-1",
@@ -515,10 +515,10 @@ describe("TunnelServer (against local dev Postgres)", () => {
                 state: "running",
                 ownerPersonId: owner.id,
               })
-              .returning({ id: machines.id }),
+              .returning({ id: devices.id }),
           );
-          if (!machine) throw new Error("failed to insert machine");
-          return { orgId: org.id, machineId: machine.id, ownerPersonId: owner.id };
+          if (!device) throw new Error("failed to insert device");
+          return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };
         }),
       );
 
@@ -540,7 +540,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
     const seedElevation = (row: {
       orgId: string;
       personId: string;
-      machineId: string;
+      deviceId: string;
       level: "file_recovery" | "shell";
       status: "granted";
       expiresAt: Date;
@@ -552,7 +552,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             db.insert(elevations).values({
               orgId: row.orgId,
               personId: row.personId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               level: row.level,
               reason: "test grant",
               approvalId: null,
@@ -567,7 +567,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
     const mint = (
       personId: string,
       orgId: string,
-      machineId: string,
+      deviceId: string,
       method: "terminal" | "ssh" | "files" = "terminal",
     ) =>
       Effect.gen(function* () {
@@ -576,61 +576,61 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method,
         });
       });
 
-    test("the machine's own owner may open a session with no elevation at all", async () => {
-      const { orgId, machineId, ownerPersonId } = await seedOrgAndOwnedMachine();
+    test("the device's own owner may open a session with no elevation at all", async () => {
+      const { orgId, deviceId, ownerPersonId } = await seedOrgAndOwnedDevice();
       const minted = await Effect.runPromise(
-        Effect.provide(mint(ownerPersonId, orgId, machineId), TestLayer),
+        Effect.provide(mint(ownerPersonId, orgId, deviceId), TestLayer),
       );
       expect(minted.sessionId).toBeTruthy();
     });
 
     test("REQUIRED FAILURE PATH: a non-owner with no elevation is denied with elevation_required", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       const error = await Effect.runPromise(
-        Effect.provide(Effect.flip(mint(stranger.id, orgId, machineId)), TestLayer),
+        Effect.provide(Effect.flip(mint(stranger.id, orgId, deviceId)), TestLayer),
       );
       expect(error.reason).toBe("denied");
       expect(error.detail).toBe("elevation_required");
     });
 
-    test("a non-owner with a granted, unexpired, shell-level elevation for that machine may open a session", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+    test("a non-owner with a granted, unexpired, shell-level elevation for that device may open a session", async () => {
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "shell",
         status: "granted",
         expiresAt: new Date(Date.now() + 3600_000),
       });
 
       const minted = await Effect.runPromise(
-        Effect.provide(mint(stranger.id, orgId, machineId), TestLayer),
+        Effect.provide(mint(stranger.id, orgId, deviceId), TestLayer),
       );
       expect(minted.sessionId).toBeTruthy();
     });
 
     test("REQUIRED FAILURE PATH: a file_recovery-level elevation does not satisfy the shell-level gate", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "file_recovery",
         status: "granted",
         expiresAt: new Date(Date.now() + 3600_000),
       });
 
       const error = await Effect.runPromise(
-        Effect.provide(Effect.flip(mint(stranger.id, orgId, machineId)), TestLayer),
+        Effect.provide(Effect.flip(mint(stranger.id, orgId, deviceId)), TestLayer),
       );
       expect(error.detail).toBe("elevation_required");
     });
@@ -641,96 +641,96 @@ describe("TunnelServer (against local dev Postgres)", () => {
     // the cheaper approval floor in `domain/elevation/policy.ts` has become a route to the
     // dearer one.
     test("a file_recovery elevation DOES satisfy a files session", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "file_recovery",
         status: "granted",
         expiresAt: new Date(Date.now() + 3600_000),
       });
 
       const minted = await Effect.runPromise(
-        Effect.provide(mint(stranger.id, orgId, machineId, "files"), TestLayer),
+        Effect.provide(mint(stranger.id, orgId, deviceId, "files"), TestLayer),
       );
       expect(minted.sessionId).toBeTruthy();
     });
 
     test("a shell elevation also satisfies a files session — shell dominates", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "shell",
         status: "granted",
         expiresAt: new Date(Date.now() + 3600_000),
       });
 
       const minted = await Effect.runPromise(
-        Effect.provide(mint(stranger.id, orgId, machineId, "files"), TestLayer),
+        Effect.provide(mint(stranger.id, orgId, deviceId, "files"), TestLayer),
       );
       expect(minted.sessionId).toBeTruthy();
     });
 
     test("REQUIRED FAILURE PATH: a non-owner with no elevation is denied a files session too", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       const error = await Effect.runPromise(
-        Effect.provide(Effect.flip(mint(stranger.id, orgId, machineId, "files")), TestLayer),
+        Effect.provide(Effect.flip(mint(stranger.id, orgId, deviceId, "files")), TestLayer),
       );
       expect(error.detail).toBe("elevation_required");
     });
 
     test("REQUIRED FAILURE PATH: an expired file_recovery elevation does not satisfy a files session", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "file_recovery",
         status: "granted",
         expiresAt: new Date(Date.now() - 1_000),
       });
 
       const error = await Effect.runPromise(
-        Effect.provide(Effect.flip(mint(stranger.id, orgId, machineId, "files")), TestLayer),
+        Effect.provide(Effect.flip(mint(stranger.id, orgId, deviceId, "files")), TestLayer),
       );
       expect(error.detail).toBe("elevation_required");
     });
 
     test("REQUIRED FAILURE PATH: an already-expired shell-level elevation does not satisfy the gate", async () => {
-      const { orgId, machineId } = await seedOrgAndOwnedMachine();
+      const { orgId, deviceId } = await seedOrgAndOwnedDevice();
       const stranger = await seedPerson(orgId);
       await seedElevation({
         orgId,
         personId: stranger.id,
-        machineId,
+        deviceId,
         level: "shell",
         status: "granted",
         expiresAt: new Date(Date.now() - 1_000),
       });
 
       const error = await Effect.runPromise(
-        Effect.provide(Effect.flip(mint(stranger.id, orgId, machineId)), TestLayer),
+        Effect.provide(Effect.flip(mint(stranger.id, orgId, deviceId)), TestLayer),
       );
       expect(error.detail).toBe("elevation_required");
     });
   });
 
   test("endSession sets endedAt/durationSeconds and emits access.session_ended", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
         return yield* tunnel.mintSession({
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
       });
@@ -771,7 +771,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
   });
 
   test("endSession pushes a session_terminate tunnel signal for the ended session", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       // One `runPromise` for the whole thing (see the mintSession signal test above for why)
       // — this is the person-initiated end path, the one with a real, already-wired
       // production HTTP endpoint (`POST /api/v1/access/sessions/end`), so a regression here
@@ -782,17 +782,17 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
 
         const signal = yield* TunnelSignal;
         // Drain the session_waiting signal `mintSession` just pushed, so the signal read
         // below is unambiguously the one `endSession` pushes, not that one.
-        yield* signal.next(machineId);
+        yield* signal.next(deviceId);
 
         yield* tunnel.endSession({ orgId, sessionId: minted.sessionId });
-        const delivered = yield* signal.next(machineId);
+        const delivered = yield* signal.next(deviceId);
         return { sessionId: minted.sessionId, delivered };
       });
 
@@ -801,8 +801,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("terminateSessionsForMachine ends every live session and emits one access.session_ended per session", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("terminateSessionsForDevice ends every live session and emits one access.session_ended per session", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = (personId: string) =>
         Effect.gen(function* () {
           const tunnel = yield* TunnelServer;
@@ -810,7 +810,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           });
         });
@@ -822,9 +822,9 @@ describe("TunnelServer (against local dev Postgres)", () => {
         Effect.provide(
           Effect.gen(function* () {
             const tunnel = yield* TunnelServer;
-            return yield* tunnel.terminateSessionsForMachine({
+            return yield* tunnel.terminateSessionsForDevice({
               orgId,
-              machineId,
+              deviceId,
               reason: "access disabled by policy",
             });
           }),
@@ -837,13 +837,13 @@ describe("TunnelServer (against local dev Postgres)", () => {
         Effect.gen(function* () {
           const db = yield* Db;
           const sessionRows = yield* Effect.tryPromise(() =>
-            db.select().from(sessions).where(eq(sessions.machineId, machineId)),
+            db.select().from(sessions).where(eq(sessions.deviceId, deviceId)),
           );
           const evRows = yield* Effect.tryPromise(() =>
             db
               .select()
               .from(events)
-              .where(eq(events.machineId, machineId))
+              .where(eq(events.deviceId, deviceId))
               .then((r) => r.filter((e) => e.type === "access.session_ended")),
           );
           return { rows: sessionRows, endedEvents: evRows };
@@ -852,7 +852,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
       expect(rows.every((r) => r.endedAt !== null)).toBe(true);
       expect(rows.map((r) => r.id).sort()).toEqual([a.sessionId, b.sessionId].sort());
       // `reason` is now persisted per row and per emitted event (previously silently
-      // discarded — `terminateSessionsForMachine`'s `reason` param had zero effect on either).
+      // discarded — `terminateSessionsForDevice`'s `reason` param had zero effect on either).
       expect(rows.every((r) => r.terminationReason === "access disabled by policy")).toBe(true);
       expect(endedEvents).toHaveLength(2);
       expect(
@@ -863,8 +863,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("mintSession pushes a session_waiting tunnel signal for the target machine", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("mintSession pushes a session_waiting tunnel signal for the target device", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       // Everything runs against the one `TestLayer` instance this single `runPromise` builds
       // — reading the signal back via a *separate* `Effect.provide(..., TestLayer)` call
       // would build a second, unrelated `TunnelSignal` instance (Effect layers aren't
@@ -875,11 +875,11 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: machineId,
+          targetMachineId: deviceId,
           method: "terminal",
         });
         const signal = yield* TunnelSignal;
-        const delivered = yield* signal.next(machineId);
+        const delivered = yield* signal.next(deviceId);
         return { minted, delivered };
       });
 
@@ -888,8 +888,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("mintSession denied against a non-running machine pushes no tunnel signal", async () => {
-    await withOrgAndMachine("stopped", async ({ orgId, machineId, ownerPersonId }) => {
+  test("mintSession denied against a non-running device pushes no tunnel signal", async () => {
+    await withOrgAndDevice("stopped", async ({ orgId, deviceId, ownerPersonId }) => {
       const program = Effect.gen(function* () {
         const tunnel = yield* TunnelServer;
         yield* Effect.either(
@@ -897,12 +897,12 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           }),
         );
         const signal = yield* TunnelSignal;
-        return yield* signal.next(machineId).pipe(Effect.timeout("300 millis"), Effect.either);
+        return yield* signal.next(deviceId).pipe(Effect.timeout("300 millis"), Effect.either);
       });
 
       const result = await Effect.runPromise(Effect.provide(program, TestLayer));
@@ -913,9 +913,9 @@ describe("TunnelServer (against local dev Postgres)", () => {
   // `webTerminal` and `files` are separately disablable, so "disabling terminates live
   // sessions" has to mean disabling THAT method terminates THAT method's sessions.
   // Unfiltered, turning off the web terminal would also drop every live file session on
-  // the machine — disconnecting people from a method that was never taken away from them.
-  test("terminateSessionsForMachine with a methods filter ends only those methods' sessions", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  // the device — disconnecting people from a method that was never taken away from them.
+  test("terminateSessionsForDevice with a methods filter ends only those methods' sessions", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = (method: "terminal" | "files") =>
         Effect.gen(function* () {
           const tunnel = yield* TunnelServer;
@@ -923,7 +923,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method,
           });
         });
@@ -935,9 +935,9 @@ describe("TunnelServer (against local dev Postgres)", () => {
         Effect.provide(
           Effect.gen(function* () {
             const tunnel = yield* TunnelServer;
-            return yield* tunnel.terminateSessionsForMachine({
+            return yield* tunnel.terminateSessionsForDevice({
               orgId,
-              machineId,
+              deviceId,
               reason: "access.web_terminal_disabled",
               methods: ["terminal"],
             });
@@ -951,7 +951,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
         Effect.gen(function* () {
           const db = yield* Db;
           return yield* Effect.tryPromise(() =>
-            db.select().from(sessions).where(eq(sessions.machineId, machineId)),
+            db.select().from(sessions).where(eq(sessions.deviceId, deviceId)),
           );
         }),
       );
@@ -963,8 +963,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("terminateSessionsForMachine with no methods filter still ends every session", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("terminateSessionsForDevice with no methods filter still ends every session", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = (method: "terminal" | "files") =>
         Effect.gen(function* () {
           const tunnel = yield* TunnelServer;
@@ -972,7 +972,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method,
           });
         });
@@ -980,16 +980,16 @@ describe("TunnelServer (against local dev Postgres)", () => {
       await Effect.runPromise(Effect.provide(mint("terminal"), TestLayer));
       await Effect.runPromise(Effect.provide(mint("files"), TestLayer));
 
-      // Whole-machine events (archive, restart, offboarding) pass no filter and must keep
+      // Whole-device events (archive, restart, offboarding) pass no filter and must keep
       // closing everything — the filter is opt-in, not a behaviour change for them.
       const terminated = await Effect.runPromise(
         Effect.provide(
           Effect.gen(function* () {
             const tunnel = yield* TunnelServer;
-            return yield* tunnel.terminateSessionsForMachine({
+            return yield* tunnel.terminateSessionsForDevice({
               orgId,
-              machineId,
-              reason: "machine archived",
+              deviceId,
+              reason: "device archived",
             });
           }),
           TestLayer,
@@ -999,8 +999,8 @@ describe("TunnelServer (against local dev Postgres)", () => {
     });
   });
 
-  test("terminateSessionsForMachine pushes one session_terminate tunnel signal per session ended", async () => {
-    await withOrgAndMachine("running", async ({ orgId, machineId, ownerPersonId }) => {
+  test("terminateSessionsForDevice pushes one session_terminate tunnel signal per session ended", async () => {
+    await withOrgAndDevice("running", async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = (personId: string) =>
         Effect.gen(function* () {
           const tunnel = yield* TunnelServer;
@@ -1008,7 +1008,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           });
         });
@@ -1020,18 +1020,18 @@ describe("TunnelServer (against local dev Postgres)", () => {
         const signal = yield* TunnelSignal;
         // Drain the two `session_waiting` signals the mints above just pushed, so the
         // terminate signals below are the next ones in queue, not mixed in behind them.
-        yield* signal.next(machineId);
-        yield* signal.next(machineId);
+        yield* signal.next(deviceId);
+        yield* signal.next(deviceId);
 
         const tunnel = yield* TunnelServer;
-        yield* tunnel.terminateSessionsForMachine({
+        yield* tunnel.terminateSessionsForDevice({
           orgId,
-          machineId,
+          deviceId,
           reason: "access disabled by policy",
         });
 
-        const first = yield* signal.next(machineId);
-        const second = yield* signal.next(machineId);
+        const first = yield* signal.next(deviceId);
+        const second = yield* signal.next(deviceId);
         return { sessionIds: [a.sessionId, b.sessionId], delivered: [first, second] };
       });
 

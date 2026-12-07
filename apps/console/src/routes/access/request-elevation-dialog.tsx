@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import { type ElevationGrant, useRequestElevation } from "@/api/access";
-import { listMachines, machinesKeys } from "@/api/machines";
+import { listDevices, devicesKeys } from "@/api/devices";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,32 +31,32 @@ const LEVEL_LABEL: Record<ElevationGrant["level"], string> = {
 };
 
 /**
- * Real `POST /api/v1/elevations` — admin access to a machine the signed-in
+ * Real `POST /api/v1/elevations` — admin access to a device the signed-in
  * person does NOT own. The requester is always the caller's own
  * session, never picked — see `api/access.ts`'s doc comment. Rejected with
- * `SelfOwnedMachineError` server-side if the picked machine is actually
+ * `SelfOwnedDeviceError` server-side if the picked device is actually
  * theirs; that comes back as a plain error message, not a client-side
  * pre-filter, since the console has no per-person ownership index handy
  * here.
  */
 export function RequestElevationDialog() {
   const [open, setOpen] = useState(false);
-  const [machineId, setMachineId] = useState("");
+  const [deviceId, setDeviceId] = useState("");
   const [level, setLevel] = useState<ElevationGrant["level"]>("file_recovery");
   const [reason, setReason] = useState("");
 
-  const machinesQuery = useQuery({ queryKey: machinesKeys.list(), queryFn: listMachines });
+  const devicesQuery = useQuery({ queryKey: devicesKeys.list(), queryFn: listDevices });
   const mutation = useRequestElevation();
 
   function reset() {
-    setMachineId("");
+    setDeviceId("");
     setLevel("file_recovery");
     setReason("");
     mutation.reset();
   }
 
   const reasonTrimmed = reason.trim();
-  const canSubmit = machineId.length > 0 && reasonTrimmed.length > 0 && !mutation.isPending;
+  const canSubmit = deviceId.length > 0 && reasonTrimmed.length > 0 && !mutation.isPending;
 
   return (
     <Dialog
@@ -76,23 +76,23 @@ export function RequestElevationDialog() {
         <DialogHeader>
           <DialogTitle>Request elevation</DialogTitle>
           <DialogDescription>
-            Admin access to a machine you don&apos;t own. Granted immediately, on a delay, or
+            Admin access to a device you don&apos;t own. Granted immediately, on a delay, or
             denied, depending on this org&apos;s admin-access policy.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="elevation-machine">Machine</Label>
-            <Select value={machineId} onValueChange={setMachineId}>
-              <SelectTrigger id="elevation-machine">
+            <Label htmlFor="elevation-device">Device</Label>
+            <Select value={deviceId} onValueChange={setDeviceId}>
+              <SelectTrigger id="elevation-device">
                 <SelectValue
-                  placeholder={machinesQuery.isLoading ? "Loading machines…" : "Select a machine"}
+                  placeholder={devicesQuery.isLoading ? "Loading devices…" : "Select a device"}
                 />
               </SelectTrigger>
               <SelectContent>
-                {machinesQuery.data?.map((machine) => (
-                  <SelectItem key={machine.id} value={machine.id}>
-                    {machine.name}
+                {devicesQuery.data?.map((device) => (
+                  <SelectItem key={device.id} value={device.id}>
+                    {device.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -140,7 +140,7 @@ export function RequestElevationDialog() {
             disabled={!canSubmit}
             onClick={() =>
               mutation.mutate(
-                { machineId, level, reason: reasonTrimmed },
+                { deviceId, level, reason: reasonTrimmed },
                 { onSuccess: () => setOpen(false) },
               )
             }

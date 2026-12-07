@@ -1,15 +1,15 @@
-// Profiles: named sets of settings machines link to (org → profile → machine).
+// Profiles: named sets of settings devices link to (org → profile → device).
 // Wire types for `/api/v1/profiles`. See docs/inheritance.md.
-import type { MachineProvider, PackageSetting } from "./machines";
+import type { DeviceProvider, PackageSetting } from "./devices";
 
 /** The creation fields a profile may set. */
 export type ProfileCreationField = "provider" | "region" | "sizeSku" | "image";
 
-/** What a machine created on a profile gets for one creation field. */
+/** What a device created on a profile gets for one creation field. */
 export interface ResolvedProfileCreationField {
   /** Null when no profile sets it: the create form asks for it. */
   value: string | null;
-  /** Locked: every machine on the profile has this value. Unlocked: a starting value. */
+  /** Locked: every device on the profile has this value. Unlocked: a starting value. */
   locked: boolean;
   /** The profile that set the value, or null when none does. */
   fromProfileId: string | null;
@@ -20,22 +20,22 @@ export interface ProfileSummary {
   name: string;
   description: string | null;
   /** The profile's own creation fields. Null means it does not set one. */
-  provider: MachineProvider | null;
+  provider: DeviceProvider | null;
   region: string | null;
   sizeSku: string | null;
   image: string | null;
-  /** A locked field must match every machine on the profile. An unlocked one is a starting value. */
+  /** A locked field must match every device on the profile. An unlocked one is a starting value. */
   providerLocked: boolean;
   regionLocked: boolean;
   sizeLocked: boolean;
   imageLocked: boolean;
-  /** What a machine created on this profile gets. Use this to fill in the create form. */
+  /** What a device created on this profile gets. Use this to fill in the create form. */
   creation: Record<ProfileCreationField, ResolvedProfileCreationField>;
   createdAt: string;
   archivedAt: string | null;
-  /** Machines on it that are not archived. A locked field must match all of them. */
-  machineCount: number;
-  /** The profile this one extends, or null. Its machines resolve org → base → profile → machine. */
+  /** Devices on it that are not archived. A locked field must match all of them. */
+  deviceCount: number;
+  /** The profile this one extends, or null. Its devices resolve org → base → profile → device. */
   baseProfileId: string | null;
   baseProfileName: string | null;
   /** Profiles that are not archived and extend this one. While above zero, it cannot be archived. */
@@ -58,7 +58,7 @@ export interface ProfileSettingEntry {
 }
 
 export interface ProfileDetail extends ProfileSummary {
-  /** The profile's own settings. What it does not set, its machines take from its base or the org. */
+  /** The profile's own settings. What it does not set, its devices take from its base or the org. */
   settings: ProfileSettingEntry[];
   /** The profile's own package entries. */
   packages: ProfilePackageEntry[];
@@ -80,7 +80,7 @@ export interface CreateProfileRequest {
   description?: string | null;
   /** The profile to extend. Same org, not archived, and not extending another itself. */
   baseProfileId?: string | null;
-  provider?: MachineProvider | null;
+  provider?: DeviceProvider | null;
   region?: string | null;
   sizeSku?: string | null;
   image?: string | null;
@@ -93,7 +93,7 @@ export interface CreateProfileRequest {
 
 /**
  * Omitted keeps the field. Null clears it. An unlocked creation field can change at any time.
- * A locked one must still match every machine on the profile.
+ * A locked one must still match every device on the profile.
  */
 export type UpdateProfileRequest = Partial<Omit<CreateProfileRequest, "baseProfileId">>;
 

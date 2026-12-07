@@ -45,7 +45,7 @@ import { type TunnelRelay, closeSessionsWithLapsedAuthorization } from "../tunne
 const EXPIRY_LEADER_LOCK_KEY = 738_164_502;
 
 /** Every sweep here is a handful of indexed DB queries — no cloud API calls, nothing
- * like the per-machine ARM round trips that set `RECONCILE_INTERVAL` to two minutes.
+ * like the per-device ARM round trips that set `RECONCILE_INTERVAL` to two minutes.
  * The binding constraint is staleness, not cost: an elevation that has expired should
  * stop showing as `granted`, and the session it authorized should close, in a time a
  * person would call "promptly" rather than "eventually". A minute is that, and it is

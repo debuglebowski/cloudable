@@ -9,7 +9,7 @@ export interface ProfileCreationFields {
 }
 
 /**
- * Which creation fields the profile locks. A locked field is fixed for every machine on the
+ * Which creation fields the profile locks. A locked field is fixed for every device on the
  * profile. An unlocked one is only a starting value the create form fills in. Added
  * 2026-11; events recorded before then have no lock fields, and every field they set was fixed.
  */
@@ -21,9 +21,9 @@ export interface ProfileCreationFieldLocks {
 }
 
 /**
- * Profile events. A profile is a named set of settings machines link to
- * (org → profile → machine). `machineId` is always null: a profile change
- * reaches every machine on it, and `profileId` in the payload says which.
+ * Profile events. A profile is a named set of settings devices link to
+ * (org → profile → device). `deviceId` is always null: a profile change
+ * reaches every device on it, and `profileId` in the payload says which.
  */
 export type ProfileEvent =
   | (EventEnvelope & {
@@ -71,7 +71,7 @@ export type ProfileEvent =
   | (EventEnvelope & {
       type: "profile.base_changed";
       /**
-       * The profile now extends another, a different one, or none. Its machines resolve
+       * The profile now extends another, a different one, or none. Its devices resolve
        * through the new base from then on. Null means none.
        */
       payload: {

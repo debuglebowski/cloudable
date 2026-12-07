@@ -26,7 +26,7 @@ test("an alias is recognised as one", () => {
 
 test("usage lines are built from the name in use", () => {
   // Under `bun test` argv0 is the runtime, so this is the canonical name.
-  expect(usageFor("machines get <machine>")).toBe(
-    `usage: ${CANONICAL_NAME} machines get <machine>`,
+  expect(usageFor("devices get <device>")).toBe(
+    `usage: ${CANONICAL_NAME} devices get <device>`,
   );
 });

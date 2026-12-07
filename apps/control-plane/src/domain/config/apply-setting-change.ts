@@ -3,7 +3,7 @@ import type { DomainEvent, OrgEvent } from "@cloudable/events";
 import {
   type SettingRow,
   chainProfileIds,
-  machines,
+  devices,
   profiles,
   resolveSetting,
   settingValues,
@@ -15,13 +15,13 @@ import { Db } from "../../db/layer";
 import { LOGGING_TIER_KEY, isLoggingTier } from "../../logging/settings";
 import { EventBus } from "../../services/EventBus";
 import { TunnelServer } from "../../tunnel/server";
-import { machineSettingChangedEvent } from "../machine/events";
+import { deviceSettingChangedEvent } from "../device/events";
 import {
   ACCESS_METHODS_ENABLED_KEY,
   filesEnabledOf,
   snapshotInspectEnabledOf,
   webTerminalEnabledOf,
-} from "../machine/settings";
+} from "../device/settings";
 import { NIX_SNAPSHOT_KEY, isValidNixSnapshot } from "../organisation/nix-snapshot";
 import { type AdminRoleRequiredError, requireAdmin } from "../people/authorization";
 import { withBaseProfile } from "../profile/chain";
@@ -37,20 +37,20 @@ import {
   InvalidScopeError,
   InvalidSettingValueError,
   LockedSettingError,
-  MachineNotFoundError,
+  DeviceNotFoundError,
   SettingWriteError,
 } from "./errors";
 
 export interface ApplySettingChangeInput {
   orgId: string;
-  scopeType: "org" | "profile" | "machine";
+  scopeType: "org" | "profile" | "device";
   scopeId: string;
   key: string;
   value: unknown;
-  /** Org and profile scope only. Ignored (existing flag preserved) on a machine-scope write. */
+  /** Org and profile scope only. Ignored (existing flag preserved) on a device-scope write. */
   locked?: boolean | undefined;
   /**
-   * Profile scope only: delete the profile's own value, so its machines take the org's again.
+   * Profile scope only: delete the profile's own value, so its devices take the org's again.
    * `value` is ignored. Recorded as `profile.setting_changed` with `current: null`.
    */
   clear?: boolean | undefined;
@@ -72,7 +72,7 @@ export type ApplySettingChangeError =
   | AdminRoleRequiredError
   | InvalidScopeError
   | InvalidSettingValueError
-  | MachineNotFoundError
+  | DeviceNotFoundError
   | ProfileNotFoundError
   | ProfileEditError
   | LockedSettingError
@@ -85,21 +85,21 @@ export type ApplySettingChangeError =
  * (`handleImportConfig`) call this exact function, entry for entry — the
  * same path whether the change came from the UI or a Git commit.
  *
- * Inert with respect to a machine's *desired state*, with one exception: it never triggers
+ * Inert with respect to a device's *desired state*, with one exception: it never triggers
  * reconcile, and for every key except the vulnerability scan ones it never reads or writes
- * `machines.desiredStateVersion` — the agent picks up the new resolved value on its own next
+ * `devices.desiredStateVersion` — the agent picks up the new resolved value on its own next
  * poll. A vulnerability scan key is delivered to agents on the poll (`settings.vulnerabilityScan`),
  * and an agent only re-reads the poll body when its version changes, so a changed value bumps
- * the version of every live machine in the org. That is the only thing it does to them; the
+ * the version of every live device in the org. That is the only thing it does to them; the
  * agent decides what to do with the new schedule.
  *
  * One deliberate exception to "only ever touches `setting_values` and the
- * append-only `events` table": a write to `machine.accessMethodsEnabled`
- * that disables web terminal also ends every affected machine's open
- * `sessions` rows via `TunnelServer.terminateSessionsForMachine` — disabling
+ * append-only `events` table": a write to `device.accessMethodsEnabled`
+ * that disables web terminal also ends every affected device's open
+ * `sessions` rows via `TunnelServer.terminateSessionsForDevice` — disabling
  * terminates live sessions, not merely refuses new
  * ones. This is a *live session*, not a desired-state mutation, so it
- * doesn't touch `machines.desiredStateVersion` either and doesn't violate
+ * doesn't touch `devices.desiredStateVersion` either and doesn't violate
  * the point above — but it is real DB/event activity beyond
  * `setting_values`/`events`, and runs after this function's own
  * `*.setting_changed` event is durably published (see below) so that a
@@ -135,7 +135,7 @@ export const applySettingChange = (
     }
 
     // Event retention is org-wide: the sweep reads only the org-scope row, so a
-    // machine-scope row would sit in the settings page looking active while doing
+    // device-scope row would sit in the settings page looking active while doing
     // nothing. And the floor is enforced here, on every write path (this endpoint, the
     // Git import and the org settings page), not just the one the console uses.
     if (input.key === EVENTS_RETENTION_DAYS_KEY) {
@@ -154,7 +154,7 @@ export const applySettingChange = (
       }
     }
 
-    // The nixpkgs snapshot decides which versions every machine's `nix:` packages install at,
+    // The nixpkgs snapshot decides which versions every device's `nix:` packages install at,
     // so it is the org's, set by an admin, and always a full commit. Checked here so every write
     // path agrees, the same as the vulnerability scan keys below.
     if (input.key === NIX_SNAPSHOT_KEY) {
@@ -180,7 +180,7 @@ export const applySettingChange = (
       }
     }
 
-    // Vulnerability scanning is org-wide for the same reason event retention is: a machine that
+    // Vulnerability scanning is org-wide for the same reason event retention is: a device that
     // could switch its own scan off would be a gap in the evidence. Validated here, on every
     // write path, so the dedicated endpoint, the generic one and the Git import cannot disagree.
     if (isVulnerabilityScanSettingKey(input.key)) {
@@ -210,7 +210,7 @@ export const applySettingChange = (
 
     // Profile scope: the profile must be this org's and not archived, and the key must be one
     // a profile may set. An org lock on the key blocks the edit, the same way it blocks a
-    // machine's. So does a lock on the base profile it extends, if any.
+    // device's. So does a lock on the base profile it extends, if any.
     let profileBaseId: string | null = null;
     if (input.scopeType === "profile") {
       const profileRows = yield* Effect.tryPromise({
@@ -233,7 +233,7 @@ export const applySettingChange = (
       if (!isProfileSettingKey(input.key)) {
         return yield* Effect.fail(
           new InvalidScopeError({
-            message: `"${input.key}" is set for the whole org or per machine, not on a profile`,
+            message: `"${input.key}" is set for the whole org or per device, not on a profile`,
           }),
         );
       }
@@ -277,34 +277,34 @@ export const applySettingChange = (
       }
     }
 
-    // Machine-scope: resolve the machine, verify tenancy, check locks above it, and compute
+    // Device-scope: resolve the device, verify tenancy, check locks above it, and compute
     // which level this write overrides.
-    let machine: typeof machines.$inferSelect | undefined;
-    let overridesLevel: "org" | "profile" | "machine" = "org";
+    let device: typeof devices.$inferSelect | undefined;
+    let overridesLevel: "org" | "profile" | "device" = "org";
 
-    if (input.scopeType === "machine") {
-      const machineRows = yield* Effect.tryPromise({
-        try: () => db.select().from(machines).where(eq(machines.id, input.scopeId)).limit(1),
+    if (input.scopeType === "device") {
+      const deviceRows = yield* Effect.tryPromise({
+        try: () => db.select().from(devices).where(eq(devices.id, input.scopeId)).limit(1),
         catch: (cause) =>
-          new SettingWriteError({ message: `looking up machine: ${String(cause)}` }),
+          new SettingWriteError({ message: `looking up device: ${String(cause)}` }),
       });
-      machine = machineRows[0];
-      if (!machine || machine.orgId !== input.orgId) {
-        return yield* Effect.fail(new MachineNotFoundError({ machineId: input.scopeId }));
+      device = deviceRows[0];
+      if (!device || device.orgId !== input.orgId) {
+        return yield* Effect.fail(new DeviceNotFoundError({ deviceId: input.scopeId }));
       }
 
-      // Scoped to exactly the org/profile/machine ids in this machine's own
+      // Scoped to exactly the org/profile/device ids in this device's own
       // chain — not every row for this key across every org. `scopeId` is a
       // globally-unique uuid so the unscoped query was correct, but it would
       // pull every tenant's rows for a common key (e.g. "packages") into
       // memory on every write.
-      const machineProfileId = machine.profileId;
+      const deviceProfileId = device.profileId;
       const chain = yield* Effect.tryPromise({
         try: () =>
           withBaseProfile(db, {
             orgId: input.orgId,
-            profileId: machineProfileId,
-            machineId: input.scopeId,
+            profileId: deviceProfileId,
+            deviceId: input.scopeId,
           }),
         catch: (cause) =>
           new SettingWriteError({ message: `reading profile chain: ${String(cause)}` }),
@@ -322,7 +322,7 @@ export const applySettingChange = (
           new SettingWriteError({ message: `reading setting chain: ${String(cause)}` }),
       });
 
-      // A lock on the org's, the base profile's or the profile's row means no machine may
+      // A lock on the org's, the base profile's or the profile's row means no device may
       // override it. The highest lock is reported first: it is the one nothing below could lift.
       const parentScopes: ReadonlyArray<{ scopeType: "org" | "profile"; scopeId: string }> = [
         { scopeType: "org", scopeId: input.orgId },
@@ -347,12 +347,12 @@ export const applySettingChange = (
         );
       }
 
-      // What would this key resolve to without this machine's own row? That
+      // What would this key resolve to without this device's own row? That
       // is the level this write now overrides.
-      const rowsExcludingThisMachine = keyRows.filter(
-        (r) => !(r.scopeType === "machine" && r.scopeId === input.scopeId),
+      const rowsExcludingThisDevice = keyRows.filter(
+        (r) => !(r.scopeType === "device" && r.scopeId === input.scopeId),
       ) as ReadonlyArray<SettingRow>;
-      const resolved = resolveSetting(input.key, rowsExcludingThisMachine, chain);
+      const resolved = resolveSetting(input.key, rowsExcludingThisDevice, chain);
       overridesLevel = resolved?.source ?? "org";
     }
 
@@ -382,14 +382,14 @@ export const applySettingChange = (
     const previous: unknown = existing ? existing.value : null;
 
     // The org and a profile can lock an entry so nothing below them can override it. A
-    // machine-scope write must never be able to set or clear it — that would let the very
+    // device-scope write must never be able to set or clear it — that would let the very
     // override this flag exists to block also toggle it.
     const nextLocked =
-      input.scopeType !== "machine"
+      input.scopeType !== "device"
         ? (input.locked ?? existing?.locked ?? false)
         : (existing?.locked ?? false);
 
-    // Clearing a profile's value: its machines take its base's value again, or the org's when
+    // Clearing a profile's value: its devices take its base's value again, or the org's when
     // the base sets none, so that is the new value they see. Nothing to clear means nothing
     // changed, and nothing is recorded.
     let current: unknown = input.value;
@@ -457,15 +457,15 @@ export const applySettingChange = (
     // --- build + publish the resulting event ---
     const occurredAt = input.occurredAt ?? new Date();
     let event: DomainEvent;
-    if (input.scopeType === "machine") {
-      // Shared with `MachineService.updatePackages` (the machine
+    if (input.scopeType === "device") {
+      // Shared with `DeviceService.updatePackages` (the device
       // package-manifest editor's own real write path — see
       // docs/inheritance.md for why package-manifest entries live in their
-      // own `machinePackages` table rather than as `settingValues` rows)
-      // so both places that ever emit `machine.setting_changed` build it
+      // own `devicePackages` table rather than as `settingValues` rows)
+      // so both places that ever emit `device.setting_changed` build it
       // from the exact same shape and cannot drift apart.
       //
-      // `machineSettingChangedEvent` sets `id`/`recordedAt` to placeholders
+      // `deviceSettingChangedEvent` sets `id`/`recordedAt` to placeholders
       // (real values are stamped by `EventBus.publish`'s `toEventRows` right
       // before insert — see that function's own doc comment), so they're
       // overridden here too to keep `ApplySettingChangeResult.event` — the
@@ -473,8 +473,8 @@ export const applySettingChange = (
       // reaches `publish` — populated the same way the org-scope branch
       // below populates it.
       event = {
-        ...machineSettingChangedEvent({
-          machineId: input.scopeId,
+        ...deviceSettingChangedEvent({
+          deviceId: input.scopeId,
           orgId: input.orgId,
           correlationId: input.correlationId,
           actorType: input.actorType,
@@ -496,7 +496,7 @@ export const applySettingChange = (
         orgId: input.orgId,
         actorType: input.actorType,
         actorId: input.actorId,
-        machineId: null,
+        deviceId: null,
         correlationId: input.correlationId,
         schemaVersion: 1,
         type: "profile.setting_changed",
@@ -510,7 +510,7 @@ export const applySettingChange = (
         orgId: input.orgId,
         actorType: input.actorType,
         actorId: input.actorId,
-        machineId: null,
+        deviceId: null,
         correlationId: input.correlationId,
         schemaVersion: 1,
         type: "org.setting_changed",
@@ -534,7 +534,7 @@ export const applySettingChange = (
       );
 
     // --- A changed vulnerability scan setting reaches agents through the poll, so the poll's
-    // version has to move. Every live machine in the org, in one statement. Skipped when the
+    // version has to move. Every live device in the org, in one statement. Skipped when the
     // value did not change: re-saving the same schedule should not make the fleet re-download
     // its settings. Runs after the event is durably published, so the change is on record
     // whatever happens here.
@@ -546,23 +546,23 @@ export const applySettingChange = (
       yield* Effect.tryPromise({
         try: () =>
           db
-            .update(machines)
-            .set({ desiredStateVersion: sql`${machines.desiredStateVersion} + 1` })
+            .update(devices)
+            .set({ desiredStateVersion: sql`${devices.desiredStateVersion} + 1` })
             .where(
               and(
-                eq(machines.orgId, input.orgId),
-                notInArray(machines.state, ["archived_restorable", "archived_expired"]),
+                eq(devices.orgId, input.orgId),
+                notInArray(devices.state, ["archived_restorable", "archived_expired"]),
               ),
             ),
         catch: (cause) =>
-          new SettingWriteError({ message: `notifying machines of the change: ${String(cause)}` }),
+          new SettingWriteError({ message: `notifying devices of the change: ${String(cause)}` }),
       });
     }
 
     // --- Disabling terminates live sessions, not merely
     // refuses new ones. Only a true → false transition matters
     // here — enabling, or a no-op re-save of an already-disabled value,
-    // never needs to end anything. `terminateSessionsForMachine` itself is
+    // never needs to end anything. `terminateSessionsForDevice` itself is
     // idempotent (ends only currently-open sessions), so an imprecise
     // "previous" read (see below) can at worst cause a harmless extra call,
     // never a missed one. Runs after the `*.setting_changed` event above is
@@ -574,7 +574,7 @@ export const applySettingChange = (
     // person may well be using one and not the other. Termination is scoped to the
     // method that was actually turned off: disabling the web terminal must not drop a
     // live file session (or an SSH one), which is what an unfiltered
-    // `terminateSessionsForMachine` here used to do.
+    // `terminateSessionsForDevice` here used to do.
     if (input.key === ACCESS_METHODS_ENABLED_KEY) {
       const newlyDisabled: { method: SessionRowMethod; reason: string }[] = [];
       if (webTerminalEnabledOf(previous) && !webTerminalEnabledOf(reachedValue)) {
@@ -600,9 +600,9 @@ export const applySettingChange = (
             newlyDisabled,
             (disabled) =>
               tunnelServer
-                .terminateSessionsForMachine({
+                .terminateSessionsForDevice({
                   orgId: input.orgId,
-                  machineId: targetMachineId,
+                  deviceId: targetMachineId,
                   reason: disabled.reason,
                   methods: [disabled.method],
                 })
@@ -615,14 +615,14 @@ export const applySettingChange = (
             { discard: true },
           );
 
-        if (input.scopeType === "machine") {
+        if (input.scopeType === "device") {
           yield* terminate(input.scopeId);
         } else {
-          // Org or profile edit: every machine this write reaches WITHOUT a row of its own
+          // Org or profile edit: every device this write reaches WITHOUT a row of its own
           // below it inherits the new value. For a profile edit that is the profile's
-          // machines, and the machines on each profile that extends it and has no row for
-          // this key. For an org edit it is every machine whose profile (if any) and that
-          // profile's base (if any) have no row for this key either. A machine with its own
+          // devices, and the devices on each profile that extends it and has no row for
+          // this key. For an org edit it is every device whose profile (if any) and that
+          // profile's base (if any) have no row for this key either. A device with its own
           // override is unaffected: its own row still wins resolution regardless of what
           // changed above it.
           const profilesWithRow = (yield* Effect.tryPromise({
@@ -668,32 +668,32 @@ export const applySettingChange = (
                     .map((p) => p.id),
                 ]
               : [];
-          const orgMachines = yield* Effect.tryPromise({
+          const orgDevices = yield* Effect.tryPromise({
             try: () =>
               db
-                .select({ id: machines.id })
-                .from(machines)
+                .select({ id: devices.id })
+                .from(devices)
                 .where(
                   input.scopeType === "profile"
                     ? and(
-                        eq(machines.orgId, input.orgId),
-                        inArray(machines.profileId, reachedProfileIds),
+                        eq(devices.orgId, input.orgId),
+                        inArray(devices.profileId, reachedProfileIds),
                       )
                     : shieldingProfileIds.length > 0
                       ? and(
-                          eq(machines.orgId, input.orgId),
+                          eq(devices.orgId, input.orgId),
                           or(
-                            isNull(machines.profileId),
-                            notInArray(machines.profileId, shieldingProfileIds),
+                            isNull(devices.profileId),
+                            notInArray(devices.profileId, shieldingProfileIds),
                           ),
                         )
-                      : eq(machines.orgId, input.orgId),
+                      : eq(devices.orgId, input.orgId),
                 ),
             catch: (cause) =>
-              new SettingWriteError({ message: `listing affected machines: ${String(cause)}` }),
+              new SettingWriteError({ message: `listing affected devices: ${String(cause)}` }),
           });
 
-          if (orgMachines.length > 0) {
+          if (orgDevices.length > 0) {
             const overrideRows = yield* Effect.tryPromise({
               try: () =>
                 db
@@ -701,19 +701,19 @@ export const applySettingChange = (
                   .from(settingValues)
                   .where(
                     and(
-                      eq(settingValues.scopeType, "machine"),
+                      eq(settingValues.scopeType, "device"),
                       eq(settingValues.key, input.key),
                       inArray(
                         settingValues.scopeId,
-                        orgMachines.map((m) => m.id),
+                        orgDevices.map((m) => m.id),
                       ),
                     ),
                   ),
               catch: (cause) =>
-                new SettingWriteError({ message: `listing machine overrides: ${String(cause)}` }),
+                new SettingWriteError({ message: `listing device overrides: ${String(cause)}` }),
             });
             const overridden = new Set(overrideRows.map((r) => r.scopeId));
-            const affected = orgMachines.filter((m) => !overridden.has(m.id));
+            const affected = orgDevices.filter((m) => !overridden.has(m.id));
 
             yield* Effect.forEach(affected, (m) => terminate(m.id), { concurrency: 5 });
           }

@@ -125,7 +125,7 @@ export function ProfileDetailPage() {
       )}
       {archived && (
         <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          Archived. No new machine can use it. The {profile.machineCount} machine(s) on it keep its
+          Archived. No new device can use it. The {profile.deviceCount} device(s) on it keep its
           settings until an admin moves them.
         </p>
       )}
@@ -134,17 +134,17 @@ export function ProfileDetailPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>New machines</CardTitle>
+          <CardTitle>New devices</CardTitle>
           <CardDescription>
-            Used when a machine is created. A starting value fills in the Add machine form, and the
-            person can change it. A locked value is the same on every machine on this profile.
-            Editing these never changes a machine that already exists.
+            Used when a device is created. A starting value fills in the Add device form, and the
+            person can change it. A locked value is the same on every device on this profile.
+            Editing these never changes a device that already exists.
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm">
           {creationFieldsSummary(profile) === "—" ? (
             <span className="text-muted-foreground">
-              None. The Add machine form asks for the provider, region, size and image.
+              None. The Add device form asks for the provider, region, size and image.
             </span>
           ) : (
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5">
@@ -179,9 +179,9 @@ export function ProfileDetailPage() {
         <CardHeader>
           <CardTitle>Settings</CardTitle>
           <CardDescription>
-            What the profile does not set, its machines take from{" "}
+            What the profile does not set, its devices take from{" "}
             {profile.baseProfileName ? `its base, ${profile.baseProfileName}, or ` : ""}the org. A
-            locked setting cannot be overridden on a machine.
+            locked setting cannot be overridden on a device.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col">
@@ -222,7 +222,7 @@ export function ProfileDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Archive "{profile.name}"?</AlertDialogTitle>
             <AlertDialogDescription>
-              No new machine can use it. The {profile.machineCount} machine(s) on it keep its
+              No new device can use it. The {profile.deviceCount} device(s) on it keep its
               settings. A profile cannot be unarchived.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -356,7 +356,7 @@ function SettingDialog({
     if (spec.key === "logging_tier") setTier(own?.value === 2 ? 2 : 1);
     if (spec.key === "admin_access_elevation_ttl_minutes")
       setMinutes(typeof own?.value === "number" ? String(own.value) : "60");
-    if (spec.key === "machine.accessMethodsEnabled")
+    if (spec.key === "device.accessMethodsEnabled")
       setAccess({ ...DEFAULT_ACCESS, ...((own?.value ?? {}) as Partial<AccessMethodsEnabled>) });
   }, [spec, own]);
 
@@ -366,7 +366,7 @@ function SettingDialog({
         return tier;
       case "admin_access_elevation_ttl_minutes":
         return Number(minutes);
-      case "machine.accessMethodsEnabled":
+      case "device.accessMethodsEnabled":
         return access;
     }
   };
@@ -423,7 +423,7 @@ function SettingDialog({
               />
             </div>
           )}
-          {spec?.key === "machine.accessMethodsEnabled" && (
+          {spec?.key === "device.accessMethodsEnabled" && (
             <div className="flex flex-col gap-2">
               {ACCESS_METHOD_KEYS.map((key) => (
                 <Label key={key} className="flex items-center gap-2 text-sm font-normal">
@@ -437,13 +437,13 @@ function SettingDialog({
                 </Label>
               ))}
               <span className="text-xs text-muted-foreground">
-                Turning one off ends its open sessions on every machine this reaches.
+                Turning one off ends its open sessions on every device this reaches.
               </span>
             </div>
           )}
           <Label className="mt-2 flex items-center gap-2 text-sm font-normal">
             <Checkbox checked={locked} onCheckedChange={(checked) => setLocked(checked === true)} />
-            Locked: a machine on this profile cannot override it
+            Locked: a device on this profile cannot override it
           </Label>
           {save.isError && <p className="text-sm text-destructive">{save.error.message}</p>}
         </div>
@@ -470,7 +470,7 @@ function SettingDialog({
 const NO_BASE = "none";
 
 /**
- * The profile this one extends. Its machines take the base's settings, packages and creation
+ * The profile this one extends. Its devices take the base's settings, packages and creation
  * fields, unless this profile sets its own. A base lock binds this profile too. One level only:
  * a base cannot extend another, so the list offers only profiles that extend nothing.
  */

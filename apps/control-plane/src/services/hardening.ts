@@ -1,7 +1,7 @@
 import { HARDENING_STAMP_PATH } from "@cloudable/contracts";
 
 /**
- * The security baseline every new Azure machine boots with.
+ * The security baseline every new Azure device boots with.
  *
  * A subset of the CIS Ubuntu Linux Benchmark, Level 1 (Server), applied by cloud-init
  * at first boot, with each deliberate deviation listed in `HARDENING_EXCEPTIONS` and in
@@ -9,7 +9,7 @@ import { HARDENING_STAMP_PATH } from "@cloudable/contracts";
  * numbering differs between the 22.04 and 24.04 benchmark versions.
  *
  * Applied at provisioning only. cloud-init's `scripts-user` is per-instance, so an
- * existing machine is never touched (invariant 10) and a reboot never re-runs it. A
+ * existing device is never touched (invariant 10) and a reboot never re-runs it. A
  * reimage or restore builds a new instance and therefore applies the baseline again.
  *
  * The script runs as its own process, not inline, for two reasons: `set -e` is silently
@@ -17,7 +17,7 @@ import { HARDENING_STAMP_PATH } from "@cloudable/contracts";
  * and the script on disk is itself evidence of what was applied.
  *
  * The version stamp is written only after every control has been read back and matches.
- * A failed baseline leaves no stamp, the machine boots anyway so it stays visible and
+ * A failed baseline leaves no stamp, the device boots anyway so it stays visible and
  * remediable, and the agent reports "none".
  */
 
@@ -26,7 +26,7 @@ export const HARDENING_BASELINE = "cis-ubuntu-l1-v2";
 
 export { HARDENING_STAMP_PATH };
 
-/** Where the baseline script lands on the machine, for anyone auditing what ran. */
+/** Where the baseline script lands on the device, for anyone auditing what ran. */
 export const HARDENING_SCRIPT_PATH = "/usr/local/sbin/cloudable-harden";
 
 export interface HardeningException {
@@ -75,9 +75,9 @@ export const HARDENING_EXCEPTIONS: readonly HardeningException[] = [
   {
     id: "passwordless-sudo",
     control: "sudo requires authentication",
-    deviation: "The machine's OS user keeps passwordless sudo.",
+    deviation: "The device's OS user keeps passwordless sudo.",
     reason:
-      "No machine account has a password: sign-in is by short-lived certificate, so there is nothing to type.",
+      "No device account has a password: sign-in is by short-lived certificate, so there is nothing to type.",
   },
   {
     id: "password-policy",
@@ -89,15 +89,15 @@ export const HARDENING_EXCEPTIONS: readonly HardeningException[] = [
   {
     id: "cron-restriction",
     control: "cron and at are restricted to authorized users",
-    deviation: "The machine's user may schedule jobs.",
-    reason: "Scheduled jobs are an ordinary part of a person's workflow on their own machine.",
+    deviation: "The device's user may schedule jobs.",
+    reason: "Scheduled jobs are an ordinary part of a person's workflow on their own device.",
   },
   {
     id: "default-umask",
     control: "Default user umask is 027 or more restrictive",
     deviation: "The distro default is kept.",
     reason:
-      "One person owns each machine, and a stricter umask breaks files shared with containers and service users.",
+      "One person owns each device, and a stricter umask breaks files shared with containers and service users.",
   },
   {
     id: "bootloader-password",
@@ -118,14 +118,14 @@ export const HARDENING_EXCEPTIONS: readonly HardeningException[] = [
     control: "A host firewall is active with a default deny policy",
     deviation: "No host firewall is configured.",
     reason:
-      "No inbound access reaches a machine by design: the machines subnet's network security group denies all inbound traffic, agents poll and tunnels are outbound. A host firewall would also interfere with Docker's own rules.",
+      "No inbound access reaches a device by design: the devices subnet's network security group denies all inbound traffic, agents poll and tunnels are outbound. A host firewall would also interfere with Docker's own rules.",
   },
   {
     id: "home-nodev",
     control: "/home is mounted with nodev",
     deviation: "/home, the persistent data disk, is mounted without nodev.",
     reason:
-      "Not yet applied to the mount Cloudable writes. Creating a device file needs root, which the owner already has through sudo, so the option adds little on a single-owner machine.",
+      "Not yet applied to the mount Cloudable writes. Creating a device file needs root, which the owner already has through sudo, so the option adds little on a single-owner device.",
   },
 ];
 
@@ -135,7 +135,7 @@ const DISABLED_MODULES = ["cramfs", "freevxfs", "hfs", "hfsplus", "jffs2", "usb-
 /**
  * Services masked only when the image already ships them. On the stock Canonical images
  * none are present, so this is a guard, not a removal: nothing is ever uninstalled
- * (invariant 4), and a person who installs one later does so on a machine where it was
+ * (invariant 4), and a person who installs one later does so on a device where it was
  * never masked.
  */
 const MASKED_IF_PRESENT = [
@@ -248,7 +248,7 @@ EOF
   chmod 600 /etc/ssh/sshd_config /etc/ssh/sshd_config.d/00-cloudable-hardening.conf
   # "sshd -t" refuses to run without its privilege separation directory, whatever the
   # config says. Ubuntu 24.04 socket-activates sshd, so on first boot nothing has created
-  # it yet: found live, every Azure machine dropped the whole baseline on this line.
+  # it yet: found live, every Azure device dropped the whole baseline on this line.
   # systemd's own unit creates the same directory with the same mode.
   install -d -m 0755 /run/sshd
   if ! sshd -t; then
@@ -344,8 +344,8 @@ echo "cloudable-harden: baseline $BASELINE applied"
 
 /**
  * The cloud-init fragment: writes the script, runs it, and carries on whether or not it
- * succeeded. The agent and tunnel daemon must come up either way, because a machine that
- * cannot report is a machine nobody can see or fix.
+ * succeeded. The agent and tunnel daemon must come up either way, because a device that
+ * cannot report is a device nobody can see or fix.
  */
 export function hardeningSection(): string {
   return `mkdir -p "$(dirname ${HARDENING_SCRIPT_PATH})"
@@ -353,6 +353,6 @@ cat > ${HARDENING_SCRIPT_PATH} <<'CLOUDABLE_HARDEN_EOF'
 ${HARDEN_SCRIPT}CLOUDABLE_HARDEN_EOF
 chmod 700 ${HARDENING_SCRIPT_PATH}
 if ! ${HARDENING_SCRIPT_PATH}; then
-  echo "cloudable: baseline hardening FAILED - continuing without it; the machine will report no baseline" >&2
+  echo "cloudable: baseline hardening FAILED - continuing without it; the device will report no baseline" >&2
 fi`;
 }

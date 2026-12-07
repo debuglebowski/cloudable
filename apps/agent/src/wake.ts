@@ -7,7 +7,7 @@
  * `poll-report-loop.ts`, which wires `connectWake`'s `onPullNow` into the
  * sleep between cycles).
  *
- * The agent dials out — no inbound access to a machine ever;
+ * The agent dials out — no inbound access to a device ever;
  * the control plane accepts this connection, it never opens one — with the
  * cached bearer token. On any drop — server restart, network blip, the
  * bearer session it authenticated with expiring — this reconnects with the

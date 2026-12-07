@@ -1,16 +1,16 @@
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "@effect/platform";
 import { Schema } from "effect";
-import { MachineNotFoundError, MachineNotRunningError } from "../../domain/machine/errors";
+import { DeviceNotFoundError, DeviceNotRunningError } from "../../domain/device/errors";
 import { CurrentUserAuthentication } from "../middleware/auth";
 
 /**
- * `POST /api/v1/machines/:machineId/restart` — reboots a running machine's underlying
- * compute in place. See `apps/control-plane/src/domain/machine/restart.ts` for the
- * actual `ProvisioningService.restart()` + `machine.stopped`/`machine.started` event
+ * `POST /api/v1/devices/:deviceId/restart` — reboots a running device's underlying
+ * compute in place. See `apps/control-plane/src/domain/device/restart.ts` for the
+ * actual `ProvisioningService.restart()` + `device.stopped`/`device.started` event
  * pair this endpoint drives.
  */
 export const RestartResponse = Schema.Struct({
-  machineId: Schema.String,
+  deviceId: Schema.String,
   state: Schema.Literal("running"),
   restartedAt: Schema.String,
 });
@@ -18,10 +18,10 @@ export const RestartResponse = Schema.Struct({
 export const RestartGroup = HttpApiGroup.make("restart")
   .add(
     HttpApiEndpoint.post(
-      "restartMachine",
-    )`/api/v1/machines/${HttpApiSchema.param("machineId", Schema.String)}/restart`
+      "restartDevice",
+    )`/api/v1/devices/${HttpApiSchema.param("deviceId", Schema.String)}/restart`
       .addSuccess(RestartResponse)
-      .addError(MachineNotFoundError, { status: 404 })
-      .addError(MachineNotRunningError, { status: 409 }),
+      .addError(DeviceNotFoundError, { status: 404 })
+      .addError(DeviceNotRunningError, { status: 409 }),
   )
   .middleware(CurrentUserAuthentication);

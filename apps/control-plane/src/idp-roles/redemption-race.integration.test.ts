@@ -175,7 +175,7 @@ describe.skipIf(!reachable)("CLI sign-in code redemption racing a revocation", (
     call("POST", "/api/v1/access/certificates", {
       code,
       osUser: "cloudable",
-      machineScope: "all",
+      deviceScope: "all",
       publicKeyBase64: crypto
         .generateKeyPairSync("ed25519")
         .publicKey.export({ format: "der", type: "spki" })

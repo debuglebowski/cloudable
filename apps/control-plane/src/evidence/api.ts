@@ -6,7 +6,7 @@ import { CurrentUserAuthentication } from "../http/middleware/auth";
  * Wire schema for the normalised evidence projection. Kept in
  * lockstep with `./projection.ts`'s `EvidenceRecord`/
  * `EvidenceExtensions` TypeScript shapes by hand — there's exactly one of
- * each in this unit, so a codegen step would be more machinery than the
+ * each in this unit, so a codegen step would be more devicery than the
  * duplication it removes.
  */
 const ActorSchema = Schema.Struct({
@@ -30,7 +30,7 @@ export const EvidenceRecordSchema = Schema.Struct({
   recordedAt: Schema.String,
   orgId: Schema.String,
   actor: ActorSchema,
-  machineId: Schema.NullOr(Schema.String),
+  deviceId: Schema.NullOr(Schema.String),
   correlationId: Schema.String,
   summary: Schema.String,
   extensions: Schema.optional(EvidenceExtensionsSchema),
@@ -45,16 +45,16 @@ export const EvidencePageSchema = Schema.Struct({
 });
 
 /**
- * `machineId` narrows the page to one machine's own events. It exists because
- * the console's per-machine Activity view previously fetched an org-wide page
- * and filtered it in the browser, which on a multi-machine org showed an
- * arbitrary slice of that machine's history — most of any org-wide page belongs
- * to other machines. Filtering belongs on the side that has every row.
+ * `deviceId` narrows the page to one device's own events. It exists because
+ * the console's per-device Activity view previously fetched an org-wide page
+ * and filtered it in the browser, which on a multi-device org showed an
+ * arbitrary slice of that device's history — most of any org-wide page belongs
+ * to other devices. Filtering belongs on the side that has every row.
  */
 export const EvidenceQueryParams = Schema.Struct({
   cursor: Schema.optional(Schema.String),
   limit: Schema.optional(Schema.NumberFromString),
-  machineId: Schema.optional(Schema.String),
+  deviceId: Schema.optional(Schema.String),
 });
 
 export const EvidenceGroup = HttpApiGroup.make("evidence")

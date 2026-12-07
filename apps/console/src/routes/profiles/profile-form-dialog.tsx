@@ -1,4 +1,4 @@
-import type { MachineProvider, ProfileSummary } from "@cloudable/contracts";
+import type { DeviceProvider, ProfileSummary } from "@cloudable/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 
@@ -28,7 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 export interface ProfileFormValues {
   name: string;
   description: string | null;
-  provider: MachineProvider | null;
+  provider: DeviceProvider | null;
   region: string | null;
   sizeSku: string | null;
   image: string | null;
@@ -42,7 +42,7 @@ export interface ProfileFormValues {
 
 const ANY = "any";
 const NO_BASE = "none";
-const PROVIDERS: MachineProvider[] = ["azure", "docker", "fake"];
+const PROVIDERS: DeviceProvider[] = ["azure", "docker", "fake"];
 
 type Locks = Pick<
   ProfileFormValues,
@@ -59,9 +59,9 @@ const blankToNull = (value: string) => (value.trim() === "" ? null : value.trim(
 
 /**
  * Creates a profile, or edits one. Provider, region, size and image are optional: what the
- * profile leaves blank, the Add machine form asks for. Each set field is a starting value the
- * person can change, unless it is locked. A locked field is the same on every machine on the
- * profile, so the server refuses to lock one a machine on it does not have.
+ * profile leaves blank, the Add device form asks for. Each set field is a starting value the
+ * person can change, unless it is locked. A locked field is the same on every device on the
+ * profile, so the server refuses to lock one a device on it does not have.
  */
 export function ProfileFormDialog({
   open,
@@ -111,7 +111,7 @@ export function ProfileFormDialog({
     );
   }, [open, profile]);
 
-  const providerValue = provider === ANY ? null : (provider as MachineProvider);
+  const providerValue = provider === ANY ? null : (provider as DeviceProvider);
   const regionValue = provider === "azure" ? blankToNull(region) : null;
   const sizeValue = blankToNull(sizeSku);
   const imageValue = blankToNull(image);
@@ -167,7 +167,7 @@ export function ProfileFormDialog({
         <DialogHeader>
           <DialogTitle>{profile ? `Edit "${profile.name}"` : "New profile"}</DialogTitle>
           <DialogDescription>
-            Machines on a profile take its settings and packages, unless they override them.
+            Devices on a profile take its settings and packages, unless they override them.
           </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-3" onSubmit={submit}>
@@ -215,10 +215,10 @@ export function ProfileFormDialog({
           )}
 
           <div className="mt-2 flex flex-col gap-1">
-            <span className="text-sm font-medium">New machines</span>
+            <span className="text-sm font-medium">New devices</span>
             <span className="text-xs text-muted-foreground">
-              Optional. A value here fills in the Add machine form, and the person can change it.
-              Lock it to make it the same on every machine on this profile. A machine never changes
+              Optional. A value here fills in the Add device form, and the person can change it.
+              Lock it to make it the same on every device on this profile. A device never changes
               when you edit these.
             </span>
           </div>

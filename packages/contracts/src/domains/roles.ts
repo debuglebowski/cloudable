@@ -8,12 +8,12 @@
  *
  * The full rule set is in `docs/access.md` ("Roles"). In short:
  *
- * - A member sees and works on their own machines only. They cannot create a machine.
- * - An admin runs the org: people, settings, integrations, audit, archive, and creating a machine
- *   for a person. An admin has no live access (terminal, files, SSH) to someone else's machine.
+ * - A member sees and works on their own devices only. They cannot create a device.
+ * - An admin runs the org: people, settings, integrations, audit, archive, and creating a device
+ *   for a person. An admin has no live access (terminal, files, SSH) to someone else's device.
  * - An approver is a flag on top of either role (`people.approver`). Approvers and admins decide
  *   approval requests, but nobody decides a request they made, one about themselves, or one about
- *   a machine they own. A change to approval settings needs an approver specifically.
+ *   a device they own. A change to approval settings needs an approver specifically.
  *
  * The control plane enforces all of it on every request. The console only hides what a person
  * cannot use.
@@ -36,24 +36,24 @@ export const canAdminister = (subject: RoleSubject): boolean => isAdminRole(subj
 export const canDecideApprovals = (subject: RoleSubject): boolean =>
   subject.approver || isAdminRole(subject.role);
 
-/** Seeing a machine at all: its owner, or an admin. */
-export const canSeeMachine = (
+/** Seeing a device at all: its owner, or an admin. */
+export const canSeeDevice = (
   subject: RoleSubject,
-  machine: { ownerPersonId: string | null },
-): boolean => isAdminRole(subject.role) || machine.ownerPersonId === subject.personId;
+  device: { ownerPersonId: string | null },
+): boolean => isAdminRole(subject.role) || device.ownerPersonId === subject.personId;
 
 /**
- * What can be done to a machine once it can be seen.
+ * What can be done to a device once it can be seen.
  *
- * - `connect`: terminal, files, SSH. The owner only. Never an admin on someone else's machine, and
- *   never anyone on a machine with no owner.
- * - `archive`: the owner only. An admin archives someone else's machine by offboarding them.
+ * - `connect`: terminal, files, SSH. The owner only. Never an admin on someone else's device, and
+ *   never anyone on a device with no owner.
+ * - `archive`: the owner only. An admin archives someone else's device by offboarding them.
  * - `restart`, `upgrade`, `snapshot`, `packages`, `resize`, `power`: the owner or an admin. Every
- *   one is recorded. A resize also waits for a `machine_resize` approval. `power` is stop and
+ *   one is recorded. A resize also waits for a `device_resize` approval. `power` is stop and
  *   start, with no approval: stopping saves money, starting brings back what was approved.
- * - `editManifest`: what packages a machine may have is configuration, so admin only.
+ * - `editManifest`: what packages a device may have is configuration, so admin only.
  */
-export type MachineAction =
+export type DeviceAction =
   | "connect"
   | "archive"
   | "restart"
@@ -64,12 +64,12 @@ export type MachineAction =
   | "power"
   | "editManifest";
 
-export const canActOnMachine = (
+export const canActOnDevice = (
   subject: RoleSubject,
-  machine: { ownerPersonId: string | null },
-  action: MachineAction,
+  device: { ownerPersonId: string | null },
+  action: DeviceAction,
 ): boolean => {
-  const isOwner = machine.ownerPersonId !== null && machine.ownerPersonId === subject.personId;
+  const isOwner = device.ownerPersonId !== null && device.ownerPersonId === subject.personId;
   const isAdmin = isAdminRole(subject.role);
   switch (action) {
     case "connect":

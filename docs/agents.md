@@ -1,6 +1,6 @@
 # Agents
 
-Two separate daemons run on a Cloudable machine. Different trust levels,
+Two separate daemons run on a Cloudable device. Different trust levels,
 different failure domains. This doc covers the **control agent**
 in full — it's this repo's `apps/agent` — and the **tunnel daemon** at a
 high level only; nothing in `apps/agent` implements it.
@@ -34,7 +34,7 @@ with two operations, both on opaque strings:
 interface AttestationMethod {
   readonly method: "join_token" | "managed_identity";
   issueCredential(claim: CredentialClaim): Effect<string, AttestationError>;
-  verifyCredential(credential: string): Effect<MachineIdentity, AttestationError>;
+  verifyCredential(credential: string): Effect<DeviceIdentity, AttestationError>;
 }
 ```
 
@@ -42,14 +42,14 @@ interface AttestationMethod {
 here — not a fallback — used by local development, testing, and
 bare metal (bare metal is another provider implementation, not a special
 case: it has no IMDS to hand it a managed-identity token, so it attests the
-same way a dev machine does). A join token is a pre-shared secret an org
-admin generates and gives to a machine at boot; the agent reads it from the
+same way a dev device does). A join token is a pre-shared secret an org
+admin generates and gives to a device at boot; the agent reads it from the
 `MACHINE_TOKEN` env var.
 
 A join token is a self-contained, HMAC-signed opaque string —
 `jt.<base64url payload>.<base64url signature>` — verified with a server
 secret (`JOIN_TOKEN_SECRET`, defaulting to a dev-only value like the rest of
-this build's config). It carries `{orgId, machineId}` directly, so
+this build's config). It carries `{orgId, deviceId}` directly, so
 verification never needs a database round trip and this unit didn't need to
 add a token-storage migration to `packages/schema` (owned elsewhere).
 **Tradeoff:** an individual leaked token can't be revoked — only rotating
@@ -73,7 +73,7 @@ turns that into a 401 (`AttestRejected`) and always emits
 types the control plane emits itself rather than deriving from agent-
 reported state, because the control plane is the party doing the
 rejecting. A credential that verifies cryptographically but names a
-machine that doesn't exist, belongs to a different org, or is archived is
+device that doesn't exist, belongs to a different org, or is archived is
 rejected the same way, for the same reason: the signature only proves the
 *credential* is genuine, not that acting on its claim is still valid.
 
@@ -92,7 +92,7 @@ separate, short-lived **bearer token** (`AgentSessionToken.ts`, 15 minutes
 by default, `AGENT_SESSION_TTL_SECONDS`) that the agent caches and sends as
 `Authorization: Bearer <token>` on every `/poll` and `/report` call. This is
 deliberately a different mechanism from `AttestationMethod`: *which
-credential proved the machine's identity* is pluggable (join token today,
+credential proved the device's identity* is pluggable (join token today,
 managed identity later); *how long the resulting session lasts and how
 it's carried* is not, and only ever needs one implementation. Same
 self-contained-HMAC-string design as join tokens, for the same reason (no
@@ -108,15 +108,15 @@ One `HttpApiGroup` (`agent-protocol`, `/api/v1/agent/*`):
 
 | Operation | Method | Notes |
 |---|---|---|
-| Attest | `POST /attest` | Credential → machine identity → bearer token. Rejects with 401 + `agent.attestation_failed`, never a crash. |
+| Attest | `POST /attest` | Credential → device identity → bearer token. Rejects with 401 + `agent.attestation_failed`, never a crash. |
 | Poll | `GET /poll` | Desired state. `If-None-Match` / `ETag`; `304` when unchanged. |
 | Report | `POST /report` | Observed state, plus the outcome of any actions it performed. |
 | Wake | `GET /wake` (websocket) | Optional fast path, CP → agent. See below. |
 
 **Poll** returns `{version, packages, settings, pendingActions}`. `version` is
-the machine's `desiredStateVersion`, so an unchanged poll costs a `304` with no
+the device's `desiredStateVersion`, so an unchanged poll costs a `304` with no
 body; it is bumped in the same transaction that records an action, which is what
-makes the `304` safe. `packages` is what the machine is *allowed* to have.
+makes the `304` safe. `packages` is what the device is *allowed* to have.
 `pendingActions` is the work to do, and collecting it is a write — the same
 `UPDATE ... RETURNING` claims and returns the rows, so two polls racing cannot
 hand the same install out twice. An action for a `nix:` package also carries
@@ -129,43 +129,43 @@ with its hash; with scope `os_and_tools` also the cargo-auditable build and the 
 `nix` (`{ snapshot }`) is present while the org has a nixpkgs snapshot set, so the agent knows what
 *Ensure latest version* means for a `nix:` package. The agent validates every field before acting on it,
 because it acts as root. Changing one of those settings bumps `desiredStateVersion` for every
-live machine in the org, so the `304` stops and the agent reads the new value. The ETag is the
+live device in the org, so the `304` stops and the agent reads the new value. The ETag is the
 version with the bundled scanner's version appended (`"12+scanner-0.75.0"`) when the image carries
-one, and the scan tools' versions after it (`+cargo-auditable-0.7.7+vulnix-1.12.5`), so a control plane that ships a different scanner gives every machine one fresh answer
+one, and the scan tools' versions after it (`+cargo-auditable-0.7.7+vulnix-1.12.5`), so a control plane that ships a different scanner gives every device one fresh answer
 carrying the new release. An agent keeps the last settings it was given and keeps acting on them
 across `304`s.
 
-**Report** persists `machines.last_verified_at` and derives events
+**Report** persists `devices.last_verified_at` and derives events
 *server-side* from the observed-state diff — the agent never submits audit
-events: a user with root on their own machine
+events: a user with root on their own device
 could otherwise author their own audit history, and they're exactly the
 person the compliance checks exist to catch. Today that derivation is
 intentionally simple:
 
-- `last_verified_at` was `NULL` → `machine.first_seen`.
-- A `scanner` field (the vulnerability scanner as installed on the machine) that differs from
-  what was last stored → `machine.scanner_installed`, with the previous version. The agent never
+- `last_verified_at` was `NULL` → `device.first_seen`.
+- A `scanner` field (the vulnerability scanner as installed on the device) that differs from
+  what was last stored → `device.scanner_installed`, with the previous version. The agent never
   says "I installed it"; it reports what is on disk and the control plane notices the change.
-- A `scanTools` field (cargo-auditable and vulnix as found) → one `machine.scanner_installed` per
-  tool whose version differs from `machines.scan_tools`, named in the event's `scanner` field.
+- A `scanTools` field (cargo-auditable and vulnix as found) → one `device.scanner_installed` per
+  tool whose version differs from `devices.scan_tools`, named in the event's `scanner` field.
 - A `vulnerabilityScan` field (the result of a finished scan) → the scan, its findings and a
-  `machine.vulnerability_scan_completed` or `_failed` event, all in one transaction. The agent
+  `device.vulnerability_scan_completed` or `_failed` event, all in one transaction. The agent
   keeps a result until a report is acknowledged and sends it again if it was not, and `scanId`
   makes the repeat harmless. If the control plane cannot store it, the report fails so the agent
   sends it again. See `docs/vulnerability-scanning.md`.
 - `installedPackages` holds apt packages by bare name, plus global npm, pipx and cargo tools as
-  `npm:<name>`, `pipx:<name>`, `cargo:<name>`. The agent asks those managers as the machine's own
+  `npm:<name>`, `pipx:<name>`, `cargo:<name>`. The agent asks those managers as the device's own
   user (`runuser`, through that user's shell setup, bounded by `timeout`), at most every five
   minutes. `manuallyInstalledPackages` is `apt-mark showmanual`. See `docs/inheritance.md`.
 - `availablePackageVersions` is the version the package repository offers for each allowed apt
   package, from one `apt-cache policy` call. The agent never runs `apt-get update` for it. It
-  reads the package lists the machine already has. After storing the report, the control plane
-  queues any install an Ensure setting needs (`MachineService.ensurePackages`). An older agent
-  does not send this field. Its machine gets missing Ensure packages installed, but no Ensure
+  reads the package lists the device already has. After storing the report, the control plane
+  queues any install an Ensure setting needs (`DeviceService.ensurePackages`). An older agent
+  does not send this field. Its device gets missing Ensure packages installed, but no Ensure
   latest version updates.
 - Otherwise, an **in-memory**, per-process diff of `installedPackages` /
   `openPorts` / `configState.runningAccessMethods` against the previous
-  report → `machine.state_reported` if anything changed, nothing if it
+  report → `device.state_reported` if anything changed, nothing if it
   didn't (a no-op reconcile is not an event).
   `configState` is the "config state" half of "installed packages and
   config state": narrow and cheap-to-observe today — just
@@ -175,7 +175,7 @@ intentionally simple:
 
 That in-memory cache is a deliberate, documented stand-in, not the final
 design: it resets on every control-plane restart (so one spurious
-`machine.state_reported` per machine can follow a deploy — an accepted,
+`device.state_reported` per device can follow a deploy — an accepted,
 documented false positive) and only holds for a single process (multiple
 control-plane replicas would each keep their own). Diffing against
 *persisted* last-observed state needs a `packages/schema` column this unit
@@ -195,16 +195,16 @@ port, no raw `Bun.serve({websocket})` alongside the Effect router.
 The route bearer-authenticates the upgrade the same way as `/poll`/`/report`
 (but only once, at the upgrade — this channel never carries another message
 from the agent to re-verify against), then registers the socket in an
-in-memory `WakeRegistry` keyed by `machineId` and blocks that route's own
+in-memory `WakeRegistry` keyed by `deviceId` and blocks that route's own
 fiber until the connection closes, at which point it unregisters. A second
-connection for the same machine (a reconnect) replaces the first and
+connection for the same device (a reconnect) replaces the first and
 actively closes the one it displaces, rather than leaking it.
-`WakeRegistry.wake(machineId)` sends exactly `{"type":"pull_now"}` — the
+`WakeRegistry.wake(deviceId)` sends exactly `{"type":"pull_now"}` — the
 wire contract in `WakeMessage`
 (`packages/contracts/src/domains/agent-protocol.ts`) — to whichever socket
-is currently registered for that machine, and reports back whether one was
+is currently registered for that device, and reports back whether one was
 found; nothing in this build calls it yet (poll's own desired state is
-still a stub, so there's nothing yet to notify a machine about), so the
+still a stub, so there's nothing yet to notify a device about), so the
 channel is wired end-to-end but currently idle.
 
 `apps/agent/src/wake.ts`'s `connectWake` is the agent side: it dials out
@@ -212,22 +212,22 @@ channel is wired end-to-end but currently idle.
 agent already opened) with the cached bearer token, and reconnects with
 the same full-jitter backoff as the poll/report loop on any drop.
 `poll-report-loop.ts` wires its `onPullNow` callback into the sleep
-between cycles, so a wake short-circuits the wait instead of the machine
+between cycles, so a wake short-circuits the wait instead of the device
 sitting out its full ~30s interval — the agent still finds out *what*
 changed via the next `poll`, same as before.
 
 **In-memory, per-process, single-replica only** — like `AgentSessionToken`'s
 signing secret and `agent-protocol.ts`'s `lastObserved` diff cache,
-`WakeRegistry` lives in one control-plane process. A machine's wake socket
+`WakeRegistry` lives in one control-plane process. A device's wake socket
 only exists on whichever replica it happened to connect to; a `wake()` call
 handled by a *different* replica finds nothing registered and reports "not
-delivered," even though the machine is connected — to a sibling. This is a
+delivered," even though the device is connected — to a sibling. This is a
 real gap against
 `infra/terraform/control-plane/variables.tf`'s default multi-replica
 autoscaling, not just a theoretical one, and there's no metric today that
-distinguishes "machine not connected anywhere" from "connected to the wrong
+distinguishes "device not connected anywhere" from "connected to the wrong
 replica." Tolerable only because nothing calls `wake()` yet and the whole
-channel is spec-optional (a missed wake just means the machine waits out
+channel is spec-optional (a missed wake just means the device waits out
 its normal poll interval, same as if this channel didn't exist at all) —
 revisit before wiring a real caller in a multi-replica deployment: either
 pin the control plane to one replica, or replace this in-memory map with
@@ -237,26 +237,26 @@ something shared across replicas (e.g. Postgres `LISTEN`/`NOTIFY`).
 
 Invariant 4 says software changes only through a recorded decision. A person asks for a package,
 or an admin sets it to Ensure installed or Ensure latest version and an approver approves that.
-This is the closed list of exceptions: Cloudable's own components, which a governed machine needs
+This is the closed list of exceptions: Cloudable's own components, which a governed device needs
 in order to be governed. They install without either decision. Anything not in this table is
 covered by the invariant as written.
 
-| Component | Put on the machine by | Asked for by | Recorded as |
+| Component | Put on the device by | Asked for by | Recorded as |
 | :--- | :--- | :--- | :--- |
-| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/` | Creating the machine | The machine's creation events; `machine.first_seen` carries the agent version |
-| Tunnel daemon | cloud-init at provisioning, same route | Creating the machine | The machine's creation events |
-| Vulnerability scanner (Trivy) | The agent, after a poll says scanning is on | An admin turning vulnerability scanning on for the org | `org.setting_changed` for `security.vulnerabilityScan.enabled`, with who and when; `machine.scanner_installed` for each machine, on install and on every update |
-| cargo-auditable | The agent, right before a cargo install, and at a scan when the machine user has cargo | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `machine.scanner_installed` (scanner `cargo-auditable`) on install and every update |
-| vulnix | Nix, asked by the agent at a scan, when the machine user has Nix packages | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `machine.scanner_installed` (scanner `vulnix`) on install and every update |
+| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/` | Creating the device | The device's creation events; `device.first_seen` carries the agent version |
+| Tunnel daemon | cloud-init at provisioning, same route | Creating the device | The device's creation events |
+| Vulnerability scanner (Trivy) | The agent, after a poll says scanning is on | An admin turning vulnerability scanning on for the org | `org.setting_changed` for `security.vulnerabilityScan.enabled`, with who and when; `device.scanner_installed` for each device, on install and on every update |
+| cargo-auditable | The agent, right before a cargo install, and at a scan when the device user has cargo | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `device.scanner_installed` (scanner `cargo-auditable`) on install and every update |
+| vulnix | Nix, asked by the agent at a scan, when the device user has Nix packages | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `device.scanner_installed` (scanner `vulnix`) on install and every update |
 
 Rules for the scanner row, which exist so this does not become a back door:
 
 - It installs only while the org setting is on. Turning the setting off stops all scanning and
-  fetching but removes nothing: the files stay on the machine.
+  fetching but removes nothing: the files stay on the device.
 - It comes only from the control plane's own image, never from the internet. The agent checks the
   download against the SHA-256 the poll gave it and discards a mismatch.
 - An update follows the control plane: a control plane that ships a newer scanner hands the new
-  release to every machine that has scanning on, and each update is recorded.
+  release to every device that has scanning on, and each update is recorded.
 - It is not a package. It does not appear in the package manifest, and the undeclared-software
   check does not see it.
 
@@ -271,14 +271,14 @@ The two scan tools follow the same rules, with these differences:
   to fetch it from cache.nixos.org, which Nix does only with the cache's signature. A store path
   names its exact contents, so the pin is the build. It sits in the Nix store, not `/opt`.
 - Both are reported in the agent's `scanTools` field. The control plane keeps the last list in
-  `machines.scan_tools` and records a change the same way it does for the scanner.
+  `devices.scan_tools` and records a change the same way it does for the scanner.
 
 Adding a component to this list is a deliberate change to this table, to `CLAUDE.md` and to
 `docs/spec.md`.
 
 ### Approved apt repositories
 
-`apps/agent/src/apt-repositories.ts`. Only on machines with apt.
+`apps/agent/src/apt-repositories.ts`. Only on devices with apt.
 
 The poll's `settings.aptRepositories` lists the org's approved repositories. When a poll
 brings fresh settings, and every cycle while the list is not empty (another program can add the
@@ -308,7 +308,7 @@ Every report carries two fields:
   with `Enabled: no` are left out. The control plane decides which sources are allowed.
 - `aptRepositories`: the ids whose `.sources` file and key are both in place.
 
-Both are absent on a machine without apt.
+Both are absent on a device without apt.
 
 ### Tunnel-signal channel (CP → agent, deliberately not `wake`)
 
@@ -317,11 +317,11 @@ protocol above: `GET /api/v1/tunnel/signal`
 (`apps/control-plane/src/tunnel/signal.ts` +
 `http/routes/tunnel-signal.ts` + `http/handlers/tunnel-signal.ts`),
 long-polled continuously by `apps/agent/src/tunnel/signal-listener.ts`.
-Its only job: tell a machine's
+Its only job: tell a device's
 agent *"session `<id>` is waiting, connect now"* or *"session `<id>`,
 stop"* — the minimal signal needed once a browser mints a web-terminal/SSH
 session (`TunnelServer.mintSession`, see `docs/access.md`) or a policy
-disables access (`TunnelServer.terminateSessionsForMachine`), so that fact
+disables access (`TunnelServer.terminateSessionsForDevice`), so that fact
 actually reaches a connected agent instead of only updating the `sessions`
 DB row.
 
@@ -346,19 +346,19 @@ in-flight call, ~25s timeout) until a signal arrives or it times out with
 exactly like `/poll`/`/report` do, bearer-authenticated the same way
 (`AgentSessionToken`).
 
-**Re-checks the machine on every call, not just the bearer session.** A
-bearer session can outlive the machine it was minted for (up to its own
+**Re-checks the device on every call, not just the bearer session.** A
+bearer session can outlive the device it was minted for (up to its own
 ~15 min TTL — no server-side revocation before then), and unlike
 `poll`/`report` — which only ever hand back inert desired-state data or
 acknowledge a report — this channel can actively tell an agent "a session
-exists, connect to it." So `next`'s handler re-looks the machine up
-(`MachineDirectory`, same as `report`'s existence/org check, plus
+exists, connect to it." So `next`'s handler re-looks the device up
+(`DeviceDirectory`, same as `report`'s existence/org check, plus
 `attest`'s stricter archived check) on every call and refuses
-(`machine_not_found`/`machine_archived`) rather than keep handing an
-archived or reassigned machine's agent live tunnel signals for however
+(`device_not_found`/`device_archived`) rather than keep handing an
+archived or reassigned device's agent live tunnel signals for however
 long its stale bearer session happens to still verify.
 
-**What's real:** the control-plane service (in-memory per-machine
+**What's real:** the control-plane service (in-memory per-device
 queue + parked-waiter wake-up, unit-tested in `signal.test.ts` including
 the interrupted-long-poll cleanup path), the HTTP long-poll endpoint, and
 the agent's continuous listener loop (`signal-listener.ts`, unit-tested
@@ -380,7 +380,7 @@ no-payload spirit even though it's a different channel.
 `apps/agent/src/poll-report-loop.ts`: attest, poll, apply any package actions,
 report (observed state + action outcomes), sleep ~30s, repeat.
 
-Actions run one at a time: two `apt-get` processes on one machine collide on the
+Actions run one at a time: two `apt-get` processes on one device collide on the
 dpkg lock. An action the agent collects and never reports on is expired by the
 control plane after five minutes, visibly. The package may be half-installed,
 and running the package manager again over an unknown state is not something to
@@ -409,19 +409,19 @@ off the *attestation* itself — but a join token the control plane actively
 rejects (`AttestationRejectedError`) is logged loudly as needing a human,
 since retrying with the same bad credential will never succeed.
 
-### Sleeping machines and `last_verified_at`
+### Sleeping devices and `last_verified_at`
 
-**Never fake liveness.** A machine that's been asleep — or an
-agent that's been stopped, or a machine that's lost network — simply stops
-reporting. `machines.last_verified_at` only ever advances when `/report`
-actually runs, so it's a true "last time we heard from this machine," not
-a heartbeat interpolated between real reports. The "machines are
+**Never fake liveness.** A device that's been asleep — or an
+agent that's been stopped, or a device that's lost network — simply stops
+reporting. `devices.last_verified_at` only ever advances when `/report`
+actually runs, so it's a true "last time we heard from this device," not
+a heartbeat interpolated between real reports. The "devices are
 reporting" compliance check reads this column directly rather than the
-event stream, because a healthy, silent machine emits no events at all —
+event stream, because a healthy, silent device emits no events at all —
 absence of an event is not itself an event.
 
-When a long-asleep machine wakes and reports again, `occurred_at` on any
-event that report derives (e.g. `machine.state_reported`) reflects when
+When a long-asleep device wakes and reports again, `occurred_at` on any
+event that report derives (e.g. `device.state_reported`) reflects when
 the agent actually observed the change, which can be well before
 `recorded_at` (when the control plane wrote it down) — the reason those
 two timestamps are separate columns at all.
@@ -429,14 +429,14 @@ two timestamps are separate columns at all.
 ### Tampering
 
 Root users can stop the agent, patch it, or feed it false state — this is
-inherent to giving someone administrative access to their own machine, and
+inherent to giving someone administrative access to their own device, and
 is not itself a compliance failure. A stopped agent stops
-reporting, which fails the "machines are reporting" check on its own,
+reporting, which fails the "devices are reporting" check on its own,
 without anyone having to notice the tampering specifically. A patched
 agent that misreports state is still checkable by contradiction against
 what the cloud provider independently reports — out of scope for this
 unit, but the reason report bodies are treated as claims to verify (e.g.
-against the `machines` row) rather than facts to trust outright.
+against the `devices` row) rather than facts to trust outright.
 
 ## Tunnel daemon (build in progress, `apps/tunnel-daemon`)
 
@@ -524,7 +524,7 @@ argv-injection vector on the same `su` call.
 executable at one install path, and `process.execPath` inside it is that path —
 so `--fs-helper` needs no new build target, nothing extra to install, and offers
 no way for the privileged and unprivileged halves to be at different versions on
-the same machine.
+the same device.
 
 **`index.ts` is a dispatcher with dynamic imports on both branches**, which is
 not stylistic. A static import of the daemon's startup path would attest and open
@@ -547,16 +547,16 @@ installing it. Build both binaries, then run `bun apps/agent/scripts-manifest.ts
 when preparing a bundle outside Docker; Docker does this automatically.
 
 Authenticated `/poll` advertises `agentRelease`. Its release identity participates
-in the ETag, so deploying a new control plane invalidates an unchanged machine poll.
+in the ETag, so deploying a new control plane invalidates an unchanged device poll.
 No GitHub/latest feed, inbound command, new listener or VM reboot is involved.
 The org controls versions by choosing its control-plane image, including deploying
 an older image to downgrade agents. An image without a valid complete manifest
 advertises no update; it never invents hashes or downloads a runtime release.
 
 The compiled agent starts a supervisor and an outbound worker. The worker reports
-normally while waiting a deterministic per-machine/release delay of up to 15 minutes
-from first seeing a release. Offline machines do nothing until they return and
-poll; returning machines also stagger rather than joining a catch-up stampede.
+normally while waiting a deterministic per-device/release delay of up to 15 minutes
+from first seeing a release. Offline devices do nothing until they return and
+poll; returning devices also stagger rather than joining a catch-up stampede.
 The same installed version is a no-op. Only Linux x64/arm64 targets are accepted.
 
 After a successful normal report, a due update downloads to `<binary>.download`
@@ -589,19 +589,19 @@ Do not remove the backup. A malformed journal fails closed and needs operator
 repair; it must never be guessed away while a candidate may be unconfirmed.
 
 Reports carry installed/desired versions, release identity, rollout phase and
-unacknowledged observations. Machine detail exposes `agentUpdate` (last reported
+unacknowledged observations. Device detail exposes `agentUpdate` (last reported
 state) and `desiredAgentRelease` (the currently deployed bundle); use
-`lastVerifiedAt` to distinguish an offline machine from a live rollout.
+`lastVerifiedAt` to distinguish an offline device from a live rollout.
 Pre-updater reports are marked `bootstrap_required`. The control plane records
-`machine.agent_update` as mandatory tier-1 evidence for attempted, succeeded,
+`device.agent_update` as mandatory tier-1 evidence for attempted, succeeded,
 failed and rolled-back transitions, including old/new versions and release
-identity. Durable observation IDs, scoped to the authenticated org/machine, make
+identity. Durable observation IDs, scoped to the authenticated org/device, make
 report retries idempotent. Observations survive restart and remain queued until
 an acknowledged report; a success observation follows the confirming check-in.
-Machine statements remain claims from the authenticated agent, like other
+Device statements remain claims from the authenticated agent, like other
 observed state, rather than independently verified execution evidence.
 
-### Bootstrapping existing pre-updater machines
+### Bootstrapping existing pre-updater devices
 
 Agents deployed before this feature cannot act on the new poll field. They need
 one final out-of-band installation, for example Azure Run Command (the method

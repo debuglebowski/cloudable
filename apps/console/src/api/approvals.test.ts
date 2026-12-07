@@ -7,7 +7,7 @@ const request = {
   actionType: "package_install" as const,
   requestedByPersonId: "someone",
   targetPersonId: null,
-  targetMachineOwnerId: "someone",
+  targetDeviceOwnerId: "someone",
 };
 
 describe("decisionBlockedReason", () => {
@@ -15,10 +15,10 @@ describe("decisionBlockedReason", () => {
     expect(decisionBlockedReason(request, me)).toBeNull();
   });
 
-  test("nobody decides their own request, one about themselves, or about their machine", () => {
+  test("nobody decides their own request, one about themselves, or about their device", () => {
     expect(decisionBlockedReason({ ...request, requestedByPersonId: "me" }, me)).not.toBeNull();
     expect(decisionBlockedReason({ ...request, targetPersonId: "me" }, me)).not.toBeNull();
-    expect(decisionBlockedReason({ ...request, targetMachineOwnerId: "me" }, me)).not.toBeNull();
+    expect(decisionBlockedReason({ ...request, targetDeviceOwnerId: "me" }, me)).not.toBeNull();
   });
 
   test("a member who is not an approver decides nothing", () => {
@@ -49,18 +49,18 @@ describe("describePayload", () => {
   test("says which package, which setting, and where", () => {
     expect(
       describePayload("package_ensure", {
-        scope: "machine",
-        machineId: "m1",
+        scope: "device",
+        deviceId: "m1",
         edit: { packageName: "gh", setting: "ensure_latest" },
       }),
     ).toBe("Set gh to Ensure latest version");
     expect(
       describePayload("package_ensure", {
         scope: "org",
-        machineId: null,
+        deviceId: null,
         edit: { packageName: "gh", setting: "ensure_installed" },
       }),
-    ).toBe("Set gh to Ensure installed for every machine");
+    ).toBe("Set gh to Ensure installed for every device");
   });
 
   test("lists the requested approval modes", () => {

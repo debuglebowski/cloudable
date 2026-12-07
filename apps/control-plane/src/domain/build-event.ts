@@ -19,7 +19,7 @@ export function buildEvent<T extends DomainEvent["type"]>(
     orgId: string;
     actorType: DomainEvent["actorType"];
     actorId: string;
-    machineId: string | null;
+    deviceId: string | null;
     correlationId: string;
     payload: Extract<DomainEvent, { type: T }>["payload"];
   },

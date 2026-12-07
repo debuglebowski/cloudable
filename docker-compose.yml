@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: cloudable
       POSTGRES_DB: cloudable
     ports:
-      # Host port 5442 (not 5432) — this machine runs other tasks' Postgres containers
+      # Host port 5442 (not 5432) — this device runs other tasks' Postgres containers
       # concurrently on 5432-5434; do not reclaim those.
       - "5442:5432"
     volumes:

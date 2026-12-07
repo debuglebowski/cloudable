@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
  * Just enough OpenPGP to name a key: dearmor, read the first packet, check it is a
  * public-key packet (tag 6), and hash it the way RFC 4880 (v4: SHA-1) and RFC 9580
  * (v5, v6: SHA-256) say. It does not verify signatures or self-certifications: apt does
- * that on the machine. The fingerprint is what an approver compares with the vendor's
+ * that on the device. The fingerprint is what an approver compares with the vendor's
  * published one, and what the record keeps.
  *
  * Returns null for anything that is not one armored public key block.

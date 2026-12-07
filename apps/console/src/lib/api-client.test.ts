@@ -35,7 +35,7 @@ describe("api-client 401 handling", () => {
       fired = true;
     });
 
-    await expect(apiGet("/api/v1/machines")).rejects.toThrow(ApiError);
+    await expect(apiGet("/api/v1/devices")).rejects.toThrow(ApiError);
     expect(fired).toBe(true);
   });
 
@@ -47,7 +47,7 @@ describe("api-client 401 handling", () => {
       fired = true;
     });
 
-    await expect(apiGet("/api/v1/machines")).rejects.toThrow(ApiError);
+    await expect(apiGet("/api/v1/devices")).rejects.toThrow(ApiError);
     expect(fired).toBe(false);
   });
 
@@ -59,7 +59,7 @@ describe("api-client 401 handling", () => {
       fired = true;
     });
 
-    await expect(apiGet("/api/v1/machines")).rejects.toThrow(ApiError);
+    await expect(apiGet("/api/v1/devices")).rejects.toThrow(ApiError);
     expect(fired).toBe(false);
   });
 
@@ -71,7 +71,7 @@ describe("api-client 401 handling", () => {
       fired = true;
     });
 
-    await apiGet("/api/v1/machines");
+    await apiGet("/api/v1/devices");
     expect(fired).toBe(false);
   });
 });

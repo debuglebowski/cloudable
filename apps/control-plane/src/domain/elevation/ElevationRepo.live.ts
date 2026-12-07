@@ -1,4 +1,4 @@
-import { elevations, machines, notifications, people, settingValues } from "@cloudable/schema";
+import { elevations, devices, notifications, people, settingValues } from "@cloudable/schema";
 import type { SettingRow } from "@cloudable/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -22,17 +22,17 @@ export const ElevationRepoLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* Db;
 
-    const findMachine: ElevationRepo["findMachine"] = (machineId) =>
+    const findDevice: ElevationRepo["findDevice"] = (deviceId) =>
       Effect.tryPromise({
         try: () =>
           db
             .select()
-            .from(machines)
-            .where(eq(machines.id, machineId))
+            .from(devices)
+            .where(eq(devices.id, deviceId))
             .then(async (rows) => {
-              const machine = rows[0];
-              if (!machine) return null;
-              return { ...machine, baseProfileId: await baseProfileIdOf(db, machine.profileId) };
+              const device = rows[0];
+              if (!device) return null;
+              return { ...device, baseProfileId: await baseProfileIdOf(db, device.profileId) };
             }),
         catch: toError,
       });
@@ -150,7 +150,7 @@ export const ElevationRepoLive = Layer.effect(
       });
 
     return {
-      findMachine,
+      findDevice,
       findPerson,
       findElevation,
       findSettingRows,

@@ -76,7 +76,7 @@ export interface AppConfig {
   /**
    * This control plane's own publicly reachable base URL. Used by
    * `ProvisioningService.azure.ts` to build the cloud-init script a new
-   * Azure machine curls its agent/tunnel-daemon binaries from
+   * Azure device curls its agent/tunnel-daemon binaries from
    * (`GET /_internal/binaries/:target`) and as the `CONTROL_PLANE_URL` the
    * agent's systemd unit is given.
    */
@@ -91,7 +91,7 @@ export interface AppConfig {
    */
   readonly consoleOrigin: string;
   /**
-   * Where a Local Docker machine's agent reaches this control-plane.
+   * Where a Local Docker device's agent reaches this control-plane.
    * Defaults to `host.docker.internal` — the container's own host, from
    * inside the container — not `localhost`, which inside a container means
    * the container itself.
@@ -102,18 +102,18 @@ export interface AppConfig {
    * inspection (`docs/lifecycle.md`) can be driven end to end without Azure.
    *
    * Dev only, and null unless set. There is otherwise no way to see this feature work
-   * locally at all: the docker provider captures no disks, so a local machine's snapshots
+   * locally at all: the docker provider captures no disks, so a local device's snapshots
    * name nothing to read. Point it at
    * `apps/control-plane/src/snapshot-fs/__fixtures__/home.img` (gunzip it first).
    */
   readonly fakeSnapshotImagePath: string | null;
   /**
    * Azure subscription `ProvisioningService.azure.ts` provisions real
-   * machines into. Self-hosted mode only (docs/cloud-auth.md's "fully
+   * devices into. Self-hosted mode only (docs/cloud-auth.md's "fully
    * managed mode uses a managed identity ... same provisioning-layer code
    * path") — `DefaultAzureCredential` supplies the actual credential
    * (Container App managed identity in production, `az login` locally),
-   * this is only the target subscription. Required for a machine to
+   * this is only the target subscription. Required for a device to
    * actually provision on `provider: "azure"` (and for the org-level Azure
    * region catalog to sync) — the adapter fails closed at construction if
    * unset rather than guessing a subscription; `null` is also what makes
@@ -123,20 +123,20 @@ export interface AppConfig {
   readonly azureSubscriptionId: string | null;
   /**
    * The single dedicated resource group (`infra/terraform/control-plane`'s
-   * `machines_resource_group_name` output) machines are provisioned into.
+   * `machines_resource_group_name` output) devices are provisioned into.
    * Matches the BYOC module's naming convention.
    */
-  readonly azureMachinesResourceGroup: string;
+  readonly azureDevicesResourceGroup: string;
   /**
    * Full ARM resource id of the pre-created subnet
-   * (`infra/terraform/control-plane`'s `machines_subnet_id` output) new
-   * machines' NICs join. `ProvisioningService.azure.ts` never creates or
+   * (`infra/terraform/control-plane`'s `devices_subnet_id` output) new
+   * devices' NICs join. `ProvisioningService.azure.ts` never creates or
    * modifies the VNet/subnet/NSG itself — see that Terraform module's
    * comment on why the RBAC role grants join-only, not write, access.
    */
-  readonly azureMachinesSubnetId: string | null;
+  readonly azureDevicesSubnetId: string | null;
   /**
-   * Region `azureMachinesSubnetId` actually lives in — self-hosted mode has
+   * Region `azureDevicesSubnetId` actually lives in — self-hosted mode has
    * exactly one usable region (that fixed subnet), so
    * `CloudCatalogService.ts`'s size sync filters `Microsoft.Compute/skus`
    * server-side to just this location: unfiltered, that ARM call took over
@@ -146,7 +146,7 @@ export interface AppConfig {
    * this var set yet, or Azure not configured at all) falls back to the
    * slow, unfiltered subscription-wide call.
    */
-  readonly azureMachinesLocation: string | null;
+  readonly azureDevicesLocation: string | null;
   /**
    * Directory the compiled agent + tunnel-daemon binaries live in —
    * `GET /_internal/binaries/:target` (`http/routes/binaries.ts`) serves
@@ -180,8 +180,8 @@ export interface AppConfig {
    * connected through the console's Integrations page. When set, this
    * deployment has exactly one IdP, it is declared in Terraform, and the
    * console shows the card as configured instead of editable — the same
-   * "deployment config is authoritative" shape as `azureMachinesLocation`
-   * (see `MachineService.ts`'s comment on why config beats admin-editable
+   * "deployment config is authoritative" shape as `azureDevicesLocation`
+   * (see `DeviceService.ts`'s comment on why config beats admin-editable
    * state: the two drift, and physical reality wins).
    *
    * This is the metadata document's URL. It is not what BetterAuth
@@ -220,7 +220,7 @@ export interface AppConfig {
    */
   readonly passwordSignInEnabled: boolean;
   /**
-   * Whether an admin may get live access (terminal, files, SSH, snapshot inspection) to a machine
+   * Whether an admin may get live access (terminal, files, SSH, snapshot inspection) to a device
    * they do not own (`ADMIN_ACCESS_POLICY=never|with_approval|always`, default `never`). Pinned at
    * deploy time on purpose: no one, admins included, can change it from the console or the API.
    * Emergency access goes through Azure PIM instead (see `docs/access.md`, "Break-glass").
@@ -337,9 +337,9 @@ const readConfig = (): AppConfig => {
       process.env.LOCAL_DOCKER_CONTROL_PLANE_URL ?? `http://host.docker.internal:${port}`,
     fakeSnapshotImagePath: process.env.FAKE_SNAPSHOT_IMAGE_PATH ?? null,
     azureSubscriptionId: process.env.AZURE_SUBSCRIPTION_ID ?? null,
-    azureMachinesResourceGroup: process.env.AZURE_MACHINES_RESOURCE_GROUP ?? "rg-cloudable-managed",
-    azureMachinesSubnetId: process.env.AZURE_MACHINES_SUBNET_ID ?? null,
-    azureMachinesLocation: process.env.AZURE_MACHINES_LOCATION ?? null,
+    azureDevicesResourceGroup: process.env.AZURE_MACHINES_RESOURCE_GROUP ?? "rg-cloudable-managed",
+    azureDevicesSubnetId: process.env.AZURE_MACHINES_SUBNET_ID ?? null,
+    azureDevicesLocation: process.env.AZURE_MACHINES_LOCATION ?? null,
     agentBinariesDir: process.env.AGENT_BINARIES_DIR ?? "/app/binaries",
     consoleDistDir: process.env.CONSOLE_DIST_DIR ?? "/app/console-dist",
     defaultAdminEmail: process.env.DEFAULT_ADMIN_EMAIL ?? null,

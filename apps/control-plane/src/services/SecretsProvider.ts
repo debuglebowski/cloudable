@@ -6,7 +6,7 @@ export interface SecretRef {
 }
 
 /**
- * Port for fetching secrets to inject into machines (CLAUDE.md invariant
+ * Port for fetching secrets to inject into devices (CLAUDE.md invariant
  * #8: "Cloudable injects secrets, never stores them."). Implementations
  * must fetch on demand and never persist the returned value.
  */

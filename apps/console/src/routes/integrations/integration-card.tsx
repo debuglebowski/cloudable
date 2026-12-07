@@ -122,7 +122,7 @@ export function IntegrationCard<K extends IntegrationKind>({
           // No Disconnect: there is no row to remove, and the deployment
           // would keep authenticating against the configured provider
           // regardless — a button that appears to work and changes nothing is
-          // worse than no button. Same reasoning as the machine dialog's
+          // worse than no button. Same reasoning as the device dialog's
           // "Fixed for this deployment" region.
           <Badge variant="outline">Managed in Terraform</Badge>
         ) : integration ? (

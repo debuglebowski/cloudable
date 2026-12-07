@@ -37,25 +37,25 @@ test("every command and subcommand renders help with a usage line", () => {
   }
 });
 
-test("machines help shows both subcommands, login help shows both options", () => {
-  const machines = renderCommandHelp(resolve(["machines"]).chain);
-  expect(machines).toContain("list");
-  expect(machines).toContain("packages");
+test("devices help shows both subcommands, login help shows both options", () => {
+  const devices = renderCommandHelp(resolve(["devices"]).chain);
+  expect(devices).toContain("list");
+  expect(devices).toContain("packages");
 
   const login = renderCommandHelp(resolve(["login"]).chain);
   expect(login).toContain("--os-user");
-  expect(login).toContain("--machine-scope");
+  expect(login).toContain("--device-scope");
 });
 
 test("resolve consumes the command path and leaves the arguments", () => {
-  const { chain, rest } = resolve(["machines", "restart", "m-1"]);
-  expect(chain.map((c) => c.name)).toEqual(["machines", "restart"]);
+  const { chain, rest } = resolve(["devices", "restart", "m-1"]);
+  expect(chain.map((c) => c.name)).toEqual(["devices", "restart"]);
   expect(rest).toEqual(["m-1"]);
 });
 
 test("resolve stops at the command when the next word is not one of its subcommands", () => {
-  const { chain, rest } = resolve(["machines", "lst"]);
-  expect(chain.map((c) => c.name)).toEqual(["machines"]);
+  const { chain, rest } = resolve(["devices", "lst"]);
+  expect(chain.map((c) => c.name)).toEqual(["devices"]);
   expect(rest).toEqual(["lst"]);
 });
 
@@ -64,24 +64,24 @@ test("resolve returns an empty chain for a word that is not a command", () => {
 });
 
 test("a typo suggests the nearest command, nonsense suggests nothing", () => {
-  expect(suggest("machnes", COMMANDS)).toBe("machines");
-  expect(suggest("mach", COMMANDS)).toBe("machines");
+  expect(suggest("machnes", COMMANDS)).toBe("devices");
+  expect(suggest("mach", COMMANDS)).toBe("devices");
   expect(suggest("xyzzy", COMMANDS)).toBeUndefined();
 });
 
 test("unknown command message names the typo, the guess and every command", () => {
   const message = unknownCommandMessage("machnes", [], COMMANDS);
   expect(message).toContain("unknown command 'machnes'");
-  expect(message).toContain("did you mean 'machines'?");
+  expect(message).toContain("did you mean 'devices'?");
   for (const command of COMMANDS) expect(message).toContain(command.name);
 });
 
 test("unknown subcommand message is scoped to that command's subcommands", () => {
-  const machines = command("machines");
-  const message = unknownCommandMessage("lst", [machines], machines.subcommands ?? []);
-  expect(message).toContain("unknown subcommand 'lst' for `cloudable machines`");
+  const devices = command("devices");
+  const message = unknownCommandMessage("lst", [devices], devices.subcommands ?? []);
+  expect(message).toContain("unknown subcommand 'lst' for `cloudable devices`");
   expect(message).toContain("did you mean 'list'?");
-  expect(message).toContain("cloudable machines --help");
+  expect(message).toContain("cloudable devices --help");
 });
 
 test("help flags are recognised, other arguments are not", () => {
@@ -111,18 +111,18 @@ test("the scanning commands are in the registry and say what they do", () => {
   ]) {
     expect(update).toContain(flag);
   }
-  expect(update).toContain("installs the scanner on every machine in the org");
+  expect(update).toContain("installs the scanner on every device in the org");
 
   expect(renderCommandHelp(resolve(["org", "vulnerability-scan"]).chain)).toContain(
-    "No findings does not mean a machine is secure",
+    "No findings does not mean a device is secure",
   );
-  expect(renderCommandHelp(resolve(["machines", "vulnerabilities"]).chain)).toContain("--all");
+  expect(renderCommandHelp(resolve(["devices", "vulnerabilities"]).chain)).toContain("--all");
   expect(renderCommandHelp(resolve(["export", "vulnerabilities"]).chain)).toContain("--output");
 });
 
 test("both package set commands take the ensure flags, and org update takes the retry wait", () => {
   for (const path of [
-    ["machines", "packages", "set"],
+    ["devices", "packages", "set"],
     ["org", "packages", "set"],
   ]) {
     const help = renderCommandHelp(resolve(path).chain);

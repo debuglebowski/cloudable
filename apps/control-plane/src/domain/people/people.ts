@@ -75,7 +75,7 @@ export const listPeopleByOrg = (orgId: string): Effect.Effect<PersonRow[], Peopl
 // `orgId` scopes the lookup to that org — a person belonging to a
 // DIFFERENT org resolves to the same `PersonNotFoundError` as one that
 // doesn't exist, same non-leaking posture as everywhere else in this
-// build (see e.g. `MachineService.fetchMachine`).
+// build (see e.g. `DeviceService.fetchDevice`).
 const findById = (
   db: DbHandle,
   personId: string,

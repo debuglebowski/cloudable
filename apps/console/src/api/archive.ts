@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { ApiError, apiGet, apiPost } from "@/lib/api-client";
-import { listMachines } from "./machines";
+import { listDevices } from "./devices";
 
 /**
  * Restore modes, escalating approval: data < config < full including secret
@@ -24,7 +24,7 @@ export type RestoreMode = "data" | "config" | "full";
  * configured that; `"full"` is the only mode with an exact, unconditional guarantee —
  * always `"dual"`, regardless of org configuration.
  */
-/** Mirrors `resolveRestoreApprovalFloor`'s target axis: overwriting a machine that is
+/** Mirrors `resolveRestoreApprovalFloor`'s target axis: overwriting a device that is
  * still running is always dual, whatever the mode or the org's own policy. */
 export const RESTORE_TARGET_APPROVAL_FLOOR = "dual" as const;
 
@@ -35,19 +35,19 @@ export const RESTORE_MODE_APPROVAL: Record<RestoreMode, "none" | "single" | "dua
 };
 
 /** Mirrors `snapshots.trigger` (`packages/schema/src/tables/snapshot.ts`) — `"archive"` is the
- * final snapshot `archiveMachine()` takes; `"upgrade"`/`"manual"` snapshots can exist against a
- * still-live machine, which is why a machine's snapshot history isn't 1:1 with its archive state. */
+ * final snapshot `archiveDevice()` takes; `"upgrade"`/`"manual"` snapshots can exist against a
+ * still-live device, which is why a device's snapshot history isn't 1:1 with its archive state. */
 export type SnapshotTrigger = "archive" | "upgrade" | "manual";
 
-/** One snapshot row — org-wide, not archived-machines-only (see `SnapshotTrigger`). Consumed by
+/** One snapshot row — org-wide, not archived-devices-only (see `SnapshotTrigger`). Consumed by
  * the Archive page (governance: retention/legal hold, filtered to `trigger === "archive"`) and by
- * a machine's own Snapshots tab (that machine's full history, every trigger). */
+ * a device's own Snapshots tab (that device's full history, every trigger). */
 export interface ArchivedSnapshot {
   id: string;
-  machineId: string;
-  machineName: string;
+  deviceId: string;
+  deviceName: string;
   trigger: SnapshotTrigger;
-  /** `null` for a machine whose provider has no region concept (docker/fake). */
+  /** `null` for a device whose provider has no region concept (docker/fake). */
   region: string | null;
   sizeBytes: number;
   usedBytes: number | null;
@@ -79,7 +79,7 @@ export const archiveKeys = {
 interface SnapshotViewWire {
   id: string;
   orgId: string;
-  machineId: string;
+  deviceId: string;
   trigger: SnapshotTrigger;
   region: string | null;
   sizeBytes: number | null;
@@ -99,14 +99,14 @@ interface SnapshotViewWire {
 }
 
 export async function fetchArchivedSnapshots(): Promise<ArchivedSnapshot[]> {
-  const [res, machines] = await Promise.all([
+  const [res, devices] = await Promise.all([
     apiGet<{ items: SnapshotViewWire[] }>("/api/v1/archive/snapshots"),
-    listMachines(),
+    listDevices(),
   ]);
   return res.items.map((s) => ({
     id: s.id,
-    machineId: s.machineId,
-    machineName: machines.find((m) => m.id === s.machineId)?.name ?? s.machineId,
+    deviceId: s.deviceId,
+    deviceName: devices.find((m) => m.id === s.deviceId)?.name ?? s.deviceId,
     trigger: s.trigger,
     region: s.region,
     sizeBytes: s.sizeBytes ?? 0,
@@ -131,13 +131,13 @@ export function useArchivedSnapshots() {
   });
 }
 
-/** One machine's full snapshot history (every trigger), sharing `useArchivedSnapshots()`'s
- * cache entry via `select` rather than issuing a second fetch — backs a machine's Snapshots tab. */
-export function useMachineSnapshots(machineId: string) {
+/** One device's full snapshot history (every trigger), sharing `useArchivedSnapshots()`'s
+ * cache entry via `select` rather than issuing a second fetch — backs a device's Snapshots tab. */
+export function useDeviceSnapshots(deviceId: string) {
   return useQuery({
     queryKey: archiveKeys.snapshots(),
     queryFn: fetchArchivedSnapshots,
-    select: (snapshots) => snapshots.filter((s) => s.machineId === machineId),
+    select: (snapshots) => snapshots.filter((s) => s.deviceId === deviceId),
   });
 }
 
@@ -171,8 +171,8 @@ export function useSetLegalHold() {
 /** What the restore lands on — mirrors `RestoreTarget` in
  * `apps/control-plane/src/domain/archive/restore.ts`. */
 export type RestoreTarget =
-  | { kind: "new_machine"; ownerPersonId: string; name?: string }
-  | { kind: "existing_machine"; machineId: string; confirmDestroysData?: boolean };
+  | { kind: "new_device"; ownerPersonId: string; name?: string }
+  | { kind: "existing_device"; deviceId: string; confirmDestroysData?: boolean };
 
 export interface RestoreSnapshotInput {
   snapshotId: string;
@@ -185,7 +185,7 @@ export interface RestoreSnapshotInput {
 
 interface RestoreSnapshotResponseWire {
   snapshotId: string;
-  /** Null while a new-machine restore is pending: the machine is not created until the
+  /** Null while a new-device restore is pending: the device is not created until the
    * restore that creates it is approved. */
   targetMachineId: string | null;
   mode: RestoreMode;
@@ -197,7 +197,7 @@ interface RestoreSnapshotResponseWire {
 export function useRestoreSnapshot() {
   return useMutation({
     // The target comes from the caller now. It used to be derived here — always the
-    // machine the snapshot was taken from — which quietly made every restore the
+    // device the snapshot was taken from — which quietly made every restore the
     // destructive kind, with no way to ask for anything else.
     mutationFn: async (input: RestoreSnapshotInput) =>
       apiPost<RestoreSnapshotResponseWire>(
@@ -225,8 +225,8 @@ export function useRestoreSnapshot() {
 export interface OpenInspectionResponse {
   sessionId: string;
   snapshotId: string;
-  machineId: string;
-  /** Where the browser should open — the machine's home directory, not the disk root. */
+  deviceId: string;
+  /** Where the browser should open — the device's home directory, not the disk root. */
   rootPath: string;
   expiresAt: string;
 }
@@ -235,7 +235,7 @@ export interface OpenInspectionResponse {
  * Opens a read-only inspection of a snapshot's persistent disk.
  *
  * Whether the caller is allowed is the server's decision and only the server's: they own
- * the machine, or they hold a granted elevation on it. Nothing here predicts that — the
+ * the device, or they hold a granted elevation on it. Nothing here predicts that — the
  * same rule `browse-files-dialog.tsx` states for live file sessions, and it matters more
  * here, because a button that guessed wrong in the permissive direction would be guessing
  * about a departed person's home directory.
@@ -246,7 +246,7 @@ export function useOpenSnapshotInspection() {
       apiPost<OpenInspectionResponse>(`/api/v1/archive/snapshots/${snapshotId}/inspections`),
     onError: (error) => {
       // The server's `reason` is the whole point of refusing with one — it says to request
-      // elevated access, and for an offboarded machine that it has no owner to ask. The
+      // elevated access, and for an offboarded device that it has no owner to ask. The
       // generic `error.message` is "POST /api/v1/... -> 403", because these errors carry
       // `reason` rather than the `message` field `ApiError` knows to lift. Reading the
       // body directly is what `api-client.ts` tells callers who need the structured reason

@@ -3,7 +3,7 @@
 // binary — same convention as `apps/agent/src/wire-types.ts`.
 export type { PageInfo, ApiErrorBody } from "@cloudable/contracts";
 
-// Attestation — the tunnel daemon is "just another attested machine
+// Attestation — the tunnel daemon is "just another attested device
 // identity" and calls the exact same `POST /api/v1/agent/attest` the control
 // agent does. No new attestation method or endpoint for this daemon.
 export type { AttestMethod, AttestRequest, AttestResponse } from "@cloudable/contracts";
@@ -15,7 +15,7 @@ export type { SessionTokenPublicKeyResponse, TunnelFrame } from "@cloudable/cont
 // File sessions (`method: "files"`) — the operation/result shapes carried inside the
 // `fs_request`/`fs_response` frames, plus the size limits the helper enforces. Values,
 // not just types, for the limits: `fs-helper.ts` compares against them at runtime, and a
-// second copy of "1 MiB" on the machine that disagreed with the browser's idea of it
+// second copy of "1 MiB" on the device that disagreed with the browser's idea of it
 // would show as an editor that offers to open files it cannot save.
 export type { FsEntry, FsEntryType, FsFailureReason, FsOp, FsResult } from "@cloudable/contracts";
 export {

@@ -1,4 +1,4 @@
-import { machineVulnerabilities, machines, people, upgradeAttempts } from "@cloudable/schema";
+import { deviceVulnerabilities, devices, people, upgradeAttempts } from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../db/layer";
@@ -9,7 +9,7 @@ import {
   toLastCompleted,
 } from "../domain/vulnerability-scan/queries";
 import { readVulnerabilityScanSettings } from "../domain/vulnerability-scan/settings";
-import { machineScanStatus } from "../domain/vulnerability-scan/status";
+import { deviceScanStatus } from "../domain/vulnerability-scan/status";
 import { computeControlMap } from "./control-map";
 import { toCsv } from "./csv";
 import { evaluateAllChecks } from "./evaluate-all";
@@ -22,7 +22,7 @@ export interface ControlFindingRow {
   readonly framework: string;
   readonly checkId: string;
   readonly checkLabel: string;
-  readonly machineId: string | null;
+  readonly deviceId: string | null;
   readonly firstSeenAt: Date;
   readonly ageDays: number;
   /**
@@ -39,7 +39,7 @@ export interface ControlFindingRow {
  * Every currently-open finding, one row per (control, finding) pair —
  * a finding whose check evidences two controls appears once under each,
  * matching the "grouped by control, not by time" evidence model. Rows are
- * ordered by control, then check, then machine, so the CSV reads as
+ * ordered by control, then check, then device, so the CSV reads as
  * sections without needing blank-line separators.
  */
 export const collectOpenFindingsByControl = (
@@ -62,7 +62,7 @@ export const collectOpenFindingsByControl = (
             framework: control.framework,
             checkId: evaluation.check.id,
             checkLabel: evaluation.check.label,
-            machineId: finding.machineId,
+            deviceId: finding.deviceId,
             firstSeenAt: finding.firstSeenAt,
             ageDays: ageInDays(finding.firstSeenAt, now),
             severity: evaluation.check.severity,
@@ -83,7 +83,7 @@ export const findingsByControlCsv = (rows: readonly ControlFindingRow[]): string
       "framework",
       "check",
       "check_label",
-      "machine_id",
+      "device_id",
       "first_seen_at",
       "open_days",
       "severity",
@@ -95,7 +95,7 @@ export const findingsByControlCsv = (rows: readonly ControlFindingRow[]): string
       row.framework,
       row.checkId,
       row.checkLabel,
-      row.machineId,
+      row.deviceId,
       row.firstSeenAt.toISOString(),
       row.ageDays,
       row.severity,
@@ -106,11 +106,11 @@ export const findingsByControlCsv = (rows: readonly ControlFindingRow[]): string
 /** The named "open findings" export ("Open findings CSV (control, severity, open-since)"). */
 export const openFindingsCsv = (rows: readonly ControlFindingRow[]): string =>
   toCsv(
-    ["control", "check", "machine_id", "severity", "open_since"],
+    ["control", "check", "device_id", "severity", "open_since"],
     rows.map((row) => [
       row.controlId,
       row.checkId,
-      row.machineId,
+      row.deviceId,
       row.severity,
       row.firstSeenAt.toISOString(),
     ]),
@@ -121,7 +121,7 @@ export const openFindingsCsv = (rows: readonly ControlFindingRow[]): string =>
  * CSV (owner, encryption, drift, patch status)"). Drift status comes from
  * the "no undeclared software" check (unit 8) when it's registered, else
  * reports "unknown" rather than guessing. Encryption and patch status are
- * derived from real, already-tracked facts — `machines.provider` and
+ * derived from real, already-tracked facts — `devices.provider` and
  * `upgrade_attempts` — see the inline comments on those two columns below
  * for exactly what each does and does not claim to know.
  */
@@ -132,63 +132,63 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
     const rows = yield* Effect.promise(() =>
       db
         .select({
-          id: machines.id,
-          name: machines.name,
-          state: machines.state,
-          provider: machines.provider,
-          hardeningBaseline: machines.hardeningBaseline,
+          id: devices.id,
+          name: devices.name,
+          state: devices.state,
+          provider: devices.provider,
+          hardeningBaseline: devices.hardeningBaseline,
           ownerEmail: people.email,
         })
-        .from(machines)
-        .leftJoin(people, eq(machines.ownerPersonId, people.id))
-        .where(eq(machines.orgId, orgId)),
+        .from(devices)
+        .leftJoin(people, eq(devices.ownerPersonId, people.id))
+        .where(eq(devices.orgId, orgId)),
     );
 
     const driftCheck = COMPLIANCE_CHECKS.find((check) => check.id === "no-undeclared-software");
-    let driftedMachineIds: ReadonlySet<string> | null = null;
+    let driftedDeviceIds: ReadonlySet<string> | null = null;
     if (driftCheck) {
       const applies = yield* driftCheck.appliesTo({ orgId });
       const findings = applies ? yield* driftCheck.evaluate({ orgId }) : [];
-      driftedMachineIds = new Set(
-        findings.flatMap((finding) => (finding.machineId ? [finding.machineId] : [])),
+      driftedDeviceIds = new Set(
+        findings.flatMap((finding) => (finding.deviceId ? [finding.deviceId] : [])),
       );
     }
 
-    // Most recent upgrade attempt per machine (success or failure) — the
+    // Most recent upgrade attempt per device (success or failure) — the
     // real, tracked source for patch status below. `upgrade_attempts` is
     // append-only (see its own table comment), so "most recent by
-    // `attemptedAt`" is the row that reflects the machine's current image.
+    // `attemptedAt`" is the row that reflects the device's current image.
     const upgradeRows = yield* Effect.promise(() =>
       db
         .select({
-          machineId: upgradeAttempts.machineId,
+          deviceId: upgradeAttempts.deviceId,
           outcome: upgradeAttempts.outcome,
         })
         .from(upgradeAttempts)
         .where(eq(upgradeAttempts.orgId, orgId))
         .orderBy(desc(upgradeAttempts.attemptedAt)),
     );
-    const latestUpgradeByMachine = new Map<string, (typeof upgradeRows)[number]>();
+    const latestUpgradeByDevice = new Map<string, (typeof upgradeRows)[number]>();
     for (const row of upgradeRows) {
-      if (!latestUpgradeByMachine.has(row.machineId)) {
-        latestUpgradeByMachine.set(row.machineId, row);
+      if (!latestUpgradeByDevice.has(row.deviceId)) {
+        latestUpgradeByDevice.set(row.deviceId, row);
       }
     }
 
     // Vulnerability scanning, from the same rules the console and the compliance check use.
     // "disabled" is an answer, not a gap: the org has not switched scanning on.
     const scanSettings = yield* readVulnerabilityScanSettings(db, orgId).pipe(Effect.orDie);
-    const machineIds = rows.map((machine) => machine.id);
-    const lastScans = yield* latestCompletedScans(db, machineIds).pipe(Effect.orDie);
-    const openFindings = yield* openFindingsFor(db, machineIds).pipe(Effect.orDie);
-    const openBySeverity = (machineId: string, severity: string): number =>
-      openFindings.filter((row) => row.machineId === machineId && row.severity === severity).length;
+    const deviceIds = rows.map((device) => device.id);
+    const lastScans = yield* latestCompletedScans(db, deviceIds).pipe(Effect.orDie);
+    const openFindings = yield* openFindingsFor(db, deviceIds).pipe(Effect.orDie);
+    const openBySeverity = (deviceId: string, severity: string): number =>
+      openFindings.filter((row) => row.deviceId === deviceId && row.severity === severity).length;
     const exportedAt = new Date();
 
     return toCsv(
       [
-        "machine_id",
-        "machine_name",
+        "device_id",
+        "device_name",
         "owner",
         "state",
         "encryption_status",
@@ -200,61 +200,61 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
         "open_critical",
         "open_high",
       ],
-      rows.map((machine) => [
-        machine.id,
-        machine.name,
-        machine.ownerEmail ?? "unowned",
-        machine.state,
+      rows.map((device) => [
+        device.id,
+        device.name,
+        device.ownerEmail ?? "unowned",
+        device.state,
         // Real, not guessed: Azure managed disks are encrypted at rest by
         // Storage Service Encryption unconditionally, and
         // `ProvisioningService.azure.ts` never opts out of it — so any
-        // `provider: "azure"` machine really is encrypted at rest. Docker
-        // and Fake machines have no such platform guarantee (a Docker
+        // `provider: "azure"` device really is encrypted at rest. Docker
+        // and Fake devices have no such platform guarantee (a Docker
         // container's writable layer is plain host-filesystem storage), so
         // they honestly report "unknown" rather than assume either way.
-        machine.provider === "azure" ? "encrypted_at_rest" : "unknown",
-        driftedMachineIds === null
+        device.provider === "azure" ? "encrypted_at_rest" : "unknown",
+        driftedDeviceIds === null
           ? "unknown"
-          : driftedMachineIds.has(machine.id)
+          : driftedDeviceIds.has(device.id)
             ? "drifted"
             : "clean",
-        // Real, not guessed: reflects the machine's own upgrade-attempt
+        // Real, not guessed: reflects the device's own upgrade-attempt
         // history (`upgrade_attempts`), the only patch-relevant fact this
         // system tracks. This is the *image* patch level (was the last
         // attempt to move to a newer OS image a success), not a live
         // OS-package/apt-security-patch signal — no such per-package
         // telemetry exists anywhere in this build (see
-        // `domain/machine/types.ts`'s `MachineReportedState`).
+        // `domain/device/types.ts`'s `DeviceReportedState`).
         (() => {
-          const latest = latestUpgradeByMachine.get(machine.id);
+          const latest = latestUpgradeByDevice.get(device.id);
           if (!latest) return "never_upgraded";
           return latest.outcome === "success" ? "up_to_date" : "upgrade_failed";
         })(),
-        // What the machine's own stamp file said at its last report (docs/hardening.md).
+        // What the device's own stamp file said at its last report (docs/hardening.md).
         // "none" is an answer, not a gap: no stamp means the baseline was never applied
         // or did not finish, and an auditor reading the column should see exactly that.
-        machine.hardeningBaseline ?? "none",
-        machineScanStatus({
+        device.hardeningBaseline ?? "none",
+        deviceScanStatus({
           enabled: scanSettings.enabled,
           scanDays: scanSettings.scanDays,
-          machineState: machine.state,
-          lastCompleted: toLastCompleted(lastScans.get(machine.id)),
+          deviceState: device.state,
+          lastCompleted: toLastCompleted(lastScans.get(device.id)),
           now: exportedAt,
         }),
-        lastScans.get(machine.id)?.finishedAt.toISOString() ?? "",
-        openBySeverity(machine.id, "critical"),
-        openBySeverity(machine.id, "high"),
+        lastScans.get(device.id)?.finishedAt.toISOString() ?? "",
+        openBySeverity(device.id, "critical"),
+        openBySeverity(device.id, "high"),
       ]),
     );
   });
 
 /**
- * The vulnerabilities export: one row per finding, open and resolved, for every machine in the
+ * The vulnerabilities export: one row per finding, open and resolved, for every device in the
  * org. Resolved findings are kept for as long as the org's event retention window, which is what
  * lets an auditor see how long a vulnerability took to fix, not only what is open today.
  *
- * Findings of a machine that has since been archived are included. The record of what was found
- * and when it was fixed does not stop being evidence because the machine was archived.
+ * Findings of a device that has since been archived are included. The record of what was found
+ * and when it was fixed does not stop being evidence because the device was archived.
  */
 export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, Db> =>
   Effect.gen(function* () {
@@ -263,20 +263,20 @@ export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, 
     const rows = yield* Effect.promise(() =>
       db
         .select({
-          machineId: machines.id,
-          machineName: machines.name,
-          finding: machineVulnerabilities,
+          deviceId: devices.id,
+          deviceName: devices.name,
+          finding: deviceVulnerabilities,
         })
-        .from(machineVulnerabilities)
-        .innerJoin(machines, eq(machineVulnerabilities.machineId, machines.id))
-        .where(eq(machines.orgId, orgId))
-        .orderBy(machines.name, machineVulnerabilities.vulnerabilityId),
+        .from(deviceVulnerabilities)
+        .innerJoin(devices, eq(deviceVulnerabilities.deviceId, devices.id))
+        .where(eq(devices.orgId, orgId))
+        .orderBy(devices.name, deviceVulnerabilities.vulnerabilityId),
     );
 
     return toCsv(
       [
-        "machine_id",
-        "machine_name",
+        "device_id",
+        "device_name",
         "vulnerability_id",
         "package",
         "ecosystem",
@@ -290,9 +290,9 @@ export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, 
         "last_seen_at",
         "resolved_at",
       ],
-      rows.map(({ machineId, machineName, finding }) => [
-        machineId,
-        machineName,
+      rows.map(({ deviceId, deviceName, finding }) => [
+        deviceId,
+        deviceName,
         finding.vulnerabilityId,
         finding.packageName,
         finding.ecosystem,

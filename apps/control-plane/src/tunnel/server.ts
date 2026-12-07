@@ -5,7 +5,7 @@
 //
 // This file is this side of session brokering only: the actual
 // reverse-tunnel network transport (relaying bytes between a browser/ssh
-// client and a machine's outbound connection) lives in the separate
+// client and a device's outbound connection) lives in the separate
 // `apps/tunnel-daemon` binary, not here — see docs/access.md's "reverse-tunnel
 // transport" section for the current, real implementation. What's real here:
 // the policy check, the signed token (session-token.ts, fully tested
@@ -13,20 +13,20 @@
 // every emitted event.
 //
 // `signal.ts`'s tunnel-signal channel, pushed to on `mintSession` success and
-// on every session `endSession`/`terminateSessionsForMachine` end, is the
+// on every session `endSession`/`terminateSessionsForDevice` end, is the
 // piece that tells a connected agent a session exists at all — it never
 // carries bytes, only "session <id> is waiting, connect now" / "session <id>,
 // stop". See `signal.ts`'s own header comment for why this is a new channel
 // rather than a repurposed `wake`.
 // ---------------------------------------------------------------------------
-import { MACHINE_OS_USER, type SessionRowMethod } from "@cloudable/contracts";
-import { machines, sessions } from "@cloudable/schema";
+import { DEVICE_OS_USER, type SessionRowMethod } from "@cloudable/contracts";
+import { devices, sessions } from "@cloudable/schema";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Data, Effect } from "effect";
-import { isMachineStale } from "../compliance/checks/machines-reporting";
+import { isDeviceStale } from "../compliance/checks/devices-reporting";
 import { Db } from "../db/layer";
-import { powerTransitionFor } from "../domain/machine/power";
-import { resolveAccessMethodsEnabled } from "../domain/machine/settings";
+import { powerTransitionFor } from "../domain/device/power";
+import { resolveAccessMethodsEnabled } from "../domain/device/settings";
 import { EventBus } from "../services/EventBus";
 import type { SignerTag } from "../services/Signer";
 import { isAuthorizedForInteractiveAccess } from "./access-authorization";
@@ -72,9 +72,9 @@ const durationSecondsSince = (startedAt: Date, now: Date): number =>
 /**
  * Session brokering. `mintSession` is the one real policy gate this build
  * has for access: it denies (and emits `access.session_denied`, with a
- * reason) a request against a machine that does not exist or is not
- * `running` — an archived or stopped machine has no live tunnel daemon
- * connection to attach a session to. `terminateSessionsForMachine` is the
+ * reason) a request against a device that does not exist or is not
+ * `running` — an archived or stopped device has no live tunnel daemon
+ * connection to attach a session to. `terminateSessionsForDevice` is the
  * "disabling terminates live sessions" path, callable
  * independent of whether the transport that would carry the disconnect
  * signal to a real tunnel daemon exists yet.
@@ -93,36 +93,36 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
 
         const found = yield* Effect.tryPromise({
           try: () =>
-            db.select().from(machines).where(eq(machines.id, input.targetMachineId)).limit(1),
+            db.select().from(devices).where(eq(devices.id, input.targetMachineId)).limit(1),
           catch: (cause) => new TunnelError({ reason: "lookup_failed", cause }),
         });
-        // A machine belonging to a DIFFERENT org resolves to the same `machine_not_found`
-        // as one that doesn't exist at all — never leak that a machine id is real but
+        // A device belonging to a DIFFERENT org resolves to the same `device_not_found`
+        // as one that doesn't exist at all — never leak that a device id is real but
         // belongs to another tenant.
-        const rawMachine = found[0];
-        const machine = rawMachine && rawMachine.orgId === input.orgId ? rawMachine : undefined;
+        const rawDevice = found[0];
+        const device = rawDevice && rawDevice.orgId === input.orgId ? rawDevice : undefined;
 
-        // A machine that is being stopped still reads `running` until the provider is done;
+        // A device that is being stopped still reads `running` until the provider is done;
         // a session opened now would die within minutes.
-        let denialReason: string | null = !machine
-          ? "machine_not_found"
-          : machine.state !== "running"
-            ? `machine_${machine.state}`
-            : powerTransitionFor(machine.id) === "stopping"
-              ? "machine_stopping"
+        let denialReason: string | null = !device
+          ? "device_not_found"
+          : device.state !== "running"
+            ? `device_${device.state}`
+            : powerTransitionFor(device.id) === "stopping"
+              ? "device_stopping"
               : null;
 
         // Admin-disablable at any level — refusing new
         // sessions once a method is disabled is the other half of the gap
         // alongside `applySettingChange`'s termination of already-live ones
         // (disabling terminates live sessions, not
-        // merely refuses new ones). Checked only once the machine is known
+        // merely refuses new ones). Checked only once the device is known
         // to exist and be running, above.
-        if (!denialReason && machine) {
+        if (!denialReason && device) {
           const accessMethods = yield* resolveAccessMethodsEnabled(db, {
-            orgId: machine.orgId,
-            profileId: machine.profileId,
-            machineId: machine.id,
+            orgId: device.orgId,
+            profileId: device.profileId,
+            deviceId: device.id,
           }).pipe(Effect.mapError((cause) => new TunnelError({ reason: "lookup_failed", cause })));
           const methodEnabled =
             input.method === "terminal"
@@ -135,27 +135,27 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
           }
         }
 
-        // A machine can say `state: "running"` in the DB forever with
+        // A device can say `state: "running"` in the DB forever with
         // nothing ever re-verifying it — this is that re-verification,
         // reusing the exact reasoning/threshold already justified for the
-        // "machines are reporting" compliance check
-        // (`compliance/checks/machines-reporting.ts`). Deliberately a pure
+        // "devices are reporting" compliance check
+        // (`compliance/checks/devices-reporting.ts`). Deliberately a pure
         // read: `mintSession` is not reconcile, and "reconcile is the only
-        // operation that mutates a machine" (CLAUDE.md invariant #10), so
-        // this never writes to `machines`.
-        if (!denialReason && machine && isMachineStale(machine, now)) {
-          denialReason = "machine_not_reporting";
+        // operation that mutates a device" (CLAUDE.md invariant #10), so
+        // this never writes to `devices`.
+        if (!denialReason && device && isDeviceStale(device, now)) {
+          denialReason = "device_not_reporting";
         }
 
-        // Admin access to a machine you don't own needs the owner themselves, or a
+        // Admin access to a device you don't own needs the owner themselves, or a
         // granted, unexpired elevation at a level this METHOD accepts — `files` is
         // satisfied by `file_recovery` or `shell`, a terminal only by `shell`. See
         // `access-authorization.ts`'s own doc comment for the exact rule.
-        if (!denialReason && machine) {
+        if (!denialReason && device) {
           const authorized = yield* isAuthorizedForInteractiveAccess(db, {
             personId: input.personId,
-            machineId: machine.id,
-            ownerPersonId: machine.ownerPersonId,
+            deviceId: device.id,
+            ownerPersonId: device.ownerPersonId,
             method: input.method,
           }).pipe(Effect.mapError((cause) => new TunnelError({ reason: "lookup_failed", cause })));
           if (!authorized) {
@@ -174,7 +174,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
                 orgId: input.orgId,
                 actorType: "person",
                 actorId: input.personId,
-                machineId: machine?.id ?? null,
+                deviceId: device?.id ?? null,
                 correlationId: input.targetMachineId,
                 schemaVersion: 1,
                 payload: { reason: denialReason, method: input.method },
@@ -188,7 +188,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
         const minted = yield* mintSessionToken({
           idpIdentity: input.idpIdentity,
           targetMachineId: input.targetMachineId,
-          targetOsUser: MACHINE_OS_USER,
+          targetOsUser: DEVICE_OS_USER,
           method: input.method,
         }).pipe(Effect.mapError((cause) => new TunnelError({ reason: "sign_failed", cause })));
 
@@ -198,10 +198,10 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               .insert(sessions)
               .values({
                 orgId: input.orgId,
-                machineId: input.targetMachineId,
+                deviceId: input.targetMachineId,
                 personId: input.personId,
                 method: input.method,
-                osUser: MACHINE_OS_USER,
+                osUser: DEVICE_OS_USER,
                 startedAt: now,
                 sessionToken: minted.token,
               })
@@ -222,21 +222,21 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               orgId: input.orgId,
               actorType: "person",
               actorId: input.personId,
-              machineId: input.targetMachineId,
+              deviceId: input.targetMachineId,
               correlationId: sessionId,
               schemaVersion: 1,
-              payload: { method: input.method, osUser: MACHINE_OS_USER },
+              payload: { method: input.method, osUser: DEVICE_OS_USER },
             },
           ])
           .pipe(Effect.mapError((cause) => new TunnelError({ reason: "persist_failed", cause })));
 
-        // Tell the target machine's agent "session <id> is waiting, connect now" — the
+        // Tell the target device's agent "session <id> is waiting, connect now" — the
         // tunnel-signal channel (tunnel/signal.ts), deliberately separate from `wake`. Pushed
         // only after the `sessions` row and `access.session_started` event are both durably
         // written, same ordering `EndSessionInput`'s own callers rely on elsewhere in this
         // file: a session that isn't real yet in the database must never be signaled as real
         // to the agent. Best-effort and cannot fail this call — if no agent is currently
-        // long-polling for this machine (or ever connects), the signal is queued for the next
+        // long-polling for this device (or ever connects), the signal is queued for the next
         // one, and the person minting the session simply sees no live tunnel, same as today.
         yield* tunnelSignal.push(input.targetMachineId, {
           type: "session_waiting",
@@ -249,7 +249,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
     /**
      * Person-initiated session end — the one production path that already has a real,
      * wired HTTP endpoint (`POST /api/v1/access/sessions/end`, unlike
-     * `terminateSessionsForMachine` below, which nothing calls yet). Pushes a
+     * `terminateSessionsForDevice` below, which nothing calls yet). Pushes a
      * `session_terminate` tunnel signal for the same reason `mintSession` pushes
      * `session_waiting`: without it, ending a session here only ever updates the `sessions`
      * row — a real tunnel client (once built) would have no way to learn its session should
@@ -302,7 +302,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               orgId: input.orgId,
               actorType: actor.actorType,
               actorId: actor.actorId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               correlationId: row.id,
               schemaVersion: 1,
               payload: { durationSeconds, ...(input.reason ? { reason: input.reason } : {}) },
@@ -310,7 +310,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
           ])
           .pipe(Effect.mapError((cause) => new TunnelError({ reason: "persist_failed", cause })));
 
-        yield* tunnelSignal.push(row.machineId, {
+        yield* tunnelSignal.push(row.deviceId, {
           type: "session_terminate",
           sessionId: row.id,
         });
@@ -318,7 +318,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
 
     /**
      * "Disabling terminates live sessions" / policy-change
-     * termination. Ends every still-open session against `machineId`,
+     * termination. Ends every still-open session against `deviceId`,
      * regardless of how it started, and emits `access.session_ended` for
      * each. `reason` is persisted on both `sessions.terminationReason` and
      * the `access.session_ended` payload's own `reason` field.
@@ -332,18 +332,18 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
      * for it kept running until the agent's own side noticed some other
      * way (or never did).
      */
-    const terminateSessionsForMachine = (input: {
+    const terminateSessionsForDevice = (input: {
       orgId: string;
-      machineId: string;
+      deviceId: string;
       reason: string;
       /**
        * Restrict termination to these session methods. Omitted means every method, which
-       * is what whole-machine events (archive, restart, offboarding) want.
+       * is what whole-device events (archive, restart, offboarding) want.
        *
        * The access-method policy path needs the filter. `webTerminal` and `files` are
        * separately disablable, and "disabling terminates live sessions" has to mean
        * disabling THAT method terminates THAT method's sessions — without this, turning
-       * off the web terminal would also drop every live file session on the machine, and
+       * off the web terminal would also drop every live file session on the device, and
        * a person who never had the disabled method taken away from them would be
        * disconnected by a policy change that did not apply to them.
        */
@@ -362,7 +362,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               .from(sessions)
               .where(
                 and(
-                  eq(sessions.machineId, input.machineId),
+                  eq(sessions.deviceId, input.deviceId),
                   eq(sessions.orgId, input.orgId),
                   isNull(sessions.endedAt),
                   ...(methodFilter ? [methodFilter] : []),
@@ -392,7 +392,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
                 orgId: input.orgId,
                 actorType: "system",
                 actorId: "policy_termination",
-                machineId: row.machineId,
+                deviceId: row.deviceId,
                 correlationId: row.id,
                 schemaVersion: 1,
                 payload: { durationSeconds, reason: input.reason },
@@ -400,7 +400,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
             ])
             .pipe(Effect.mapError((cause) => new TunnelError({ reason: "persist_failed", cause })));
 
-          yield* tunnelSignal.push(input.machineId, {
+          yield* tunnelSignal.push(input.deviceId, {
             type: "session_terminate",
             sessionId: row.id,
           });
@@ -409,6 +409,6 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
         return active.length;
       });
 
-    return { mintSession, endSession, terminateSessionsForMachine } as const;
+    return { mintSession, endSession, terminateSessionsForDevice } as const;
   }),
 }) {}

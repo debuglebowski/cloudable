@@ -14,7 +14,7 @@ import { SCANNER_BINARY_FILES } from "../../domain/vulnerability-scan/scanner-re
  * that was told to install it.
  *
  * Deliberately unauthenticated: these binaries aren't secret (same posture
- * as the public GHCR control-plane image) and the machine curling them
+ * as the public GHCR control-plane image) and the device curling them
  * hasn't attested yet — it can't have, it doesn't have an agent running to
  * attest WITH until this succeeds.
  *

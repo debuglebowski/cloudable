@@ -23,7 +23,7 @@ import {
 import { ProfileFormDialog } from "./profile-form-dialog";
 
 /** "provider fake, size small", or a dash when the profile fixes none of them. */
-/** What a new machine on the profile gets. A locked value says so. */
+/** What a new device on the profile gets. A locked value says so. */
 export function creationFieldsSummary(p: ProfileSummary): string {
   const parts = (["provider", "region", "sizeSku", "image"] as const)
     .map((field) => p.creation[field])
@@ -33,7 +33,7 @@ export function creationFieldsSummary(p: ProfileSummary): string {
 }
 
 /**
- * Profiles: named sets of settings machines link to. The chain is org → profile → machine;
+ * Profiles: named sets of settings devices link to. The chain is org → profile → device;
  * the lowest level that sets something wins. See docs/inheritance.md.
  */
 export function ProfilesPage() {
@@ -51,8 +51,8 @@ export function ProfilesPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Profiles</h1>
           <p className="max-w-prose text-sm text-muted-foreground">
-            A profile is a set of settings and packages that machines link to. A machine takes what
-            its profile sets, and the org's for the rest. Edit a profile and its machines follow,
+            A profile is a set of settings and packages that devices link to. A device takes what
+            its profile sets, and the org's for the rest. Edit a profile and its devices follow,
             unless they override the setting.
           </p>
         </div>
@@ -67,15 +67,15 @@ export function ProfilesPage() {
           <EmptyState
             icon={Layers}
             title="No profiles yet"
-            description="Every machine takes its settings from the org. Make a profile to give a group of machines their own."
+            description="Every device takes its settings from the org. Make a profile to give a group of devices their own."
           />
         ) : (
           <Table containerClassName="h-full max-h-[60vh]">
             <TableHeader>
               <TableRow>
                 <Th icon={Layers}>Name</Th>
-                <Th icon={Server}>Machines</Th>
-                <Th icon={SlidersHorizontal}>New machines</Th>
+                <Th icon={Server}>Devices</Th>
+                <Th icon={SlidersHorizontal}>New devices</Th>
                 <Th icon={Tag}>Status</Th>
               </TableRow>
             </TableHeader>
@@ -118,7 +118,7 @@ export function ProfilesPage() {
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="tabular-nums">{p.machineCount}</TableCell>
+                  <TableCell className="tabular-nums">{p.deviceCount}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
                     {creationFieldsSummary(p)}
                   </TableCell>

@@ -53,7 +53,7 @@ export function RevokeCertificateDialog({
           <DialogTitle>Revoke certificate</DialogTitle>
           <DialogDescription>
             {certificate &&
-              `Revokes ${certificate.personName}'s certificate for ${certificate.machineScopeLabel}. This cannot be undone.`}
+              `Revokes ${certificate.personName}'s certificate for ${certificate.deviceScopeLabel}. This cannot be undone.`}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">

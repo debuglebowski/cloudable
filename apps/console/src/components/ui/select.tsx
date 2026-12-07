@@ -76,10 +76,10 @@ const SelectContent = React.forwardRef<
       // (see Popover's own comment for where these values came from and why
       // the border matters): a Select dropdown opens over whatever's behind
       // its trigger, and every real usage in this app (request-elevation,
-      // connect-dialogs, add-machine) is a Select *inside a Dialog* — the
+      // connect-dialogs, add-device) is a Select *inside a Dialog* — the
       // exact same-`--card`-color adjacency Popover has against the sidebar.
       // Confirmed live, not assumed: the old `shadow-lg`, no-border version
-      // rendered the "Select a machine" dropdown as barely-visible text
+      // rendered the "Select a device" dropdown as barely-visible text
       // floating with no legible edge against the dialog behind it in dark
       // mode. `rounded-2xl`, not `-md` — matches Popover/Card exactly, since
       // this is the same "small anchored menu" surface type as both.

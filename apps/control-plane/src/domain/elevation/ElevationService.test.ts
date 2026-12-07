@@ -18,7 +18,7 @@ import {
   ElevationRepoTag,
   type InsertElevationValues,
   type InsertNotificationArgs,
-  type MachineRecord,
+  type DeviceRecord,
   type PersonRecord,
 } from "./ElevationRepo";
 import { ElevationService } from "./ElevationService";
@@ -28,9 +28,9 @@ import {
   ElevationNotFoundError,
   ElevationPolicyDeniedError,
   ElevationStateError,
-  MachineNotFoundError,
+  DeviceNotFoundError,
   PersonNotFoundError,
-  SelfOwnedMachineError,
+  SelfOwnedDeviceError,
 } from "./types";
 
 /**
@@ -55,7 +55,7 @@ interface Seed {
   adminPersonId: string;
   outsiderPersonId: string;
   deactivatedPersonId: string;
-  machineId: string;
+  deviceId: string;
 }
 
 function seed(): Seed {
@@ -65,21 +65,21 @@ function seed(): Seed {
     adminPersonId: nextId("admin"),
     outsiderPersonId: nextId("outsider-org-person"),
     deactivatedPersonId: nextId("deactivated"),
-    machineId: nextId("machine"),
+    deviceId: nextId("device"),
   };
 }
 
-/** In-memory `ElevationRepo` fake, pre-seeded with one org/machine/owner/admin. */
+/** In-memory `ElevationRepo` fake, pre-seeded with one org/device/owner/admin. */
 function makeFakeRepo(s: Seed) {
-  const machinesById = new Map<string, MachineRecord>([
+  const devicesById = new Map<string, DeviceRecord>([
     [
-      s.machineId,
+      s.deviceId,
       {
-        id: s.machineId,
+        id: s.deviceId,
         orgId: s.orgId,
         profileId: null,
         ownerPersonId: s.ownerPersonId,
-        name: "owned-machine",
+        name: "owned-device",
       },
     ],
   ]);
@@ -102,12 +102,12 @@ function makeFakeRepo(s: Seed) {
   }
 
   const repo: ElevationRepo = {
-    findMachine: (machineId) => Effect.succeed(machinesById.get(machineId) ?? null),
+    findDevice: (deviceId) => Effect.succeed(devicesById.get(deviceId) ?? null),
     findPerson: (personId) => Effect.succeed(peopleById.get(personId) ?? null),
     findElevation: (elevationId) => Effect.succeed(elevationsById.get(elevationId) ?? null),
     // The fake ignores `scopeIds` (the narrowing `ElevationRepoLive` does for
     // real) since this in-memory dataset is already scoped to one org by
-    // construction; `resolveSetting`'s own org/profile/machine precedence
+    // construction; `resolveSetting`'s own org/profile/device precedence
     // is covered separately by `policy.test.ts`.
     findSettingRows: () => Effect.succeed(settingRows),
     insertElevation: (values: InsertElevationValues) => {
@@ -256,7 +256,7 @@ async function run<A, E>(
 describe("ElevationService", () => {
   // Restores the real default once the file is done; each test pins its own policy.
   useAdminAccessPolicy("never");
-  test("self-owned machine: no elevation needed at all", async () => {
+  test("self-owned device: no elevation needed at all", async () => {
     const s = seed();
     const repo = makeFakeRepo(s);
     const approval = makeFakeApprovalService();
@@ -268,7 +268,7 @@ describe("ElevationService", () => {
         return yield* Effect.flip(
           svc.request({
             personId: s.ownerPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "testing",
           }),
@@ -276,11 +276,11 @@ describe("ElevationService", () => {
       }),
       { repo: repo.layer, approval: approval.layer, eventBus: eventBus.layer },
     );
-    expect(error).toBeInstanceOf(SelfOwnedMachineError);
+    expect(error).toBeInstanceOf(SelfOwnedDeviceError);
     expect(eventBus.published).toEqual([]);
   });
 
-  test("unknown machine fails with MachineNotFoundError", async () => {
+  test("unknown device fails with DeviceNotFoundError", async () => {
     const s = seed();
     const repo = makeFakeRepo(s);
     const approval = makeFakeApprovalService();
@@ -292,7 +292,7 @@ describe("ElevationService", () => {
         return yield* Effect.flip(
           svc.request({
             personId: s.adminPersonId,
-            machineId: "does-not-exist",
+            deviceId: "does-not-exist",
             level: "file_recovery",
             reason: "x",
           }),
@@ -300,10 +300,10 @@ describe("ElevationService", () => {
       }),
       { repo: repo.layer, approval: approval.layer, eventBus: eventBus.layer },
     );
-    expect(error).toBeInstanceOf(MachineNotFoundError);
+    expect(error).toBeInstanceOf(DeviceNotFoundError);
   });
 
-  test("a person from a different org cannot elevate onto this org's machine", async () => {
+  test("a person from a different org cannot elevate onto this org's device", async () => {
     const s = seed();
     const repo = makeFakeRepo(s);
     const approval = makeFakeApprovalService();
@@ -315,7 +315,7 @@ describe("ElevationService", () => {
         return yield* Effect.flip(
           svc.request({
             personId: s.outsiderPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "x",
           }),
@@ -338,7 +338,7 @@ describe("ElevationService", () => {
         return yield* Effect.flip(
           svc.request({
             personId: s.deactivatedPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "x",
           }),
@@ -363,7 +363,7 @@ describe("ElevationService", () => {
           return yield* Effect.flip(
             svc.request({
               personId: s.adminPersonId,
-              machineId: s.machineId,
+              deviceId: s.deviceId,
               level: "file_recovery",
               reason: "need it",
             }),
@@ -391,7 +391,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -410,7 +410,7 @@ describe("ElevationService", () => {
       ]);
 
       // A grant persists exactly one in-app
-      // notification for the machine's owner (see ../notify.ts).
+      // notification for the device's owner (see ../notify.ts).
       expect(repo.notifications).toHaveLength(1);
       expect(repo.notifications[0]).toMatchObject({
         orgId: s.orgId,
@@ -435,7 +435,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -468,7 +468,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -529,7 +529,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -557,7 +557,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -585,7 +585,7 @@ describe("ElevationService", () => {
           return yield* Effect.flip(
             svc.request({
               personId: s.adminPersonId,
-              machineId: s.machineId,
+              deviceId: s.deviceId,
               level: "shell",
               reason: "need shell",
             }),
@@ -613,7 +613,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "shell",
             reason: "need shell",
           });
@@ -638,7 +638,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -694,7 +694,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -732,7 +732,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -766,7 +766,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -810,7 +810,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -841,7 +841,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -879,7 +879,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -919,7 +919,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });
@@ -955,7 +955,7 @@ describe("ElevationService", () => {
           const svc = yield* ElevationService;
           return yield* svc.request({
             personId: s.adminPersonId,
-            machineId: s.machineId,
+            deviceId: s.deviceId,
             level: "file_recovery",
             reason: "need it",
           });

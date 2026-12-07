@@ -76,7 +76,7 @@
    * and no re-creating the EditorView on a theme change.
    *
    * Deliberately a small set. This is a config editor, not an IDE — six roles cover
-   * JSON, YAML, shell and ini, which is what people actually edit on a machine.
+   * JSON, YAML, shell and ini, which is what people actually edit on a device.
    */
   --code-keyword: 265 45% 45%;
   --code-string: 164 63% 29%;

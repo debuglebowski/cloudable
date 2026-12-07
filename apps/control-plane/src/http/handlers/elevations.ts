@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "@effect/platform";
 import { Effect } from "effect";
-import { MachineNotVisibleError, isAdmin, requireAdminUser } from "../../domain/authz";
+import { DeviceNotVisibleError, isAdmin, requireAdminUser } from "../../domain/authz";
 import { ElevationService } from "../../domain/elevation/ElevationService";
 import { listElevationsByOrg } from "../../domain/elevation/queries";
 import { ElevationInfraError } from "../../domain/elevation/types";
@@ -11,23 +11,23 @@ import { toWire } from "../routes/elevations";
 /** An elevation is its requester's and the admins'. Anyone else gets the same 404 as a miss. */
 const requireOwnElevationOrAdmin = (
   user: CurrentUser,
-  elevation: { personId: string; machineId: string },
+  elevation: { personId: string; deviceId: string },
 ) =>
   isAdmin(user) || elevation.personId === user.personId
     ? Effect.void
-    : Effect.fail(new MachineNotVisibleError({ machineId: elevation.machineId }));
+    : Effect.fail(new DeviceNotVisibleError({ deviceId: elevation.deviceId }));
 
 export const ElevationsLive = HttpApiBuilder.group(Api, "elevations", (handlers) =>
   handlers
     .handle("request", ({ payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
-        // Elevation is the admin-access path to someone else's machine. Members never had a
+        // Elevation is the admin-access path to someone else's device. Members never had a
         // reason to use it. Whether admins may is the deploy-time `ADMIN_ACCESS_POLICY`, which
         // `ElevationService.request` reads; production pins it to `never`.
         yield* requireAdminUser(
           currentUser,
-          "Only an admin can ask for access to someone else's machine.",
+          "Only an admin can ask for access to someone else's device.",
         );
         const elevationService = yield* ElevationService;
         return toWire(
@@ -81,8 +81,8 @@ export const ElevationsLive = HttpApiBuilder.group(Api, "elevations", (handlers)
           elevations: rows.map((row) => ({
             id: row.id,
             personId: row.personId,
-            machineId: row.machineId,
-            machineName: row.machineName,
+            deviceId: row.deviceId,
+            deviceName: row.deviceName,
             level: row.level,
             reason: row.reason,
             status: row.status,

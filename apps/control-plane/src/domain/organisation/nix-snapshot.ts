@@ -12,7 +12,7 @@ import { Effect } from "effect";
  *
  * Nix has no per-package version the way apt or npm do. A commit of nixpkgs
  * fixes the version of every package in it, so one commit for the whole org
- * means every machine gets the same versions, and updating them is an admin
+ * means every device gets the same versions, and updating them is an admin
  * moving this commit forward. A single package can still pin its own commit
  * (its version pin), which wins over this.
  *

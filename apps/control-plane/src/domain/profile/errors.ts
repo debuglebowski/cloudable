@@ -9,7 +9,7 @@ export class ProfileNotFoundError extends Schema.TaggedError<ProfileNotFoundErro
 
 /**
  * The edit cannot be made as asked: an archived profile, a locked creation
- * field a machine on the profile does not have, a name already taken, a value
+ * field a device on the profile does not have, a name already taken, a value
  * the field does not accept, a base it cannot extend, or archiving a profile
  * others extend. `message` says which, in words a person can act on.
  */

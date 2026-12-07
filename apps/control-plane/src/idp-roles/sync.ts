@@ -146,7 +146,7 @@ export const applyVerifiedAssertion = async (
             orgId: person.orgId,
             actorType: "idp",
             actorId: input.providerId,
-            machineId: null,
+            deviceId: null,
             correlationId,
             schemaVersion: 1,
             type: "person.added",

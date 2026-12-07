@@ -71,9 +71,9 @@ export const auditKeys = {
   all: ["audit"] as const,
   timeline: () => [...auditKeys.all, "timeline"] as const,
   /** Deliberately under `timeline()`'s prefix: anything that already
-   * invalidates the org timeline invalidates the per-machine feeds too,
+   * invalidates the org timeline invalidates the per-device feeds too,
    * since they read the same events. */
-  machineTimeline: (machineId: string) => [...auditKeys.timeline(), "machine", machineId] as const,
+  deviceTimeline: (deviceId: string) => [...auditKeys.timeline(), "device", deviceId] as const,
   evidence: () => [...auditKeys.all, "evidence"] as const,
 };
 
@@ -82,13 +82,13 @@ export type AuditActorType = "person" | "system" | "agent" | "idp";
 /** One row of the timeline view. Shape mirrors the event envelope in packages/events. */
 export interface AuditTimelineEntry {
   id: string;
-  /** Catalogue event type, e.g. "machine.drift_detected". */
+  /** Catalogue event type, e.g. "device.drift_detected". */
   type: string;
   occurredAt: string;
   recordedAt: string;
   actorType: AuditActorType;
   actorId?: string | undefined;
-  machineId?: string | undefined;
+  deviceId?: string | undefined;
   summary: string;
 }
 
@@ -101,8 +101,8 @@ export interface OpenFinding {
   severity: FindingSeverity;
   /** ISO date the finding was first seen ("Finding age"). */
   openSince: string;
-  /** `undefined` when the finding isn't attributable to one machine. */
-  machineId?: string | undefined;
+  /** `undefined` when the finding isn't attributable to one device. */
+  deviceId?: string | undefined;
 }
 
 /** One of the v1 compliance checks, as evidence for a control. */
@@ -130,7 +130,7 @@ interface EvidenceRecordWire {
   occurredAt: string;
   recordedAt: string;
   actor: { type: AuditActorType; id: string };
-  machineId: string | null;
+  deviceId: string | null;
   summary: string;
 }
 
@@ -142,7 +142,7 @@ function toTimelineEntry(e: EvidenceRecordWire): AuditTimelineEntry {
     recordedAt: e.recordedAt,
     actorType: e.actor.type,
     actorId: e.actor.id,
-    machineId: e.machineId ?? undefined,
+    deviceId: e.deviceId ?? undefined,
     summary: e.summary,
   };
 }
@@ -154,19 +154,19 @@ async function fetchAuditTimeline(): Promise<AuditTimelineEntry[]> {
 
 /** One page of the evidence feed, cursor and all. `fetchAuditTimeline` above
  * throws `pageInfo` away because the views on it show a fixed newest-100 and
- * never page; the machine Activity tab does page, so this keeps it. */
+ * never page; the device Activity tab does page, so this keeps it. */
 export interface AuditTimelinePage {
   entries: AuditTimelineEntry[];
   nextCursor: string | null;
 }
 
 async function fetchEvidencePage(params: {
-  machineId?: string;
+  deviceId?: string;
   cursor?: string | undefined;
   limit: number;
 }): Promise<AuditTimelinePage> {
   const query = new URLSearchParams({ limit: String(params.limit) });
-  if (params.machineId) query.set("machineId", params.machineId);
+  if (params.deviceId) query.set("deviceId", params.deviceId);
   if (params.cursor) query.set("cursor", params.cursor);
 
   const res = await apiGet<{
@@ -183,32 +183,32 @@ async function fetchEvidencePage(params: {
 }
 
 /** How many events the Activity tab pulls per request. The server clamps to
- * 100; 50 keeps the first paint light while still covering most machines'
+ * 100; 50 keeps the first paint light while still covering most devices'
  * whole history in one go. */
-export const MACHINE_ACTIVITY_PAGE_SIZE = 50;
+export const DEVICE_ACTIVITY_PAGE_SIZE = 50;
 
 /**
- * A single machine's own events, newest first, paged on demand.
+ * A single device's own events, newest first, paged on demand.
  *
- * Filtered server-side by `machineId` rather than pulled from the org-wide
- * timeline and narrowed in the browser: on an org with several machines, most
- * of any org-wide page belongs to other machines, so client-side narrowing
- * showed an arbitrary slice of this machine's history.
+ * Filtered server-side by `deviceId` rather than pulled from the org-wide
+ * timeline and narrowed in the browser: on an org with several devices, most
+ * of any org-wide page belongs to other devices, so client-side narrowing
+ * showed an arbitrary slice of this device's history.
  *
  * `enabled` exists because the caller sits above the tab it feeds — the filter
  * toolbar renders in the detail page's tab row, so this hook can no longer rely
  * on Radix unmounting an inactive tab to keep it from firing. Without it every
- * visit to a machine would fetch activity nobody asked to see.
+ * visit to a device would fetch activity nobody asked to see.
  */
-export function useMachineActivity(machineId: string, enabled = true) {
+export function useDeviceActivity(deviceId: string, enabled = true) {
   return useInfiniteQuery({
     enabled,
-    queryKey: auditKeys.machineTimeline(machineId),
+    queryKey: auditKeys.deviceTimeline(deviceId),
     queryFn: ({ pageParam }) =>
       fetchEvidencePage({
-        machineId,
+        deviceId,
         cursor: pageParam,
-        limit: MACHINE_ACTIVITY_PAGE_SIZE,
+        limit: DEVICE_ACTIVITY_PAGE_SIZE,
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: AuditTimelinePage) => last.nextCursor ?? undefined,
@@ -224,7 +224,7 @@ interface ControlMapEntryWire {
 }
 
 interface ComplianceFindingWire {
-  machineId: string | null;
+  deviceId: string | null;
   firstSeenAt: string;
   ageDays: number;
   detail: Record<string, unknown>;
@@ -241,7 +241,7 @@ interface ComplianceCheckResultWire {
 
 /**
  * The real backend has no per-finding severity — findings are a fact
- * ("this machine diverges from its manifest"), not a graded risk score.
+ * ("this device diverges from its manifest"), not a graded risk score.
  * This is a fixed, check-level editorial classification (which of the v1
  * checks tends to matter more if it fails), not a fabricated per-finding
  * value — every finding under the same check gets the same severity.
@@ -253,7 +253,7 @@ const CHECK_SEVERITY: Record<string, FindingSeverity> = {
   "retention-honoured": "medium",
   "no-undeclared-software": "medium",
   "active-owner": "medium",
-  "machines-reporting": "low",
+  "devices-reporting": "low",
   "vulnerabilities-remediated": "high",
 };
 
@@ -290,13 +290,13 @@ function checkDetailLine(check: ComplianceCheckResultWire): string {
 /** Shared by `fetchControlEvidence` and `fetchComplianceChecks` — one finding-mapping rule. */
 function mapFindings(check: ComplianceCheckResultWire): OpenFinding[] {
   return check.findings.map((finding, index) => ({
-    id: `${check.checkId}:${finding.machineId ?? "org"}:${index}`,
-    summary: finding.machineId
-      ? `${finding.machineId}: ${summarizeDetail(finding.detail)}`
+    id: `${check.checkId}:${finding.deviceId ?? "org"}:${index}`,
+    summary: finding.deviceId
+      ? `${finding.deviceId}: ${summarizeDetail(finding.detail)}`
       : summarizeDetail(finding.detail),
     severity: CHECK_SEVERITY[check.checkId] ?? "medium",
     openSince: finding.firstSeenAt,
-    machineId: finding.machineId ?? undefined,
+    deviceId: finding.deviceId ?? undefined,
   }));
 }
 
@@ -349,10 +349,10 @@ async function fetchControlEvidence(): Promise<ControlEvidenceGroup[]> {
   });
 }
 
-/** One of the v1 checks, ungrouped by control — the shape a machine-scoped view
- * wants ("does this check implicate this machine"), vs. `ControlEvidenceGroup`'s
+/** One of the v1 checks, ungrouped by control — the shape a device-scoped view
+ * wants ("does this check implicate this device"), vs. `ControlEvidenceGroup`'s
  * control/framework grouping (compliance-taxonomy detail an auditor cares about, a
- * single machine's page doesn't) and its synthetic "not covered" placeholder checks. */
+ * single device's page doesn't) and its synthetic "not covered" placeholder checks. */
 export interface ComplianceCheckSummary {
   id: string;
   label: string;
@@ -382,7 +382,7 @@ export function useControlEvidence() {
   return useQuery({ queryKey: auditKeys.evidence(), queryFn: fetchControlEvidence });
 }
 
-/** `enabled` lets a page that is not admin-only (a machine's own page) skip an admin-only fetch. */
+/** `enabled` lets a page that is not admin-only (a device's own page) skip an admin-only fetch. */
 export function useComplianceChecks(enabled = true) {
   return useQuery({
     queryKey: [...auditKeys.all, "checks"] as const,

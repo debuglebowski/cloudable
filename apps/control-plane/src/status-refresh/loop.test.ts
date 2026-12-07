@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Fiber, Ref } from "effect";
-import type { MachineStatus } from "../services/ProvisioningService";
+import type { DeviceStatus } from "../services/ProvisioningService";
 import { makeFakeProvisioningServiceLive } from "../services/ProvisioningService.fake";
 import { refreshAllOnce, runStatusRefreshLoop } from "./loop";
-import type { DesiredMachineState } from "./types";
+import type { DesiredDeviceState } from "./types";
 
-const machineA: DesiredMachineState = {
-  machineId: "m-a",
+const deviceA: DesiredDeviceState = {
+  deviceId: "m-a",
   orgId: "org-1",
   provider: "fake",
   region: "eastus",
@@ -14,8 +14,8 @@ const machineA: DesiredMachineState = {
   lifecycle: "live",
 };
 
-const machineB: DesiredMachineState = {
-  machineId: "m-b",
+const deviceB: DesiredDeviceState = {
+  deviceId: "m-b",
   orgId: "org-1",
   provider: "fake",
   region: "eastus",
@@ -24,7 +24,7 @@ const machineB: DesiredMachineState = {
 };
 
 describe("refreshAllOnce", () => {
-  test("reconciles every machine in one pass", async () => {
+  test("reconciles every device in one pass", async () => {
     const layer = makeFakeProvisioningServiceLive();
 
     const program = Effect.gen(function* () {
@@ -32,14 +32,14 @@ describe("refreshAllOnce", () => {
       const errors = yield* Ref.make<string[]>([]);
 
       yield* refreshAllOnce({
-        listMachines: Effect.succeed([
-          { desired: machineA, lastKnown: null },
-          { desired: machineB, lastKnown: null },
+        listDevices: Effect.succeed([
+          { desired: deviceA, lastKnown: null },
+          { desired: deviceB, lastKnown: null },
         ]),
         interval: "1 second",
         onResult: (result) =>
-          Ref.update(results, (xs) => [...xs, `${result.machineId}:${result.action.kind}`]),
-        onError: (machineId) => Ref.update(errors, (xs) => [...xs, machineId]),
+          Ref.update(results, (xs) => [...xs, `${result.deviceId}:${result.action.kind}`]),
+        onError: (deviceId) => Ref.update(errors, (xs) => [...xs, deviceId]),
       });
 
       return { results: yield* Ref.get(results), errors: yield* Ref.get(errors) };
@@ -51,13 +51,13 @@ describe("refreshAllOnce", () => {
     expect(errors).toEqual([]);
   });
 
-  test("one machine's failure doesn't block the rest of the pass", async () => {
+  test("one device's failure doesn't block the rest of the pass", async () => {
     const layer = makeFakeProvisioningServiceLive();
-    // Desired "live" but last-known "archived" makes reconcile-machine refuse
-    // to silently revive it (see reconcile-machine.test.ts) — a convenient,
-    // already-covered way to exercise a per-machine failure here.
-    const archivedButDesiredLive: MachineStatus = {
-      machineId: "m-broken",
+    // Desired "live" but last-known "archived" makes reconcile-device refuse
+    // to silently revive it (see reconcile-device.test.ts) — a convenient,
+    // already-covered way to exercise a per-device failure here.
+    const archivedButDesiredLive: DeviceStatus = {
+      deviceId: "m-broken",
       state: "archived",
       externalId: null,
     };
@@ -67,13 +67,13 @@ describe("refreshAllOnce", () => {
       const errors = yield* Ref.make<string[]>([]);
 
       yield* refreshAllOnce({
-        listMachines: Effect.succeed([
-          { desired: machineA, lastKnown: null },
-          { desired: { ...machineB, machineId: "m-broken" }, lastKnown: archivedButDesiredLive },
+        listDevices: Effect.succeed([
+          { desired: deviceA, lastKnown: null },
+          { desired: { ...deviceB, deviceId: "m-broken" }, lastKnown: archivedButDesiredLive },
         ]),
         interval: "1 second",
-        onResult: (result) => Ref.update(results, (xs) => [...xs, result.machineId]),
-        onError: (machineId) => Ref.update(errors, (xs) => [...xs, machineId]),
+        onResult: (result) => Ref.update(results, (xs) => [...xs, result.deviceId]),
+        onError: (deviceId) => Ref.update(errors, (xs) => [...xs, deviceId]),
       });
 
       return { results: yield* Ref.get(results), errors: yield* Ref.get(errors) };
@@ -94,8 +94,8 @@ describe("runStatusRefreshLoop", () => {
       const passes = yield* Ref.make(0);
 
       const loop = runStatusRefreshLoop({
-        listMachines: Ref.update(passes, (n) => n + 1).pipe(
-          Effect.as([{ desired: machineA, lastKnown: null }]),
+        listDevices: Ref.update(passes, (n) => n + 1).pipe(
+          Effect.as([{ desired: deviceA, lastKnown: null }]),
         ),
         interval: "5 millis",
       });

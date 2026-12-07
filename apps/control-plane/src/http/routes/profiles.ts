@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
-import { PackageEnsureSettingError, PackageLockConflictError } from "../../domain/machine/errors";
+import { PackageEnsureSettingError, PackageLockConflictError } from "../../domain/device/errors";
 import { OrgPackagesError } from "../../domain/organisation/packages";
 import {
   ProfileEditError,
@@ -14,8 +14,8 @@ import {
   UpdateOrgPackagesResponse,
 } from "./organisation";
 
-// Profiles: named sets of settings machines link to (org → profile → machine). A profile
-// may extend one base profile: org → base → profile → machine.
+// Profiles: named sets of settings devices link to (org → profile → device). A profile
+// may extend one base profile: org → base → profile → device.
 // A profile's settings are written through `PATCH /api/v1/config/settings` with
 // `scopeType: "profile"`; its packages through `PATCH /api/v1/profiles/:id/packages`.
 // See docs/inheritance.md.
@@ -41,8 +41,8 @@ export const ProfileResource = Schema.Struct({
   sizeLocked: Schema.Boolean,
   imageLocked: Schema.Boolean,
   /**
-   * What a machine created on this profile gets for each creation field. Unlocked: a starting
-   * value the machine may change. Locked: every machine on the profile has it.
+   * What a device created on this profile gets for each creation field. Unlocked: a starting
+   * value the device may change. Locked: every device on the profile has it.
    */
   creation: Schema.Struct({
     provider: ResolvedCreationField,
@@ -52,7 +52,7 @@ export const ProfileResource = Schema.Struct({
   }),
   createdAt: Schema.String,
   archivedAt: Schema.NullOr(Schema.String),
-  machineCount: Schema.Number,
+  deviceCount: Schema.Number,
   /** The profile this one extends, or null. */
   baseProfileId: Schema.NullOr(Schema.String),
   baseProfileName: Schema.NullOr(Schema.String),

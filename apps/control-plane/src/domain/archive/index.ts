@@ -4,11 +4,11 @@ export * from "./sub-state";
 export * from "./approval-escalation";
 export { RETENTION_DAYS_KEY, DEFAULT_RETENTION_DAYS, resolveRetentionDays } from "./org-policy";
 export {
-  fetchMachine,
+  fetchDevice,
   fetchSnapshot,
-  fetchLatestSnapshotForMachine,
+  fetchLatestSnapshotForDevice,
   listSnapshotsByOrg,
-  type MachineRow,
+  type DeviceRow,
   type ListSnapshotsParams,
   type ListSnapshotsResult,
 } from "./queries";
@@ -21,7 +21,7 @@ export {
   type SnapshotTrigger,
   type SnapshotRow,
 } from "./snapshot";
-export { archiveMachine } from "./archive";
+export { archiveDevice } from "./archive";
 export {
   restoreSnapshot,
   resumeRestore,

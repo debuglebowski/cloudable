@@ -14,7 +14,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     ...init,
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${config.machineToken}`,
+      authorization: `Bearer ${config.deviceToken}`,
       ...init?.headers,
     },
   });

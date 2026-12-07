@@ -11,7 +11,7 @@ import { AppConfigLive, config } from "../src/config";
 import { Db } from "../src/db/layer";
 import { ElevationRepoLive } from "../src/domain/elevation/ElevationRepo.live";
 import { ElevationService } from "../src/domain/elevation/ElevationService";
-import { MachineService } from "../src/domain/machine/MachineService";
+import { DeviceService } from "../src/domain/device/DeviceService";
 import { OffboardingLive } from "../src/domain/offboarding";
 import { EvidenceLive } from "../src/evidence/handler";
 import { Api } from "../src/http/api";
@@ -27,7 +27,7 @@ import { ConfigLive } from "../src/http/handlers/config";
 import { ElevationsLive } from "../src/http/handlers/elevations";
 import { HealthLive } from "../src/http/handlers/health";
 import { IntegrationsLive } from "../src/http/handlers/integrations";
-import { MachinesLive } from "../src/http/handlers/machines";
+import { DevicesLive } from "../src/http/handlers/devices";
 import { NotificationsLive } from "../src/http/handlers/notifications";
 import { OffboardingHttpLive } from "../src/http/handlers/offboarding";
 import { OrganisationLive } from "../src/http/handlers/organisation";
@@ -47,7 +47,7 @@ import { LocalSignerLive } from "../src/services/Signer.local";
 import { AgentSessionToken } from "../src/services/attestation/AgentSessionToken";
 import { AttestationRegistryTag } from "../src/services/attestation/AttestationMethod";
 import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
-import { MachineDirectory } from "../src/services/attestation/MachineDirectory";
+import { DeviceDirectory } from "../src/services/attestation/DeviceDirectory";
 import { SshCaService } from "../src/services/ssh-ca/SshCaService";
 import { TunnelRegistry } from "../src/tunnel/registry";
 import { TunnelRelay } from "../src/tunnel/relay";
@@ -89,7 +89,7 @@ describe("agent-protocol handlers (integration)", () => {
   let handler: (request: Request) => Promise<Response>;
   let dispose: () => Promise<void>;
   let orgId: string;
-  let machineId: string;
+  let deviceId: string;
 
   beforeAll(async () => {
     testDb = await startTestDb();
@@ -98,19 +98,19 @@ describe("agent-protocol handlers (integration)", () => {
     if (!org) throw new Error("failed to insert test org");
     orgId = org.id;
 
-    const [machine] = await testDb.db
-      .insert(schema.machines)
-      .values({ orgId, name: "test-machine", provider: "fake", sizeSku: "dev", image: "dev" })
+    const [device] = await testDb.db
+      .insert(schema.devices)
+      .values({ orgId, name: "test-device", provider: "fake", sizeSku: "dev", image: "dev" })
       .returning();
-    if (!machine) throw new Error("failed to insert test machine");
-    machineId = machine.id;
+    if (!device) throw new Error("failed to insert test device");
+    deviceId = device.id;
 
     const ApiLive = HttpApiBuilder.api(Api).pipe(
       Layer.provide(
         Layer.mergeAll(
           HealthLive,
           AgentProtocolLive,
-          MachinesLive,
+          DevicesLive,
           ApprovalsLive,
           ComplianceLive,
           EvidenceLive,
@@ -158,11 +158,11 @@ describe("agent-protocol handlers (integration)", () => {
     );
     const AppLayer = Layer.mergeAll(
       EventBus.Default,
-      MachineDirectory.Default,
+      DeviceDirectory.Default,
       AgentSessionToken.Default,
-      // Same wiring as `layers.ts`: MachineService.create now calls
+      // Same wiring as `layers.ts`: DeviceService.create now calls
       // ProvisioningServiceTag directly, so it needs it provided explicitly.
-      MachineService.Default.pipe(Layer.provide(FakeProvisioningServiceLive)),
+      DeviceService.Default.pipe(Layer.provide(FakeProvisioningServiceLive)),
       ApprovalService.Default,
       AttestationRegistryLive,
       FakeProvisioningServiceLive,
@@ -242,7 +242,7 @@ describe("agent-protocol handlers (integration)", () => {
 
   test("POST /attest with a valid join token succeeds and emits agent.attested", async () => {
     const credential = await Effect.runPromise(
-      joinTokenAttestation.issueCredential({ orgId, machineId }),
+      joinTokenAttestation.issueCredential({ orgId, deviceId }),
     );
 
     const res = await handler(
@@ -254,9 +254,9 @@ describe("agent-protocol handlers (integration)", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { bearerToken: string; orgId: string; machineId: string };
+    const body = (await res.json()) as { bearerToken: string; orgId: string; deviceId: string };
     expect(body.orgId).toBe(orgId);
-    expect(body.machineId).toBe(machineId);
+    expect(body.deviceId).toBe(deviceId);
     expect(typeof body.bearerToken).toBe("string");
 
     const attested = await eventsOfType("agent.attested");
@@ -270,7 +270,7 @@ describe("agent-protocol handlers (integration)", () => {
 
   test("GET /poll returns 200 with an ETag, then 304 when it's replayed", async () => {
     const credential = await Effect.runPromise(
-      joinTokenAttestation.issueCredential({ orgId, machineId }),
+      joinTokenAttestation.issueCredential({ orgId, deviceId }),
     );
     const attestRes = await handler(
       new Request("http://localhost/api/v1/agent/attest", {
@@ -298,9 +298,9 @@ describe("agent-protocol handlers (integration)", () => {
     expect(second.status).toBe(304);
   });
 
-  test("POST /report updates last_verified_at and emits machine.first_seen on first report", async () => {
+  test("POST /report updates last_verified_at and emits device.first_seen on first report", async () => {
     const credential = await Effect.runPromise(
-      joinTokenAttestation.issueCredential({ orgId, machineId }),
+      joinTokenAttestation.issueCredential({ orgId, deviceId }),
     );
     const attestRes = await handler(
       new Request("http://localhost/api/v1/agent/attest", {
@@ -328,11 +328,11 @@ describe("agent-protocol handlers (integration)", () => {
 
     const [row] = await testDb.db
       .select()
-      .from(schema.machines)
-      .where(eq(schema.machines.id, machineId));
+      .from(schema.devices)
+      .where(eq(schema.devices.id, deviceId));
     expect(row?.lastVerifiedAt).not.toBeNull();
 
-    const firstSeen = await eventsOfType("machine.first_seen");
+    const firstSeen = await eventsOfType("device.first_seen");
     expect(firstSeen.length).toBeGreaterThan(0);
   });
   describe("vulnerability scanning", () => {
@@ -340,7 +340,7 @@ describe("agent-protocol handlers (integration)", () => {
 
     const attest = async (): Promise<string> => {
       const credential = await Effect.runPromise(
-        joinTokenAttestation.issueCredential({ orgId, machineId }),
+        joinTokenAttestation.issueCredential({ orgId, deviceId }),
       );
       const res = await handler(
         new Request("http://localhost/api/v1/agent/attest", {
@@ -408,7 +408,7 @@ describe("agent-protocol handlers (integration)", () => {
       const etagBefore = before.headers.get("etag") ?? "";
 
       // What `applySettingChange` does for these keys (covered by its own tests): write the row
-      // and move the machine's desired-state version.
+      // and move the device's desired-state version.
       await testDb.db.insert(schema.settingValues).values({
         scopeType: "org",
         scopeId: orgId,
@@ -417,9 +417,9 @@ describe("agent-protocol handlers (integration)", () => {
         source: "org",
       });
       await testDb.db
-        .update(schema.machines)
-        .set({ desiredStateVersion: sql`${schema.machines.desiredStateVersion} + 1` })
-        .where(eq(schema.machines.id, machineId));
+        .update(schema.devices)
+        .set({ desiredStateVersion: sql`${schema.devices.desiredStateVersion} + 1` })
+        .where(eq(schema.devices.id, deviceId));
 
       const unchanged = await poll(token, etagBefore);
       expect(unchanged.status).toBe(200);
@@ -441,17 +441,17 @@ describe("agent-protocol handlers (integration)", () => {
       const res = await report(token, { vulnerabilityScan: scan });
       expect(res.status).toBe(200);
 
-      const events = (await eventsOfType("machine.vulnerability_scan_completed")).filter(
+      const events = (await eventsOfType("device.vulnerability_scan_completed")).filter(
         (event) => event.correlationId === scan.scanId,
       );
       expect(events).toHaveLength(1);
       expect(events[0]?.actorType).toBe("agent");
-      expect(events[0]?.machineId).toBe(machineId);
+      expect(events[0]?.deviceId).toBe(deviceId);
 
       const findings = await testDb.db
         .select()
-        .from(schema.machineVulnerabilities)
-        .where(eq(schema.machineVulnerabilities.machineId, machineId));
+        .from(schema.deviceVulnerabilities)
+        .where(eq(schema.deviceVulnerabilities.deviceId, deviceId));
       expect(findings.map((f) => f.vulnerabilityId)).toContain("CVE-2026-0001");
     });
 
@@ -472,7 +472,7 @@ describe("agent-protocol handlers (integration)", () => {
       expect((await report(token, { vulnerabilityScan: scan })).status).toBe(200);
       expect((await report(token, { vulnerabilityScan: scan })).status).toBe(200);
 
-      const events = (await eventsOfType("machine.vulnerability_scan_completed")).filter(
+      const events = (await eventsOfType("device.vulnerability_scan_completed")).filter(
         (event) => event.correlationId === scan.scanId,
       );
       expect(events).toHaveLength(1);
@@ -487,7 +487,7 @@ describe("agent-protocol handlers (integration)", () => {
         dbBuiltAt: undefined,
       });
       expect((await report(token, { vulnerabilityScan: scan })).status).toBe(200);
-      const failed = (await eventsOfType("machine.vulnerability_scan_failed")).filter(
+      const failed = (await eventsOfType("device.vulnerability_scan_failed")).filter(
         (event) => event.correlationId === scan.scanId,
       );
       expect(failed).toHaveLength(1);
@@ -513,8 +513,8 @@ describe("agent-protocol handlers (integration)", () => {
       expect(res.status).toBeLessThan(500);
       const rows = await testDb.db
         .select()
-        .from(schema.machineVulnerabilityScans)
-        .where(eq(schema.machineVulnerabilityScans.scanId, scan.scanId));
+        .from(schema.deviceVulnerabilityScans)
+        .where(eq(schema.deviceVulnerabilityScans.scanId, scan.scanId));
       expect(rows).toHaveLength(0);
     });
 
@@ -575,28 +575,28 @@ describe("agent-protocol handlers (integration)", () => {
           observations,
         },
       };
-      const before = (await eventsOfType("machine.agent_update")).length;
+      const before = (await eventsOfType("device.agent_update")).length;
       expect((await report(token, extra)).status).toBe(200);
       expect((await report(token, extra)).status).toBe(200);
-      const evidence = await eventsOfType("machine.agent_update");
+      const evidence = await eventsOfType("device.agent_update");
       expect(evidence.length).toBe(before + 4);
       expect(evidence.at(-1)?.orgId).toBe(orgId);
-      expect(evidence.at(-1)?.machineId).toBe(machineId);
+      expect(evidence.at(-1)?.deviceId).toBe(deviceId);
       expect(evidence.at(-1)?.payload).toMatchObject({
         oldVersion: "old",
         newVersion: "new",
         releaseId: "release-123",
       });
-      const [machine] = await testDb.db
+      const [device] = await testDb.db
         .select()
-        .from(schema.machines)
-        .where(eq(schema.machines.id, machineId));
-      expect(machine?.agentUpdate).toMatchObject({ desiredVersion: "new", status: "rolled_back" });
+        .from(schema.devices)
+        .where(eq(schema.devices.id, deviceId));
+      expect(device?.agentUpdate).toMatchObject({ desiredVersion: "new", status: "rolled_back" });
     });
 
-    test("the scanner a machine reports is recorded once, as machine.scanner_installed", async () => {
+    test("the scanner a device reports is recorded once, as device.scanner_installed", async () => {
       const token = await attest();
-      const before = (await eventsOfType("machine.scanner_installed")).length;
+      const before = (await eventsOfType("device.scanner_installed")).length;
       expect((await report(token, { scanner: { name: "trivy", version: "0.75.0" } })).status).toBe(
         200,
       );
@@ -604,7 +604,7 @@ describe("agent-protocol handlers (integration)", () => {
         200,
       );
 
-      const installed = await eventsOfType("machine.scanner_installed");
+      const installed = await eventsOfType("device.scanner_installed");
       expect(installed.length).toBe(before + 1);
       expect(installed[installed.length - 1]?.payload).toEqual({
         scanner: "trivy",

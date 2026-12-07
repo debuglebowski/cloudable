@@ -69,7 +69,7 @@ describe("control overrides (org-level, overridable per control)", () => {
   test("an override set for org A is isolated from org B", async () => {
     // `computeControlMap()` with no args uses the real `COMPLIANCE_CHECKS` registry —
     // asset-management already has registered checks evidencing it
-    // (retention-honoured, machines-reporting, no-undeclared-software), so its real
+    // (retention-honoured, devices-reporting, no-undeclared-software), so its real
     // default is "implemented". Computed dynamically here (not hardcoded) so this test
     // stays correct however the registry changes as more units land.
     const defaultStatus = computeControlMap().find((c) => c.id === "asset-management")?.status;

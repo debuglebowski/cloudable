@@ -2,20 +2,20 @@
  * How much of the persistent volume is actually in use.
  *
  * Exists because a snapshot's recorded size was the PROVISIONED size of the disk it
- * came from — 64 GiB on every machine, empty or full, because that is the only size
+ * came from — 64 GiB on every device, empty or full, because that is the only size
  * Azure reports on a snapshot resource. So the console showed the same figure against
  * every snapshot in the fleet and it told you nothing about any of them. Azure has no
  * API that reports a snapshot's stored bytes, so the only way to a true number is to
- * measure the filesystem before the copy is taken, from the machine itself.
+ * measure the filesystem before the copy is taken, from the device itself.
  *
  * Reads `statfs` directly rather than shelling out to `df`: no subprocess, and the two
  * numbers wanted here are exactly what the syscall returns. Same "honest signal, not a
- * fatal error" posture as `open-ports.ts` — a machine where the path does not exist, or
+ * fatal error" posture as `open-ports.ts` — a device where the path does not exist, or
  * a developer running this on a platform without it, reports nothing rather than
  * failing the whole report cycle over a measurement.
  */
 import { statfsSync } from "node:fs";
-import { MACHINE_PERSISTENT_VOLUME_PATH } from "@cloudable/contracts";
+import { DEVICE_PERSISTENT_VOLUME_PATH } from "@cloudable/contracts";
 
 export interface VolumeUsage {
   /** Bytes in use — what a snapshot of this volume actually stores. */
@@ -51,7 +51,7 @@ export function readAllVolumeUsage(): {
   persistent?: VolumeUsage;
   root?: VolumeUsage;
 } {
-  const persistent = readVolumeUsage(MACHINE_PERSISTENT_VOLUME_PATH);
+  const persistent = readVolumeUsage(DEVICE_PERSISTENT_VOLUME_PATH);
   const root = readVolumeUsage("/");
   return {
     ...(persistent ? { persistent } : {}),

@@ -41,16 +41,16 @@ const insertRawEvent = (
   orgId: string,
   id: string,
   correlationId: string,
-  machineId: string | null = null,
+  deviceId: string | null = null,
 ) =>
   db.insert(events).values({
     id,
-    type: "machine.started",
+    type: "device.started",
     occurredAt: new Date(),
     orgId,
     actorType: "person",
     actorId: "person-1",
-    machineId,
+    deviceId,
     correlationId,
     schemaVersion: 1,
     payload: {},
@@ -113,18 +113,18 @@ describe("queryEvidencePage", () => {
     expect(page.data.map((r) => r.orgId)).toEqual([orgA]);
   });
 
-  test("machineId returns only that machine's events, newest first", async () => {
+  test("deviceId returns only that device's events, newest first", async () => {
     const orgId = freshOrgId();
     const target = crypto.randomUUID();
     const other = crypto.randomUUID();
     await insertRawEvent(orgId, "01J0000000000000000004AAA", "corr-a", target);
     await insertRawEvent(orgId, "01J0000000000000000004BBB", "corr-b", other);
     await insertRawEvent(orgId, "01J0000000000000000004CCC", "corr-c", target);
-    // Org-scoped but machine-less (e.g. person.added) — must not leak into a
-    // machine's own feed just because it shares the org.
+    // Org-scoped but device-less (e.g. person.added) — must not leak into a
+    // device's own feed just because it shares the org.
     await insertRawEvent(orgId, "01J0000000000000000004DDD", "corr-d");
 
-    const page = await Effect.runPromise(queryEvidencePage(db, { orgId, machineId: target }));
+    const page = await Effect.runPromise(queryEvidencePage(db, { orgId, deviceId: target }));
 
     expect(page.data.map((r) => r.id)).toEqual([
       "01J0000000000000000004CCC",
@@ -132,10 +132,10 @@ describe("queryEvidencePage", () => {
     ]);
   });
 
-  test("omitting machineId still returns the whole org", async () => {
+  test("omitting deviceId still returns the whole org", async () => {
     const orgId = freshOrgId();
-    const machineId = crypto.randomUUID();
-    await insertRawEvent(orgId, "01J0000000000000000005AAA", "corr-a", machineId);
+    const deviceId = crypto.randomUUID();
+    await insertRawEvent(orgId, "01J0000000000000000005AAA", "corr-a", deviceId);
     await insertRawEvent(orgId, "01J0000000000000000005BBB", "corr-b");
 
     const page = await Effect.runPromise(queryEvidencePage(db, { orgId }));
@@ -146,21 +146,21 @@ describe("queryEvidencePage", () => {
     ]);
   });
 
-  test("machineId never crosses an org boundary", async () => {
+  test("deviceId never crosses an org boundary", async () => {
     const orgA = freshOrgId();
     const orgB = freshOrgId();
-    // Same machine id under two orgs: the org predicate has to hold even when
-    // the machine predicate matches on its own.
-    const machineId = crypto.randomUUID();
-    await insertRawEvent(orgA, "01J0000000000000000006AAA", "corr-a", machineId);
-    await insertRawEvent(orgB, "01J0000000000000000006BBB", "corr-b", machineId);
+    // Same device id under two orgs: the org predicate has to hold even when
+    // the device predicate matches on its own.
+    const deviceId = crypto.randomUUID();
+    await insertRawEvent(orgA, "01J0000000000000000006AAA", "corr-a", deviceId);
+    await insertRawEvent(orgB, "01J0000000000000000006BBB", "corr-b", deviceId);
 
-    const page = await Effect.runPromise(queryEvidencePage(db, { orgId: orgA, machineId }));
+    const page = await Effect.runPromise(queryEvidencePage(db, { orgId: orgA, deviceId }));
 
     expect(page.data.map((r) => r.id)).toEqual(["01J0000000000000000006AAA"]);
   });
 
-  test("cursor-paginates within a machineId filter", async () => {
+  test("cursor-paginates within a deviceId filter", async () => {
     const orgId = freshOrgId();
     const target = crypto.randomUUID();
     const other = crypto.randomUUID();
@@ -171,7 +171,7 @@ describe("queryEvidencePage", () => {
     await insertRawEvent(orgId, "01J0000000000000000007CCC", "corr-c", target);
 
     const page1 = await Effect.runPromise(
-      queryEvidencePage(db, { orgId, machineId: target, limit: 1 }),
+      queryEvidencePage(db, { orgId, deviceId: target, limit: 1 }),
     );
     expect(page1.data.map((r) => r.id)).toEqual(["01J0000000000000000007CCC"]);
     expect(page1.pageInfo.hasMore).toBe(true);
@@ -179,7 +179,7 @@ describe("queryEvidencePage", () => {
     const page2 = await Effect.runPromise(
       queryEvidencePage(db, {
         orgId,
-        machineId: target,
+        deviceId: target,
         limit: 1,
         cursor: page1.pageInfo.nextCursor ?? undefined,
       }),

@@ -43,7 +43,7 @@ test("repeatable flags keep every occurrence, and `flags` keeps the last", () =>
 
 test("required positionals and flags name what is missing", () => {
   const args = parseArgs([], { values: ["reason"] });
-  expect(() => required(args, 0, "a machine", "usage: ...")).toThrow(/a machine is required/);
+  expect(() => required(args, 0, "a device", "usage: ...")).toThrow(/a device is required/);
   expect(() => requiredFlag(args, "reason", "usage: ...")).toThrow(/--reason is required/);
 });
 

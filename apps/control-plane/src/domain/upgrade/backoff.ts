@@ -1,11 +1,11 @@
 /**
  * The due-date/backoff policy for upgrade attempts. A failed attempt resets
  * the due-date clock exactly as a success does, so a persistently failing
- * machine backs off a full interval instead of retrying every cycle.
+ * device backs off a full interval instead of retrying every cycle.
  *
  * A success always resets to the base interval and clears the failure
  * streak. A failure grows the wait exponentially with each *consecutive*
- * failure, capped, so a machine that keeps failing is retried less and less
+ * failure, capped, so a device that keeps failing is retried less and less
  * often rather than being hammered every scheduler cycle.
  *
  * The concrete interval values are a placeholder cadence — no upgrade
@@ -20,7 +20,7 @@ export const UPGRADE_MAX_BACKOFF_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface BackoffInput {
   outcome: "success" | "failure";
-  /** `consecutiveFailures` stored on the immediately preceding attempt row for this machine, or 0 if there is none (or it was a success). */
+  /** `consecutiveFailures` stored on the immediately preceding attempt row for this device, or 0 if there is none (or it was a success). */
   previousConsecutiveFailures: number;
 }
 

@@ -5,11 +5,11 @@
 #   cp cloudable-agent.service /etc/systemd/system/cloudable-agent.service
 #   printf 'CONTROL_PLANE_URL=https://your-control-plane.example.com\nMACHINE_TOKEN=<join token>\n' \
 #     > /etc/cloudable/agent.env
-#   chmod 600 /etc/cloudable/agent.env   # it holds the machine's join token
+#   chmod 600 /etc/cloudable/agent.env   # it holds the device's join token
 #   systemctl daemon-reload
 #   systemctl enable --now cloudable-agent
 #
-# The agent is pull-only (invariant #7: no inbound access to any machine) —
+# The agent is pull-only (invariant #7: no inbound access to any device) —
 # it never listens on a socket, so no [Socket] unit or firewall opening is
 # needed. `Restart=always` plus the agent's own exponential-backoff-with-
 # jitter loop (see docs/agents.md) is what carries it through a control

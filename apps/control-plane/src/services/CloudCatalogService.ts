@@ -28,7 +28,7 @@ export class CloudCatalogError extends Data.TaggedError("CloudCatalogError")<{
  * `error` (not `CloudCatalogError`'s plain `reason`/`cause`) so it crosses
  * the HTTP boundary via `.addError()` as a real status code instead of the
  * handler `Effect.die`-ing it into an opaque 500 — same convention as
- * `domain/machine/errors.ts`.
+ * `domain/device/errors.ts`.
  */
 export class AzureNotConfiguredError extends Schema.TaggedError<AzureNotConfiguredError>(
   "AzureNotConfiguredError",
@@ -140,7 +140,7 @@ export const upsertEntries = (
           // Gen2/offered-architecture — see syncAzureSizes) keeps its old row
           // forever: null vcpus/memoryGb/architecture from before those columns
           // existed, or just genuinely stale, but still fully selectable in the Add
-          // Machine wizard (computeCompatibility treats a null architecture as
+          // Device wizard (computeCompatibility treats a null architecture as
           // "always compatible", so a stale row is indistinguishable from a real one
           // except for its blank spec columns). Guarded on entries.length > 0: an
           // empty result more likely means a transient Azure/auth hiccup than "zero
@@ -189,16 +189,16 @@ const getSubscriptionClient = (): Effect.Effect<
 
 /** Real Azure SDK call — `SubscriptionClient.subscriptions.listLocations()`
  * enumerates every region the configured subscription can provision into.
- * Filtered client-side to `config.azureMachinesLocation` when set (unlike
+ * Filtered client-side to `config.azureDevicesLocation` when set (unlike
  * `syncAzureSizes`'s server-side OData filter, `listLocations()` has no such
  * parameter — the call itself is always the same cheap ~60-region list, so
  * this filter is about correctness, not the latency `syncAzureSizes` had to
  * fix): self-hosted mode has exactly one usable region — wherever the
- * machines vnet/subnet actually live — so offering the rest of Azure's ~60
+ * devices vnet/subnet actually live — so offering the rest of Azure's ~60
  * regions here isn't a convenience, it's a trap. Enabling any other region in
- * an org's catalog produces machines that are guaranteed to fail provisioning
+ * an org's catalog produces devices that are guaranteed to fail provisioning
  * (a NIC can't join a subnet outside its own region — seen live:
- * `InvalidResourceReference` on a machine created against a region the vnet
+ * `InvalidResourceReference` on a device created against a region the vnet
  * doesn't exist in). Falls back to the unfiltered, every-region list only
  * when the location isn't known (e.g. an older deploy that hasn't picked up
  * `AZURE_MACHINES_LOCATION` yet) — kept here since, unlike sizes, there's no
@@ -212,7 +212,7 @@ export const syncAzureRegions = (): Effect.Effect<
 > =>
   Effect.gen(function* () {
     const { client, subscriptionId } = yield* getSubscriptionClient();
-    const location = config.azureMachinesLocation;
+    const location = config.azureDevicesLocation;
     const locations = yield* Effect.tryPromise({
       try: async () => {
         const results = [];
@@ -307,7 +307,7 @@ export const isGen2Capable = (sku: {
  * from the sync is the same kind of objective, non-opinionated fact as
  * `isGen2Capable` above (not Cloudable curating a "good" size list by
  * taste — that's the org admin's call, not this deployment's): a governed,
- * potentially long-lived machine shouldn't be provisioned onto a size Azure
+ * potentially long-lived device shouldn't be provisioned onto a size Azure
  * has already announced it will remove. */
 export const isScheduledForRetirement = (sku: {
   capabilities?: { name?: string; value?: string }[];
@@ -315,7 +315,7 @@ export const isScheduledForRetirement = (sku: {
 
 /** Azure attaches a `restrictions` entry to a SKU it can't be used somewhere —
  * `type: "Location"` restrictions are exactly what our own sync already scopes
- * to (`config.azureMachinesLocation`), so a SKU whose restrictions cover that
+ * to (`config.azureDevicesLocation`), so a SKU whose restrictions cover that
  * region can never actually provision here, regardless of what its other
  * capabilities say. Confirmed live: `Standard_B4as_v2` passed every other
  * filter (Gen2, not retired, x64) but reliably failed VM creation with
@@ -365,7 +365,7 @@ const stringCapability = (
  * "objective, will-never-work fact" reasoning as `isGen2Capable` and
  * `isScheduledForRetirement`, not a curation judgment). Sizes that *do*
  * match are still filtered per-image at compatibility-check time
- * (`MachineService.create`, the Add Machine form) — this only rules out
+ * (`DeviceService.create`, the Add Device form) — this only rules out
  * "matches no image at all." */
 const offeredImageArchitectures = new Set(
   Object.values(UBUNTU_IMAGES).map((image) => image.architecture),
@@ -379,11 +379,11 @@ export const isOfferedArchitecture = (architecture: string | undefined): boolean
 /** Real Azure SDK call — `ComputeManagementClient.resourceSkus.list()`
  * enumerates every SKU (VM sizes, disks, etc.) available to the configured
  * subscription; filtered to `resourceType === "virtualMachines"` for just
- * the VM sizes a machine's `sizeSku` actually names.
+ * the VM sizes a device's `sizeSku` actually names.
  *
- * Always filtered server-side to `config.azureMachinesLocation` (the one
+ * Always filtered server-side to `config.azureDevicesLocation` (the one
  * region `AZURE_MACHINES_SUBNET_ID` actually lives in — self-hosted mode has
- * no other usable region, since machines always join that one fixed subnet;
+ * no other usable region, since devices always join that one fixed subnet;
  * `lockedRegion` in `provisioning-capabilities.ts` is this exact same value,
  * so the wizard's own "region chosen first" ordering and this sync are
  * already talking about the one region a deployment has). This used to fall
@@ -410,7 +410,7 @@ export const syncAzureSizes = (): Effect.Effect<
 > =>
   Effect.gen(function* () {
     const { client } = yield* getComputeClient();
-    const location = config.azureMachinesLocation;
+    const location = config.azureDevicesLocation;
     if (!location) {
       return yield* Effect.fail(locationNotConfiguredError());
     }
@@ -475,7 +475,7 @@ export const seedAzureImages = (): Effect.Effect<
 
 /** The full synced catalog for one provider/kind — no org filtering (there
  * is none anymore, see `provider-catalog.ts`'s doc comment). Backs the
- * catalog list endpoint the Add Machine form reads directly, with real
+ * catalog list endpoint the Add Device form reads directly, with real
  * vcpus/memoryGb/architecture data so it can compute compatibility itself
  * instead of trusting a maintained allow-list. */
 export const listProviderCatalog = (
@@ -512,7 +512,7 @@ export const listProviderCatalog = (
     }));
   });
 
-/** Single-row lookup by code — used by `MachineService.create` to confirm a
+/** Single-row lookup by code — used by `DeviceService.create` to confirm a
  * chosen size actually exists in the synced catalog and read its
  * architecture for the compatibility check against the chosen image.
  * Returns `null` rather than failing when nothing matches — "unknown size"

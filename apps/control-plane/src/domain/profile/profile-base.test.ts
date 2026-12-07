@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, integrations, machines, orgs, people } from "@cloudable/schema";
+import { events, integrations, devices, orgs, people } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -14,7 +14,7 @@ import { isDbReachable } from "../../testing/db-reachable";
 import { TunnelServer } from "../../tunnel/server";
 import { TunnelSignal } from "../../tunnel/signal";
 import { applySettingChange } from "../config/apply-setting-change";
-import { MachineService } from "../machine/MachineService";
+import { DeviceService } from "../device/DeviceService";
 import { updateOrgPackages } from "../organisation/packages";
 import {
   archiveProfile,
@@ -24,13 +24,13 @@ import {
   updateProfile,
 } from "./ProfileService";
 
-// A profile that extends a base: org → base → profile → machine. Runs against the
+// A profile that extends a base: org → base → profile → device. Runs against the
 // docker-compose Postgres (already migrated). Every test scopes its rows by a fresh org.
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://cloudable:cloudable@localhost:5442/cloudable";
 const reachable = await isDbReachable(DATABASE_URL);
 
-type Env = Db | EventBus | TunnelServer | MachineService;
+type Env = Db | EventBus | TunnelServer | DeviceService;
 
 describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)", () => {
   let sql: ReturnType<typeof postgres>;
@@ -49,7 +49,7 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
       dbLayer,
       eventBusLayer,
       tunnelLayer,
-      MachineService.Default.pipe(
+      DeviceService.Default.pipe(
         Layer.provide(Layer.mergeAll(dbLayer, FakeProvisioningServiceLive)),
       ),
     );
@@ -90,9 +90,9 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
   const newProfile = (orgId: string, fields: Partial<Parameters<typeof createProfile>[0]> = {}) =>
     run(createProfile({ orgId, name: `p-${crypto.randomUUID()}`, actor, ...fields }));
 
-  const machineOn = (orgId: string, ownerPersonId: string, profileId: string) =>
+  const deviceOn = (orgId: string, ownerPersonId: string, profileId: string) =>
     run(
-      Effect.flatMap(MachineService, (svc) =>
+      Effect.flatMap(DeviceService, (svc) =>
         svc.create({
           orgId,
           ownerPersonId,
@@ -107,7 +107,7 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
 
   const setTier = (
     orgId: string,
-    scopeType: "profile" | "machine",
+    scopeType: "profile" | "device",
     scopeId: string,
     value: 1 | 2,
     locked?: boolean,
@@ -124,24 +124,24 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
       correlationId: crypto.randomUUID(),
     });
 
-  test("a setting resolves org → base → profile → machine", async () => {
+  test("a setting resolves org → base → profile → device", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const base = await newProfile(org.id);
     const child = await newProfile(org.id, { baseProfileId: base.id });
     expect(child).toMatchObject({ baseProfileId: base.id, baseProfileName: base.name });
-    const machine = await machineOn(org.id, owner.id, child.id);
+    const device = await deviceOn(org.id, owner.id, child.id);
 
     await run(setTier(org.id, "profile", base.id, 2));
     const fromBase = await run(
-      getEffectiveLoggingTier(db, { orgId: org.id, machineId: machine.id, profileId: child.id }),
+      getEffectiveLoggingTier(db, { orgId: org.id, deviceId: device.id, profileId: child.id }),
     );
     expect(fromBase).toEqual({ tier: 2, source: "profile" });
 
     // The child's own value wins over its base's.
     await run(setTier(org.id, "profile", child.id, 1));
     const fromChild = await run(
-      getEffectiveLoggingTier(db, { orgId: org.id, machineId: machine.id, profileId: child.id }),
+      getEffectiveLoggingTier(db, { orgId: org.id, deviceId: device.id, profileId: child.id }),
     );
     expect(fromChild.tier).toBe(1);
 
@@ -151,12 +151,12 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
     expect(baseView.extendedBy).toBe(1);
   });
 
-  test("a base lock blocks the profile and its machines from overriding it", async () => {
+  test("a base lock blocks the profile and its devices from overriding it", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const base = await newProfile(org.id);
     const child = await newProfile(org.id, { baseProfileId: base.id });
-    const machine = await machineOn(org.id, owner.id, child.id);
+    const device = await deviceOn(org.id, owner.id, child.id);
     await run(setTier(org.id, "profile", base.id, 2, true));
 
     const onChild = await fail(setTier(org.id, "profile", child.id, 1));
@@ -165,11 +165,11 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
       lockedAtScopeType: "profile",
       lockedAtScopeId: base.id,
     });
-    const onMachine = await fail(setTier(org.id, "machine", machine.id, 1));
-    expect(onMachine).toMatchObject({ _tag: "LockedSettingError", lockedAtScopeId: base.id });
+    const onDevice = await fail(setTier(org.id, "device", device.id, 1));
+    expect(onDevice).toMatchObject({ _tag: "LockedSettingError", lockedAtScopeId: base.id });
   });
 
-  test("a base's packages reach machines on the profile, and its locks bind both", async () => {
+  test("a base's packages reach devices on the profile, and its locks bind both", async () => {
     const org = await seedOrg();
     const owner = await seedPerson(org.id);
     const base = await newProfile(org.id);
@@ -190,15 +190,15 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
         actor,
       }),
     );
-    const machine = await machineOn(org.id, owner.id, child.id);
+    const device = await deviceOn(org.id, owner.id, child.id);
 
     const desired = await run(
-      Effect.flatMap(MachineService, (svc) => svc.desiredStateFor(machine.id, org.id)),
+      Effect.flatMap(DeviceService, (svc) => svc.desiredStateFor(device.id, org.id)),
     );
     expect([...desired.allowedPackages].sort()).toEqual(["htop", "jq"]);
 
     const view = await run(
-      Effect.flatMap(MachineService, (svc) => svc.packagesView(machine.id, org.id)),
+      Effect.flatMap(DeviceService, (svc) => svc.packagesView(device.id, org.id)),
     );
     const byName = new Map(view.items.map((row) => [row.packageName, row]));
     expect(byName.get("jq")).toMatchObject({ source: "profile", sourceProfileId: base.id });
@@ -218,16 +218,16 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
     );
     expect(onChild).toMatchObject({ _tag: "PackageLockConflictError" });
     expect(JSON.stringify(onChild)).toContain(base.id);
-    const onMachine = await fail(
-      Effect.flatMap(MachineService, (svc) =>
+    const onDevice = await fail(
+      Effect.flatMap(DeviceService, (svc) =>
         svc.updatePackages({
-          machineId: machine.id,
+          deviceId: device.id,
           orgId: org.id,
           upserts: [{ packageName: "jq", excluded: true }],
         }),
       ),
     );
-    expect(onMachine).toMatchObject({ _tag: "PackageLockConflictError" });
+    expect(onDevice).toMatchObject({ _tag: "PackageLockConflictError" });
   });
 
   test("the compliance check counts a base's packages as declared", async () => {
@@ -243,11 +243,11 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
         actor,
       }),
     );
-    const machine = await machineOn(org.id, owner.id, child.id);
+    const device = await deviceOn(org.id, owner.id, child.id);
     await db
-      .update(machines)
+      .update(devices)
       .set({ installedPackages: ["jq", "nmap"], baselinePackages: [] })
-      .where(eq(machines.id, machine.id));
+      .where(eq(devices.id, device.id));
 
     const findings = await run(noUndeclaredSoftwareCheck.evaluate({ orgId: org.id }));
     expect(findings.map((f) => f.detail)).toEqual([{ undeclaredPackages: ["nmap"] }]);
@@ -269,13 +269,13 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
       image: { value: "ubuntu-24.04", locked: false, fromProfileId: child.id },
     });
 
-    // The base locks the size: the child cannot set another, nor can a machine on it.
+    // The base locks the size: the child cannot set another, nor can a device on it.
     const childSize = await fail(
       updateProfile({ orgId: org.id, profileId: child.id, sizeSku: "large", actor }),
     );
     expect(childSize).toMatchObject({ code: "invalid_profile_field" });
-    const largeMachine = await fail(
-      Effect.flatMap(MachineService, (svc) =>
+    const largeDevice = await fail(
+      Effect.flatMap(DeviceService, (svc) =>
         svc.create({
           orgId: org.id,
           ownerPersonId: owner.id,
@@ -285,11 +285,11 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
         }),
       ),
     );
-    expect(JSON.stringify(largeMachine)).toContain("locks the size");
+    expect(JSON.stringify(largeDevice)).toContain("locks the size");
 
     // Unset fields come from the base, set ones from the child.
-    const machine = await run(
-      Effect.flatMap(MachineService, (svc) =>
+    const device = await run(
+      Effect.flatMap(DeviceService, (svc) =>
         svc.create({
           orgId: org.id,
           ownerPersonId: owner.id,
@@ -298,9 +298,9 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
         }),
       ),
     );
-    expect(machine).toMatchObject({ provider: "fake", sizeSku: "small", image: "ubuntu-24.04" });
+    expect(device).toMatchObject({ provider: "fake", sizeSku: "small", image: "ubuntu-24.04" });
 
-    // The base cannot lock the image now: the child's machine has its own.
+    // The base cannot lock the image now: the child's device has its own.
     const lockImage = await fail(
       updateProfile({ orgId: org.id, profileId: base.id, imageLocked: true, actor }),
     );

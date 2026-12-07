@@ -6,7 +6,7 @@
  * re-fetches something already in hand, and expanding a tree node then switching to the
  * table shows that directory instantly.
  *
- * Every load is a real round trip over the tunnel to a process on the machine, so this
+ * Every load is a real round trip over the tunnel to a process on the device, so this
  * also de-duplicates: a path already loading is never requested twice.
  */
 import type { FsEntry } from "@cloudable/contracts";

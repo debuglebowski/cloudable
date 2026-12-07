@@ -1,6 +1,6 @@
 import type { DomainEvent } from "@cloudable/events";
 import type { events } from "@cloudable/schema";
-import { packageNameFromSettingKey } from "../domain/machine/manifest";
+import { packageNameFromSettingKey } from "../domain/device/manifest";
 
 /** The shape a raw `db.select().from(events)` row comes back as. */
 export type RawEventRow = typeof events.$inferSelect;
@@ -87,7 +87,7 @@ export interface EvidenceRecord {
   recordedAt: string;
   orgId: string;
   actor: EvidenceActor;
-  machineId: string | null;
+  deviceId: string | null;
   correlationId: string;
   summary: string;
   /** Cloud-domain detail only — `undefined` for every other event type. */
@@ -104,7 +104,7 @@ export function projectEvent(row: RawEventRow): EvidenceRecord {
     recordedAt: row.recordedAt.toISOString(),
     orgId: row.orgId,
     actor: { type: row.actorType, id: row.actorId },
-    machineId: row.machineId,
+    deviceId: row.deviceId,
     correlationId: row.correlationId,
     summary: summarize(row),
     // Spread rather than a plain `extensions: extensions` assignment: with
@@ -176,69 +176,69 @@ function summarize(row: RawEventRow): string {
         ? "A person was made an approver."
         : "A person is no longer an approver.";
 
-    case "machine.created":
-      return `Machine "${event.payload.name}" was declared (${event.payload.region}, ${event.payload.size}, ${event.payload.image})${event.payload.profileId ? ` on profile ${event.payload.profileId}` : ""}.`;
-    case "machine.provisioned":
-      return `Machine finished provisioning as cloud resource ${event.payload.cloudResourceId}.`;
-    case "machine.provisioning_failed":
-      return `Machine provisioning failed at stage "${event.payload.stage}": ${event.payload.error}.`;
-    case "machine.owner_assigned":
+    case "device.created":
+      return `Device "${event.payload.name}" was declared (${event.payload.region}, ${event.payload.size}, ${event.payload.image})${event.payload.profileId ? ` on profile ${event.payload.profileId}` : ""}.`;
+    case "device.provisioned":
+      return `Device finished provisioning as cloud resource ${event.payload.cloudResourceId}.`;
+    case "device.provisioning_failed":
+      return `Device provisioning failed at stage "${event.payload.stage}": ${event.payload.error}.`;
+    case "device.owner_assigned":
       return event.payload.previousPersonId
-        ? `Machine owner changed from ${event.payload.previousPersonId} to ${event.payload.personId}.`
-        : `Machine owner assigned to ${event.payload.personId}.`;
-    case "machine.owner_cleared":
-      return `Machine owner (${event.payload.previousPersonId}) was cleared.`;
-    case "machine.started":
-      return "Machine was started.";
-    case "machine.stopped":
-      return `Machine was stopped (${event.payload.initiator}).`;
-    case "machine.reimaged":
-      return `Machine image was replaced: ${event.payload.previousImage} -> ${event.payload.currentImage}.`;
-    case "machine.setting_changed": {
+        ? `Device owner changed from ${event.payload.previousPersonId} to ${event.payload.personId}.`
+        : `Device owner assigned to ${event.payload.personId}.`;
+    case "device.owner_cleared":
+      return `Device owner (${event.payload.previousPersonId}) was cleared.`;
+    case "device.started":
+      return "Device was started.";
+    case "device.stopped":
+      return `Device was stopped (${event.payload.initiator}).`;
+    case "device.reimaged":
+      return `Device image was replaced: ${event.payload.previousImage} -> ${event.payload.currentImage}.`;
+    case "device.setting_changed": {
       const packageName = packageNameFromSettingKey(event.payload.key);
       if (packageName !== null) {
         return packageChangeSummary(
           packageName,
           event.payload.previous,
           event.payload.current,
-          "machine",
+          "device",
         );
       }
-      return `Machine setting "${event.payload.key}" was changed, overriding the ${event.payload.overridesLevel} default.`;
+      return `Device setting "${event.payload.key}" was changed, overriding the ${event.payload.overridesLevel} default.`;
     }
-    case "machine.offboarded":
-      return `Machine was offboarded from ${event.payload.previousOwnerId} under approval ${event.payload.approvalId}.`;
-    case "machine.archived":
-      return `Machine was archived with snapshot ${event.payload.snapshotId}, retained until ${event.payload.retentionExpiresAt}.`;
-    case "machine.state_reported": {
+    case "device.offboarded":
+      return `Device was offboarded from ${event.payload.previousOwnerId} under approval ${event.payload.approvalId}.`;
+    case "device.archived":
+      return `Device was archived with snapshot ${event.payload.snapshotId}, retained until ${event.payload.retentionExpiresAt}.`;
+    case "device.state_reported": {
       const keys = Object.keys(event.payload.changes);
       return `Agent reported changed state: ${keys.length > 0 ? keys.join(", ") : "no fields"}.`;
     }
-    case "machine.drift_detected":
+    case "device.drift_detected":
       return `Drift detected: ${event.payload.undeclaredPackages.length} undeclared package(s), ${event.payload.undeclaredPorts.length} undeclared port(s)${event.payload.undeclaredAptSources?.length ? `, undeclared apt source(s): ${event.payload.undeclaredAptSources.join(", ")}` : ""}.`;
-    case "machine.drift_resolved": {
+    case "device.drift_resolved": {
       const removed = event.payload.removed;
       if (event.payload.removedAptSources?.length) {
-        return `Drift resolved: apt source(s) ${event.payload.removedAptSources.join(", ")} no longer on the machine or now approved.`;
+        return `Drift resolved: apt source(s) ${event.payload.removedAptSources.join(", ")} no longer on the device or now approved.`;
       }
       return `Drift resolved under approval ${event.payload.approvalId}: removed ${removed.length > 0 ? removed.join(", ") : "nothing"}.`;
     }
-    case "machine.reconciled": {
+    case "device.reconciled": {
       const keys = Object.keys(event.payload.changes);
       return `Reconciliation closed a gap with desired state: ${keys.length > 0 ? keys.join(", ") : "no fields"}.`;
     }
-    case "machine.first_seen":
+    case "device.first_seen":
       return `Control agent (v${event.payload.agentVersion}) contacted the control plane for the first time.`;
 
-    // "requested", not "scope", deliberately. `machineScope` is what the
+    // "requested", not "scope", deliberately. `deviceScope` is what the
     // caller asked `cloudable login` for; it is recorded here and on the
     // `certificates` row, but it is not carried in the certificate, so sshd
-    // never sees it and nothing narrows the certificate to those machines.
+    // never sees it and nothing narrows the certificate to those devices.
     // An auditor reading "scope: m-abc" would reasonably take it as a
     // restriction that held. Until `docs/access.md`'s principal scheme is
     // wired up, this sentence must not imply one.
     case "access.certificate_issued":
-      return `SSH certificate issued to ${event.payload.principal}, expiring ${event.payload.expiresAt} (machines requested: ${event.payload.machineScope}; not enforced by the certificate).`;
+      return `SSH certificate issued to ${event.payload.principal}, expiring ${event.payload.expiresAt} (devices requested: ${event.payload.deviceScope}; not enforced by the certificate).`;
     case "access.certificate_revoked":
       return `SSH certificate ${event.payload.certificateId} was revoked: ${event.payload.reason}.`;
     case "access.session_started":
@@ -266,7 +266,7 @@ function summarize(row: RawEventRow): string {
     case "snapshot.created":
       return `Snapshot created (${event.payload.trigger}) in ${event.payload.region}, ${event.payload.sizeBytes} bytes.`;
     case "snapshot.restored":
-      return `Snapshot restored (${event.payload.mode}) to machine ${event.payload.targetMachineId} under approval ${event.payload.approvalId}.`;
+      return `Snapshot restored (${event.payload.mode}) to device ${event.payload.targetMachineId} under approval ${event.payload.approvalId}.`;
     case "snapshot.data_missing":
       return `${event.payload.missingDiskExternalIds.length} of ${event.payload.recordedDiskCount} disk(s) this snapshot recorded were missing at the provider, with retention open until ${event.payload.expiresAt}. The data is gone early; the record is not.`;
     case "snapshot.expired":
@@ -285,18 +285,18 @@ function summarize(row: RawEventRow): string {
     case "cloud.resource_deleted":
       return `Cloud resource deleted: ${event.payload.kind} (${event.payload.resourceId}).`;
 
-    case "machine.package_action_requested": {
+    case "device.package_action_requested": {
       const pin = event.payload.versionPin ? ` (version ${event.payload.versionPin})` : "";
       const verb = event.payload.op === "install" ? "install" : "removal";
-      return `Requested ${verb} of "${event.payload.packageName}"${pin} on this machine.`;
+      return `Requested ${verb} of "${event.payload.packageName}"${pin} on this device.`;
     }
-    case "machine.package_action_completed": {
+    case "device.package_action_completed": {
       const version = event.payload.installedVersion ? ` (${event.payload.installedVersion})` : "";
       return event.payload.op === "install"
-        ? `Installed "${event.payload.packageName}"${version} on this machine.`
-        : `Removed "${event.payload.packageName}" from this machine.`;
+        ? `Installed "${event.payload.packageName}"${version} on this device.`
+        : `Removed "${event.payload.packageName}" from this device.`;
     }
-    case "machine.package_action_failed": {
+    case "device.package_action_failed": {
       const verb = event.payload.op === "install" ? "Install" : "Removal";
       // An action nobody ever reported back on is a different failure from one
       // the package manager refused, and reads as one.
@@ -305,21 +305,21 @@ function summarize(row: RawEventRow): string {
         : `${verb} of "${event.payload.packageName}" failed: ${event.payload.reason}`;
     }
 
-    case "machine.vulnerability_scan_completed": {
+    case "device.vulnerability_scan_completed": {
       const { counts } = event.payload;
       const found = `${counts.critical} critical, ${counts.high} high, ${counts.medium} medium, ${counts.low} low`;
       const moved = `${event.payload.newFindings} new, ${event.payload.resolvedFindings} resolved`;
       return `Vulnerability scan completed with ${event.payload.scanner} ${event.payload.scannerVersion}: ${found} (${moved}).`;
     }
-    case "machine.vulnerability_scan_failed":
+    case "device.vulnerability_scan_failed":
       return `Vulnerability scan failed: ${event.payload.reason}.`;
-    case "machine.agent_update":
+    case "device.agent_update":
       return `Agent update ${event.payload.status}: ${event.payload.oldVersion} → ${event.payload.newVersion} (release ${event.payload.releaseId}).${event.payload.detail ? ` ${event.payload.detail}` : ""}`;
-    case "machine.scanner_installed": {
+    case "device.scanner_installed": {
       const from = event.payload.previousVersion
         ? ` (replacing ${event.payload.previousVersion})`
         : "";
-      return `Vulnerability scanner ${event.payload.scanner} ${event.payload.version} installed on this machine${from}.`;
+      return `Vulnerability scanner ${event.payload.scanner} ${event.payload.version} installed on this device${from}.`;
     }
 
     case "agent.attested":
@@ -360,24 +360,24 @@ function summarize(row: RawEventRow): string {
       return `Profile "${event.payload.name}" (${event.payload.profileId}) was archived.`;
     case "profile.base_changed":
       return `Profile ${event.payload.profileId} ${event.payload.baseProfileId ? `now extends profile ${event.payload.baseProfileId}` : "now extends no profile"} (before: ${event.payload.previousBaseProfileId ? `profile ${event.payload.previousBaseProfileId}` : "none"}).`;
-    case "machine.resized":
-      return `Machine size changed from ${event.payload.fromSize} to ${event.payload.toSize} under approval ${event.payload.approvalId}.`;
-    case "machine.resize_failed":
+    case "device.resized":
+      return `Device size changed from ${event.payload.fromSize} to ${event.payload.toSize} under approval ${event.payload.approvalId}.`;
+    case "device.resize_failed":
       return `Approved size change from ${event.payload.fromSize} to ${event.payload.toSize} failed: ${event.payload.reason}.`;
-    case "machine.stop_failed":
-      return `Stopping the machine failed; it keeps running: ${event.payload.reason}.`;
-    case "machine.start_failed":
-      return `Starting the machine failed; it stays stopped: ${event.payload.reason}.`;
+    case "device.stop_failed":
+      return `Stopping the device failed; it keeps running: ${event.payload.reason}.`;
+    case "device.start_failed":
+      return `Starting the device failed; it stays stopped: ${event.payload.reason}.`;
     case "org.apt_repository_added":
       return `Apt repository "${event.payload.name}" (${event.payload.url} ${event.payload.suite} ${event.payload.components.join(" ")}) was added under approval ${event.payload.approvalId}, signing key ${event.payload.fingerprint}.`;
     case "org.apt_repository_removed":
       return `Apt repository "${event.payload.name}" (signing key ${event.payload.fingerprint}) was removed under approval ${event.payload.approvalId}.`;
-    case "machine.apt_repository_configured":
-      return `Approved apt repository ${event.payload.repositoryId} is in place on the machine.`;
-    case "machine.apt_repository_removed":
-      return `Approved apt repository ${event.payload.repositoryId} is gone from the machine.`;
-    case "machine.profile_assigned":
-      return `Machine moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
+    case "device.apt_repository_configured":
+      return `Approved apt repository ${event.payload.repositoryId} is in place on the device.`;
+    case "device.apt_repository_removed":
+      return `Approved apt repository ${event.payload.repositoryId} is gone from the device.`;
+    case "device.profile_assigned":
+      return `Device moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
 
     default:
       return assertNever(event);
@@ -418,23 +418,23 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "person.role_changed":
     case "person.email_changed":
     case "person.approver_changed":
-    case "machine.created":
-    case "machine.provisioned":
-    case "machine.provisioning_failed":
-    case "machine.owner_assigned":
-    case "machine.owner_cleared":
-    case "machine.started":
-    case "machine.stopped":
-    case "machine.reimaged":
-    case "machine.setting_changed":
-    case "machine.offboarded":
-    case "machine.archived":
-    case "machine.state_reported":
-    case "machine.drift_detected":
-    case "machine.drift_resolved":
-    case "machine.reconciled":
-    case "machine.agent_update":
-    case "machine.first_seen":
+    case "device.created":
+    case "device.provisioned":
+    case "device.provisioning_failed":
+    case "device.owner_assigned":
+    case "device.owner_cleared":
+    case "device.started":
+    case "device.stopped":
+    case "device.reimaged":
+    case "device.setting_changed":
+    case "device.offboarded":
+    case "device.archived":
+    case "device.state_reported":
+    case "device.drift_detected":
+    case "device.drift_resolved":
+    case "device.reconciled":
+    case "device.agent_update":
+    case "device.first_seen":
     case "access.certificate_issued":
     case "access.certificate_revoked":
     case "access.session_started":
@@ -453,12 +453,12 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "snapshot.expired":
     case "snapshot.legal_hold_set":
     case "snapshot.legal_hold_cleared":
-    case "machine.package_action_requested":
-    case "machine.package_action_completed":
-    case "machine.package_action_failed":
-    case "machine.vulnerability_scan_completed":
-    case "machine.vulnerability_scan_failed":
-    case "machine.scanner_installed":
+    case "device.package_action_requested":
+    case "device.package_action_completed":
+    case "device.package_action_failed":
+    case "device.vulnerability_scan_completed":
+    case "device.vulnerability_scan_failed":
+    case "device.scanner_installed":
     case "agent.attested":
     case "agent.attestation_failed":
     case "idp_roles.granted":
@@ -471,15 +471,15 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "profile.setting_changed":
     case "profile.archived":
     case "profile.base_changed":
-    case "machine.profile_assigned":
-    case "machine.resized":
-    case "machine.resize_failed":
-    case "machine.stop_failed":
-    case "machine.start_failed":
+    case "device.profile_assigned":
+    case "device.resized":
+    case "device.resize_failed":
+    case "device.stop_failed":
+    case "device.start_failed":
     case "org.apt_repository_added":
     case "org.apt_repository_removed":
-    case "machine.apt_repository_configured":
-    case "machine.apt_repository_removed":
+    case "device.apt_repository_configured":
+    case "device.apt_repository_removed":
       return undefined;
 
     default:

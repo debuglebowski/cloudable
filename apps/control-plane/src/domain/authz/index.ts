@@ -5,9 +5,9 @@
 //
 // Two failures, both declared on every endpoint by `http/api.ts`:
 //
-//   - `MachineNotVisibleError` (404): the caller may not see this machine at
-//     all. Same answer as a machine that does not exist, so a member cannot
-//     learn which machine ids are real.
+//   - `DeviceNotVisibleError` (404): the caller may not see this device at
+//     all. Same answer as a device that does not exist, so a member cannot
+//     learn which device ids are real.
 //   - `NotPermittedError` (403): the caller can see the thing but may not do
 //     this to it, or is not allowed this kind of action at all.
 //
@@ -15,14 +15,14 @@
 // the admin-only checks, since the console already reads it.
 // ---------------------------------------------------------------------------
 import {
-  type MachineAction,
+  type DeviceAction,
   type RoleSubject,
-  canActOnMachine,
+  canActOnDevice,
   canDecideApprovals,
-  canSeeMachine,
+  canSeeDevice,
   isAdminRole,
 } from "@cloudable/contracts";
-import { machines } from "@cloudable/schema";
+import { devices } from "@cloudable/schema";
 import { HttpApiSchema } from "@effect/platform";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -36,9 +36,9 @@ export class NotPermittedError extends Schema.TaggedError<NotPermittedError>()(
   HttpApiSchema.annotations({ status: 403 }),
 ) {}
 
-export class MachineNotVisibleError extends Schema.TaggedError<MachineNotVisibleError>()(
-  "MachineNotVisibleError",
-  { machineId: Schema.String },
+export class DeviceNotVisibleError extends Schema.TaggedError<DeviceNotVisibleError>()(
+  "DeviceNotVisibleError",
+  { deviceId: Schema.String },
   HttpApiSchema.annotations({ status: 404 }),
 ) {}
 
@@ -62,56 +62,56 @@ export const requireAdminUser = (
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface MachineAccessRow {
+export interface DeviceAccessRow {
   readonly id: string;
   readonly orgId: string;
   readonly ownerPersonId: string | null;
 }
 
-const ACTION_REFUSAL: Record<MachineAction, string> = {
-  connect: "Only the machine's owner can connect to it.",
+const ACTION_REFUSAL: Record<DeviceAction, string> = {
+  connect: "Only the device's owner can connect to it.",
   archive:
-    "Only the machine's owner can archive it. To archive someone else's machine, offboard them.",
-  restart: "Only the machine's owner or an admin can restart it.",
-  upgrade: "Only the machine's owner or an admin can upgrade it.",
-  snapshot: "Only the machine's owner or an admin can take a snapshot of it.",
-  packages: "Only the machine's owner or an admin can ask for a package change.",
-  resize: "Only the machine's owner or an admin can ask to change its size.",
-  power: "Only the machine's owner or an admin can stop or start it.",
-  editManifest: "Only an admin can change which packages a machine may have.",
+    "Only the device's owner can archive it. To archive someone else's device, offboard them.",
+  restart: "Only the device's owner or an admin can restart it.",
+  upgrade: "Only the device's owner or an admin can upgrade it.",
+  snapshot: "Only the device's owner or an admin can take a snapshot of it.",
+  packages: "Only the device's owner or an admin can ask for a package change.",
+  resize: "Only the device's owner or an admin can ask to change its size.",
+  power: "Only the device's owner or an admin can stop or start it.",
+  editManifest: "Only an admin can change which packages a device may have.",
 };
 
 /**
- * Reads the machine and checks the caller against it. Fails with `MachineNotVisibleError` when the
- * machine does not exist, is in another org, or is not the caller's to see; with
+ * Reads the device and checks the caller against it. Fails with `DeviceNotVisibleError` when the
+ * device does not exist, is in another org, or is not the caller's to see; with
  * `NotPermittedError` when they can see it but not do `action`. `action` omitted means "see it".
  */
-export const authorizeMachine = (
+export const authorizeDevice = (
   user: CurrentUser,
-  machineId: string,
-  action?: MachineAction,
-): Effect.Effect<MachineAccessRow, MachineNotVisibleError | NotPermittedError, Db> =>
+  deviceId: string,
+  action?: DeviceAction,
+): Effect.Effect<DeviceAccessRow, DeviceNotVisibleError | NotPermittedError, Db> =>
   Effect.gen(function* () {
-    if (!UUID_PATTERN.test(machineId)) {
-      return yield* Effect.fail(new MachineNotVisibleError({ machineId }));
+    if (!UUID_PATTERN.test(deviceId)) {
+      return yield* Effect.fail(new DeviceNotVisibleError({ deviceId }));
     }
     const db = yield* Db;
     const rows = yield* Effect.tryPromise(() =>
       db
-        .select({ id: machines.id, orgId: machines.orgId, ownerPersonId: machines.ownerPersonId })
-        .from(machines)
-        .where(eq(machines.id, machineId))
+        .select({ id: devices.id, orgId: devices.orgId, ownerPersonId: devices.ownerPersonId })
+        .from(devices)
+        .where(eq(devices.id, deviceId))
         .limit(1),
     ).pipe(Effect.orDie);
-    const machine = rows[0];
+    const device = rows[0];
     const subject = subjectOf(user);
-    if (!machine || machine.orgId !== user.orgId || !canSeeMachine(subject, machine)) {
-      return yield* Effect.fail(new MachineNotVisibleError({ machineId }));
+    if (!device || device.orgId !== user.orgId || !canSeeDevice(subject, device)) {
+      return yield* Effect.fail(new DeviceNotVisibleError({ deviceId }));
     }
-    if (action !== undefined && !canActOnMachine(subject, machine, action)) {
+    if (action !== undefined && !canActOnDevice(subject, device, action)) {
       return yield* Effect.fail(new NotPermittedError({ reason: ACTION_REFUSAL[action] }));
     }
-    return machine;
+    return device;
   });
 
 /** Whether the caller may see everything of a kind (admin), or only their own. */

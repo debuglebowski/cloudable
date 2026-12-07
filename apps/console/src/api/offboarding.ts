@@ -1,18 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiPost } from "@/lib/api-client";
-import { machinesKeys } from "./machines";
+import { devicesKeys } from "./devices";
 import { peopleKeys } from "./people";
 
 /**
  * Real `POST /api/v1/offboarding` (revokes live certificates, stops
- * every owned machine, clears ownership, archives each machine starting its
+ * every owned device, clears ownership, archives each device starting its
  * retention clock). `personId` is the only body field the server still
  * trusts — `requestedByPersonId` is derived from the caller's session (see
  * `apps/control-plane/src/http/middleware/auth.ts`).
  *
  * Deliberately does NOT also deactivate the person: the real backend
- * doesn't touch `people.active` as part of this flow (only certs/machines),
+ * doesn't touch `people.active` as part of this flow (only certs/devices),
  * so this layer doesn't invent that behavior either — see
  * `OffboardPersonDialog`'s own copy, which says so.
  */
@@ -22,8 +22,8 @@ export type OffboardApprovalStatus = "approved" | "pending" | "rejected" | "expi
 export interface OffboardPersonResult {
   approvalId: string;
   status: OffboardApprovalStatus;
-  machinesOffboarded: string[];
-  machineFailures: { machineId: string; reason: string }[];
+  devicesOffboarded: string[];
+  deviceFailures: { deviceId: string; reason: string }[];
 }
 
 export interface OffboardPersonInput {
@@ -44,7 +44,7 @@ export function useOffboardPersonMutation() {
     mutationFn: offboardPerson,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: peopleKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: machinesKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: devicesKeys.lists() });
     },
   });
 }
@@ -68,7 +68,7 @@ export function useSyncOffboardingMutation() {
     mutationFn: syncOffboarding,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: peopleKeys.list() });
-      void queryClient.invalidateQueries({ queryKey: machinesKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: devicesKeys.lists() });
     },
   });
 }

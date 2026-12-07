@@ -31,14 +31,14 @@ afterAll(async () => {
 });
 
 const testOrgIds: string[] = [];
-const testMachineScopeIds: string[] = [];
+const testDeviceScopeIds: string[] = [];
 afterEach(async () => {
   while (testOrgIds.length > 0) {
     const orgId = testOrgIds.pop();
     if (orgId) await cleanupOrgRows(db, orgId);
   }
-  while (testMachineScopeIds.length > 0) {
-    const scopeId = testMachineScopeIds.pop();
+  while (testDeviceScopeIds.length > 0) {
+    const scopeId = testDeviceScopeIds.pop();
     if (scopeId) await db.delete(settingValues).where(eq(settingValues.scopeId, scopeId));
   }
 });
@@ -90,25 +90,25 @@ describe("logging settings", () => {
     expect(rows[0]?.value).toBe(2);
   });
 
-  test("retention location has no per-machine override: a machine-scoped row is never read by getOrgRetentionLocation", async () => {
+  test("retention location has no per-device override: a device-scoped row is never read by getOrgRetentionLocation", async () => {
     const orgId = freshOrgId();
     await Effect.runPromise(setOrgRetentionLocation(db, orgId, "customer", testActor));
 
     // Simulate a hypothetical (invalid) attempt to override retention_location
-    // at machine scope by writing directly to `setting_values` — there is no
+    // at device scope by writing directly to `setting_values` — there is no
     // exported setter that could produce this row; only a raw insert can.
-    const rogueMachineId = crypto.randomUUID();
-    testMachineScopeIds.push(rogueMachineId);
+    const rogueDeviceId = crypto.randomUUID();
+    testDeviceScopeIds.push(rogueDeviceId);
     await db.insert(settingValues).values({
-      scopeType: "machine",
-      scopeId: rogueMachineId,
+      scopeType: "device",
+      scopeId: rogueDeviceId,
       key: "retention_location",
       value: "cloudable_sweden_central",
-      source: "machine",
+      source: "device",
     });
 
-    // Org-scoped read must be unaffected by the machine-scoped row above —
-    // retention location is an org-only setting with no per-machine override.
+    // Org-scoped read must be unaffected by the device-scoped row above —
+    // retention location is an org-only setting with no per-device override.
     const location = await Effect.runPromise(getOrgRetentionLocation(db, orgId));
     expect(location).toBe("customer");
   });
@@ -145,98 +145,98 @@ describe("logging settings", () => {
   });
 });
 
-describe("getEffectiveLoggingTier — machine-level override", () => {
+describe("getEffectiveLoggingTier — device-level override", () => {
   test("defaults to DEFAULT_LOGGING_TIER with source 'org' when nothing is set anywhere", async () => {
     const orgId = freshOrgId();
-    const machineId = crypto.randomUUID();
-    testMachineScopeIds.push(machineId);
+    const deviceId = crypto.randomUUID();
+    testDeviceScopeIds.push(deviceId);
 
-    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, machineId }));
+    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, deviceId }));
     expect(resolved).toEqual({ tier: DEFAULT_LOGGING_TIER, source: "org" });
   });
 
-  test("resolves the org value with source 'org' when the machine has no override of its own", async () => {
+  test("resolves the org value with source 'org' when the device has no override of its own", async () => {
     const orgId = freshOrgId();
-    const machineId = crypto.randomUUID();
-    testMachineScopeIds.push(machineId);
+    const deviceId = crypto.randomUUID();
+    testDeviceScopeIds.push(deviceId);
     await Effect.runPromise(setOrgLoggingTier(db, orgId, 1, testActor));
 
-    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, machineId }));
+    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, deviceId }));
     expect(resolved).toEqual({ tier: 1, source: "org" });
   });
 
-  test("a machine-scoped row wins over the org value, with source 'machine'", async () => {
+  test("a device-scoped row wins over the org value, with source 'device'", async () => {
     const orgId = freshOrgId();
-    const machineId = crypto.randomUUID();
-    testMachineScopeIds.push(machineId);
+    const deviceId = crypto.randomUUID();
+    testDeviceScopeIds.push(deviceId);
     await Effect.runPromise(setOrgLoggingTier(db, orgId, 1, testActor));
     await db.insert(settingValues).values({
-      scopeType: "machine",
-      scopeId: machineId,
+      scopeType: "device",
+      scopeId: deviceId,
       key: LOGGING_TIER_KEY,
       value: 2,
-      source: "machine",
+      source: "device",
     });
 
-    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, machineId }));
-    expect(resolved).toEqual({ tier: 2, source: "machine" });
+    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, deviceId }));
+    expect(resolved).toEqual({ tier: 2, source: "device" });
   });
 
-  test("a machine-scoped row wins even when the org has never configured a tier at all", async () => {
+  test("a device-scoped row wins even when the org has never configured a tier at all", async () => {
     const orgId = freshOrgId();
-    const machineId = crypto.randomUUID();
-    testMachineScopeIds.push(machineId);
+    const deviceId = crypto.randomUUID();
+    testDeviceScopeIds.push(deviceId);
     await db.insert(settingValues).values({
-      scopeType: "machine",
-      scopeId: machineId,
+      scopeType: "device",
+      scopeId: deviceId,
       key: LOGGING_TIER_KEY,
       value: 1,
-      source: "machine",
+      source: "device",
     });
 
-    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, machineId }));
-    expect(resolved).toEqual({ tier: 1, source: "machine" });
+    const resolved = await Effect.runPromise(getEffectiveLoggingTier(db, { orgId, deviceId }));
+    expect(resolved).toEqual({ tier: 1, source: "device" });
   });
 
-  test("a machine's override never leaks to a different machine in the same org", async () => {
+  test("a device's override never leaks to a different device in the same org", async () => {
     const orgId = freshOrgId();
-    const overriddenMachine = crypto.randomUUID();
-    const plainMachine = crypto.randomUUID();
-    testMachineScopeIds.push(overriddenMachine, plainMachine);
+    const overriddenDevice = crypto.randomUUID();
+    const plainDevice = crypto.randomUUID();
+    testDeviceScopeIds.push(overriddenDevice, plainDevice);
     await Effect.runPromise(setOrgLoggingTier(db, orgId, 2, testActor));
     await db.insert(settingValues).values({
-      scopeType: "machine",
-      scopeId: overriddenMachine,
+      scopeType: "device",
+      scopeId: overriddenDevice,
       key: LOGGING_TIER_KEY,
       value: 1,
-      source: "machine",
+      source: "device",
     });
 
     const overridden = await Effect.runPromise(
-      getEffectiveLoggingTier(db, { orgId, machineId: overriddenMachine }),
+      getEffectiveLoggingTier(db, { orgId, deviceId: overriddenDevice }),
     );
     const plain = await Effect.runPromise(
-      getEffectiveLoggingTier(db, { orgId, machineId: plainMachine }),
+      getEffectiveLoggingTier(db, { orgId, deviceId: plainDevice }),
     );
-    expect(overridden).toEqual({ tier: 1, source: "machine" });
+    expect(overridden).toEqual({ tier: 1, source: "device" });
     expect(plain).toEqual({ tier: 2, source: "org" });
   });
 });
 
 describe("logging tier 3 removal", () => {
-  test("migration 0023 turns a stored 3 into 2 at org and machine scope and leaves 1 and 2 alone", async () => {
+  test("migration 0023 turns a stored 3 into 2 at org and device scope and leaves 1 and 2 alone", async () => {
     const orgScope = crypto.randomUUID();
-    const machineScope = crypto.randomUUID();
+    const deviceScope = crypto.randomUUID();
     const untouched = crypto.randomUUID();
-    testMachineScopeIds.push(orgScope, machineScope, untouched);
+    testDeviceScopeIds.push(orgScope, deviceScope, untouched);
     await db.insert(settingValues).values([
       { scopeType: "org", scopeId: orgScope, key: LOGGING_TIER_KEY, value: 3, source: "org" },
       {
-        scopeType: "machine",
-        scopeId: machineScope,
+        scopeType: "device",
+        scopeId: deviceScope,
         key: LOGGING_TIER_KEY,
         value: 3,
-        source: "machine",
+        source: "device",
       },
       { scopeType: "org", scopeId: untouched, key: LOGGING_TIER_KEY, value: 1, source: "org" },
       // Another key that happens to hold 3 must not be touched.
@@ -257,7 +257,7 @@ describe("logging tier 3 removal", () => {
         (row) => row.key === key,
       )?.value;
     expect(await storedValue(orgScope, LOGGING_TIER_KEY)).toBe(2);
-    expect(await storedValue(machineScope, LOGGING_TIER_KEY)).toBe(2);
+    expect(await storedValue(deviceScope, LOGGING_TIER_KEY)).toBe(2);
     expect(await storedValue(untouched, LOGGING_TIER_KEY)).toBe(1);
     expect(await storedValue(untouched, "other_setting")).toBe(3);
   });

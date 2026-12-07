@@ -4,7 +4,7 @@ import {
   InvalidScopeError,
   InvalidSettingValueError,
   LockedSettingError,
-  MachineNotFoundError,
+  DeviceNotFoundError,
   SettingWriteError,
 } from "../../domain/config/errors";
 import { AdminRoleRequiredError } from "../../domain/people/authorization";
@@ -17,7 +17,7 @@ import { CurrentUserAuthentication } from "../middleware/auth";
 // HttpApi layer decodes/encodes against — see the comment at the top of
 // that contracts file for why the two aren't the same objects.
 
-export const SettingScopeType = Schema.Literal("org", "profile", "machine");
+export const SettingScopeType = Schema.Literal("org", "profile", "device");
 
 export const SettingChangeResult = Schema.Struct({
   scopeType: SettingScopeType,
@@ -37,7 +37,7 @@ export const PatchSettingPayload = Schema.Struct({
   key: Schema.String,
   value: Schema.Unknown,
   locked: Schema.optional(Schema.Boolean),
-  // Profile scope only: delete the profile's own value so its machines take the org's again.
+  // Profile scope only: delete the profile's own value so its devices take the org's again.
   clear: Schema.optional(Schema.Boolean),
 });
 
@@ -46,7 +46,7 @@ export const PatchSettingResponse = Schema.Struct({
 });
 
 // `orgId` is gone from the wire — derived from `CurrentUserTag.orgId` and
-// checked against the target machine's own org, the tenant-isolation boundary
+// checked against the target device's own org, the tenant-isolation boundary
 // this endpoint needs (see `../middleware/auth.ts`).
 export const ImportConfigEntry = Schema.Struct({
   scopeType: SettingScopeType,
@@ -73,7 +73,7 @@ export const ConfigGroup = HttpApiGroup.make("config")
       .addError(AdminRoleRequiredError, { status: 403 })
       .addError(InvalidScopeError, { status: 400 })
       .addError(InvalidSettingValueError, { status: 400 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(ProfileNotFoundError, { status: 404 })
       .addError(ProfileEditError, { status: 409 })
       .addError(LockedSettingError, { status: 409 })
@@ -83,14 +83,14 @@ export const ConfigGroup = HttpApiGroup.make("config")
     // The GitOps path: a bulk desired-state document applied entry-by-entry
     // through the exact same `applySettingChange` function `patchSetting`
     // uses — same path whether the change came from the UI or a Git commit.
-    // Also purely inert — never touches a machine.
+    // Also purely inert — never touches a device.
     HttpApiEndpoint.post("importConfig", "/api/v1/config/import")
       .setPayload(ImportConfigPayload)
       .addSuccess(ImportConfigResponse)
       .addError(AdminRoleRequiredError, { status: 403 })
       .addError(InvalidScopeError, { status: 400 })
       .addError(InvalidSettingValueError, { status: 400 })
-      .addError(MachineNotFoundError, { status: 404 })
+      .addError(DeviceNotFoundError, { status: 404 })
       .addError(ProfileNotFoundError, { status: 404 })
       .addError(ProfileEditError, { status: 409 })
       .addError(LockedSettingError, { status: 409 })

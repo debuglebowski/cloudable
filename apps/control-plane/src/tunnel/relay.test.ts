@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import type { TunnelFrame } from "@cloudable/contracts";
-import { events, elevations, machines, orgs, people, sessions } from "@cloudable/schema";
+import { events, elevations, devices, orgs, people, sessions } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../db/layer";
@@ -54,8 +54,8 @@ function fakeSocket() {
   return { socket, sent, isClosed: () => closed };
 }
 
-async function withOrgAndMachine<T>(
-  run: (ctx: { orgId: string; machineId: string; ownerPersonId: string }) => Promise<T>,
+async function withOrgAndDevice<T>(
+  run: (ctx: { orgId: string; deviceId: string; ownerPersonId: string }) => Promise<T>,
 ): Promise<T> {
   const program = Effect.gen(function* () {
     const db = yield* Db;
@@ -66,7 +66,7 @@ async function withOrgAndMachine<T>(
         .returning({ id: orgs.id }),
     );
     if (!org) throw new Error("failed to insert org");
-    // A real owner: a machine with no owner is open to nobody (`access-authorization.ts`).
+    // A real owner: a device with no owner is open to nobody (`access-authorization.ts`).
     const [owner] = yield* Effect.tryPromise(() =>
       db
         .insert(people)
@@ -74,9 +74,9 @@ async function withOrgAndMachine<T>(
         .returning({ id: people.id }),
     );
     if (!owner) throw new Error("failed to insert owner");
-    const [machine] = yield* Effect.tryPromise(() =>
+    const [device] = yield* Effect.tryPromise(() =>
       db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId: org.id,
           name: "m-1",
@@ -87,10 +87,10 @@ async function withOrgAndMachine<T>(
           state: "running",
           ownerPersonId: owner.id,
         })
-        .returning({ id: machines.id }),
+        .returning({ id: devices.id }),
     );
-    if (!machine) throw new Error("failed to insert machine");
-    return { orgId: org.id, machineId: machine.id, ownerPersonId: owner.id };
+    if (!device) throw new Error("failed to insert device");
+    return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };
   });
   const ctx = await Effect.runPromise(Effect.provide(program, DbLive));
   return run(ctx);
@@ -104,7 +104,7 @@ const queryDb = <A>(effect: Effect.Effect<A, unknown, Db>) =>
 
 describe("TunnelRelay (against local dev Postgres)", () => {
   test("endSession ends the DB row AND tears down the live connection", async () => {
-    await withOrgAndMachine(async ({ orgId, machineId, ownerPersonId }) => {
+    await withOrgAndDevice(async ({ orgId, deviceId, ownerPersonId }) => {
       const minted = await run(
         Effect.gen(function* () {
           const server = yield* TunnelServer;
@@ -112,7 +112,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           });
         }),
@@ -127,7 +127,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
       await run(
         Effect.gen(function* () {
           const registry = yield* TunnelRegistry;
-          yield* registry.registerRelay(minted.sessionId, machineId, browser.socket);
+          yield* registry.registerRelay(minted.sessionId, deviceId, browser.socket);
           const relay = yield* TunnelRelay;
           yield* relay.endSession({ orgId, sessionId: minted.sessionId, reason: "person_ended" });
         }),
@@ -153,7 +153,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
   });
 
   test("endSession still ends the DB row when no live connection was ever registered (minted-but-unused token)", async () => {
-    await withOrgAndMachine(async ({ orgId, machineId, ownerPersonId }) => {
+    await withOrgAndDevice(async ({ orgId, deviceId, ownerPersonId }) => {
       const minted = await run(
         Effect.gen(function* () {
           const server = yield* TunnelServer;
@@ -161,7 +161,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: machineId,
+            targetMachineId: deviceId,
             method: "terminal",
           });
         }),
@@ -189,8 +189,8 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     });
   });
 
-  test("terminateSessionsForMachine ends every live DB session on the machine AND every live connection", async () => {
-    await withOrgAndMachine(async ({ orgId, machineId, ownerPersonId }) => {
+  test("terminateSessionsForDevice ends every live DB session on the device AND every live connection", async () => {
+    await withOrgAndDevice(async ({ orgId, deviceId, ownerPersonId }) => {
       const mint = () =>
         run(
           Effect.gen(function* () {
@@ -199,7 +199,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
               orgId,
               personId: ownerPersonId,
               idpIdentity: "kalle@normain.com",
-              targetMachineId: machineId,
+              targetMachineId: deviceId,
               method: "terminal",
             });
           }),
@@ -214,13 +214,13 @@ describe("TunnelRelay (against local dev Postgres)", () => {
       const count = await run(
         Effect.gen(function* () {
           const registry = yield* TunnelRegistry;
-          yield* registry.registerRelay(a.sessionId, machineId, browserA.socket);
-          yield* registry.registerRelay(b.sessionId, machineId, browserB.socket);
+          yield* registry.registerRelay(a.sessionId, deviceId, browserA.socket);
+          yield* registry.registerRelay(b.sessionId, deviceId, browserB.socket);
 
           const relay = yield* TunnelRelay;
-          return yield* relay.terminateSessionsForMachine({
+          return yield* relay.terminateSessionsForDevice({
             orgId,
-            machineId,
+            deviceId,
             reason: "policy_terminated",
           });
         }),
@@ -233,7 +233,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
         Effect.gen(function* () {
           const db = yield* Db;
           return yield* Effect.tryPromise(() =>
-            db.select().from(sessions).where(eq(sessions.machineId, machineId)),
+            db.select().from(sessions).where(eq(sessions.deviceId, deviceId)),
           );
         }),
       );
@@ -244,7 +244,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
   });
 
   test("endSession propagates TunnelServer's not_found error and never touches the registry", async () => {
-    await withOrgAndMachine(async ({ orgId }) => {
+    await withOrgAndDevice(async ({ orgId }) => {
       const error = await Effect.runPromise(
         Effect.provide(
           Effect.flip(
@@ -271,7 +271,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
   // own logic in isolation, decoupled from the separately-tested mint-time gate it reuses.
   describe("closeSessionsWithLapsedAuthorization (against local dev Postgres)", () => {
     useAdminAccessPolicy("with_approval");
-    const seedOwnedMachineAndStranger = () =>
+    const seedOwnedDeviceAndStranger = () =>
       queryDb(
         Effect.gen(function* () {
           const db = yield* Db;
@@ -304,9 +304,9 @@ describe("TunnelRelay (against local dev Postgres)", () => {
               .returning(),
           );
           if (!stranger) throw new Error("failed to insert stranger");
-          const [machine] = yield* Effect.tryPromise(() =>
+          const [device] = yield* Effect.tryPromise(() =>
             db
-              .insert(machines)
+              .insert(devices)
               .values({
                 orgId: org.id,
                 name: "m-1",
@@ -317,12 +317,12 @@ describe("TunnelRelay (against local dev Postgres)", () => {
                 state: "running",
                 ownerPersonId: owner.id,
               })
-              .returning({ id: machines.id }),
+              .returning({ id: devices.id }),
           );
-          if (!machine) throw new Error("failed to insert machine");
+          if (!device) throw new Error("failed to insert device");
           return {
             orgId: org.id,
-            machineId: machine.id,
+            deviceId: device.id,
             ownerPersonId: owner.id,
             strangerPersonId: stranger.id,
           };
@@ -331,7 +331,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
 
     const seedOpenSession = (row: {
       orgId: string;
-      machineId: string;
+      deviceId: string;
       personId: string;
       method?: "terminal" | "ssh" | "files";
     }) =>
@@ -343,7 +343,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
               .insert(sessions)
               .values({
                 orgId: row.orgId,
-                machineId: row.machineId,
+                deviceId: row.deviceId,
                 personId: row.personId,
                 method: row.method ?? "terminal",
                 osUser: "ubuntu",
@@ -359,7 +359,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     const seedElevation = (row: {
       orgId: string;
       personId: string;
-      machineId: string;
+      deviceId: string;
       expiresAt: Date;
       level?: "file_recovery" | "shell";
     }) =>
@@ -370,7 +370,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
             db.insert(elevations).values({
               orgId: row.orgId,
               personId: row.personId,
-              machineId: row.machineId,
+              deviceId: row.deviceId,
               level: row.level ?? "shell",
               reason: "test grant",
               approvalId: null,
@@ -394,16 +394,16 @@ describe("TunnelRelay (against local dev Postgres)", () => {
       );
 
     test("closes a session whose supporting elevation has since expired, tearing down its live connection too", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
       });
       await seedElevation({
         orgId: ctx.orgId,
         personId: ctx.strangerPersonId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         expiresAt: new Date(Date.now() - 1_000),
       });
 
@@ -412,7 +412,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
       await run(
         Effect.gen(function* () {
           const registry = yield* TunnelRegistry;
-          yield* registry.registerRelay(session.id, ctx.machineId, browser.socket);
+          yield* registry.registerRelay(session.id, ctx.deviceId, browser.socket);
           yield* closeSessionsWithLapsedAuthorization();
         }),
       );
@@ -439,11 +439,11 @@ describe("TunnelRelay (against local dev Postgres)", () => {
       expect(endedEvent?.actorId).toBe("session-reauthorization");
     });
 
-    test("leaves the machine owner's own open session untouched, with no elevation at all", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+    test("leaves the device owner's own open session untouched, with no elevation at all", async () => {
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.ownerPersonId,
       });
 
@@ -454,16 +454,16 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     });
 
     test("leaves a non-owner's session untouched while its shell-level elevation is still valid", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
       });
       await seedElevation({
         orgId: ctx.orgId,
         personId: ctx.strangerPersonId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         expiresAt: new Date(Date.now() + 3600_000),
       });
 
@@ -478,17 +478,17 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     // `file_recovery` grant — the only grant that can open one — was closed on the very
     // next tick, seconds after minting, with `policy_terminated` and no visible cause.
     test("leaves a files session open on a file_recovery elevation that a terminal session could not use", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
         method: "files",
       });
       await seedElevation({
         orgId: ctx.orgId,
         personId: ctx.strangerPersonId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         expiresAt: new Date(Date.now() + 3600_000),
         level: "file_recovery",
       });
@@ -500,17 +500,17 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     });
 
     test("REQUIRED FAILURE PATH: closes a TERMINAL session held on only a file_recovery elevation", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
         method: "terminal",
       });
       await seedElevation({
         orgId: ctx.orgId,
         personId: ctx.strangerPersonId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         expiresAt: new Date(Date.now() + 3600_000),
         level: "file_recovery",
       });
@@ -523,17 +523,17 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     });
 
     test("REQUIRED FAILURE PATH: closes a files session once its file_recovery elevation expires", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
         method: "files",
       });
       await seedElevation({
         orgId: ctx.orgId,
         personId: ctx.strangerPersonId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         expiresAt: new Date(Date.now() - 1_000),
         level: "file_recovery",
       });
@@ -545,10 +545,10 @@ describe("TunnelRelay (against local dev Postgres)", () => {
     });
 
     test("REQUIRED FAILURE PATH: closes a non-owner's session that never had any elevation at all", async () => {
-      const ctx = await seedOwnedMachineAndStranger();
+      const ctx = await seedOwnedDeviceAndStranger();
       const session = await seedOpenSession({
         orgId: ctx.orgId,
-        machineId: ctx.machineId,
+        deviceId: ctx.deviceId,
         personId: ctx.strangerPersonId,
       });
 

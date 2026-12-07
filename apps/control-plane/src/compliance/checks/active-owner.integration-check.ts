@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { machines, orgs, people } from "@cloudable/schema";
+import { devices, orgs, people } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
@@ -48,13 +48,13 @@ describe("activeOwnerCheck", () => {
     );
   }
 
-  async function makeMachine(opts: {
+  async function makeDevice(opts: {
     ownerPersonId: string | null;
-    state?: (typeof machines.$inferInsert)["state"];
+    state?: (typeof devices.$inferInsert)["state"];
   }) {
     return mustFirst(
       await db
-        .insert(machines)
+        .insert(devices)
         .values({
           orgId,
           ownerPersonId: opts.ownerPersonId,
@@ -71,17 +71,17 @@ describe("activeOwnerCheck", () => {
 
   test("owner present and active -> no finding", async () => {
     const owner = await makePerson(true);
-    await makeMachine({ ownerPersonId: owner.id });
+    await makeDevice({ ownerPersonId: owner.id });
 
     const findings = await evaluate();
     expect(findings.find((f) => f.detail.ownerPersonId === owner.id)).toBeUndefined();
   });
 
   test("owner null -> finding with reason no_owner", async () => {
-    const machine = await makeMachine({ ownerPersonId: null });
+    const device = await makeDevice({ ownerPersonId: null });
 
     const findings = await evaluate();
-    const finding = findings.find((f) => f.machineId === machine.id);
+    const finding = findings.find((f) => f.deviceId === device.id);
     expect(finding).toBeDefined();
     expect(finding?.checkId).toBe("active-owner");
     expect(finding?.detail).toEqual({ ownerPersonId: null, reason: "no_owner" });
@@ -89,30 +89,30 @@ describe("activeOwnerCheck", () => {
 
   test("owner deactivated -> finding with reason owner_deactivated", async () => {
     const owner = await makePerson(false);
-    const machine = await makeMachine({ ownerPersonId: owner.id });
+    const device = await makeDevice({ ownerPersonId: owner.id });
 
     const findings = await evaluate();
-    const finding = findings.find((f) => f.machineId === machine.id);
+    const finding = findings.find((f) => f.deviceId === device.id);
     expect(finding).toBeDefined();
     expect(finding?.detail).toEqual({ ownerPersonId: owner.id, reason: "owner_deactivated" });
   });
 
-  test("archived machine with no owner -> no finding (gated out as not-live)", async () => {
-    const machine = await makeMachine({ ownerPersonId: null, state: "archived_restorable" });
+  test("archived device with no owner -> no finding (gated out as not-live)", async () => {
+    const device = await makeDevice({ ownerPersonId: null, state: "archived_restorable" });
 
     const findings = await evaluate();
-    expect(findings.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(findings.find((f) => f.deviceId === device.id)).toBeUndefined();
   });
 
   test("firstSeenAt is stable across evaluations for the same open finding", async () => {
-    const machine = await makeMachine({ ownerPersonId: null });
+    const device = await makeDevice({ ownerPersonId: null });
 
     const first = await evaluate();
-    const firstFinding = first.find((f) => f.machineId === machine.id);
+    const firstFinding = first.find((f) => f.deviceId === device.id);
     expect(firstFinding).toBeDefined();
 
     const second = await evaluate();
-    const secondFinding = second.find((f) => f.machineId === machine.id);
+    const secondFinding = second.find((f) => f.deviceId === device.id);
     expect(secondFinding).toBeDefined();
 
     expect(secondFinding?.firstSeenAt.getTime()).toBe(firstFinding?.firstSeenAt.getTime());
@@ -124,24 +124,24 @@ describe("activeOwnerCheck", () => {
   // survives the resolution and the reopened finding reports the ORIGINAL,
   // stale `firstSeenAt` instead of a fresh one.
   test("closes and reopens -> firstSeenAt resets, not the stale original", async () => {
-    const machine = await makeMachine({ ownerPersonId: null });
+    const device = await makeDevice({ ownerPersonId: null });
 
     const opened = await evaluate();
-    const openedFinding = opened.find((f) => f.machineId === machine.id);
+    const openedFinding = opened.find((f) => f.deviceId === device.id);
     expect(openedFinding).toBeDefined();
     const firstSeenAt = openedFinding?.firstSeenAt;
 
     // Resolve: assign an active owner.
     const owner = await makePerson(true);
-    await db.update(machines).set({ ownerPersonId: owner.id }).where(eq(machines.id, machine.id));
+    await db.update(devices).set({ ownerPersonId: owner.id }).where(eq(devices.id, device.id));
     const resolved = await evaluate();
-    expect(resolved.find((f) => f.machineId === machine.id)).toBeUndefined();
+    expect(resolved.find((f) => f.deviceId === device.id)).toBeUndefined();
 
-    // Reopen the same underlying machine: clear the owner again.
+    // Reopen the same underlying device: clear the owner again.
     await new Promise((resolve) => setTimeout(resolve, 10));
-    await db.update(machines).set({ ownerPersonId: null }).where(eq(machines.id, machine.id));
+    await db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, device.id));
     const reopened = await evaluate();
-    const reopenedFinding = reopened.find((f) => f.machineId === machine.id);
+    const reopenedFinding = reopened.find((f) => f.deviceId === device.id);
     expect(reopenedFinding).toBeDefined();
     expect(reopenedFinding?.firstSeenAt.getTime()).not.toBe(firstSeenAt?.getTime());
     expect(reopenedFinding?.firstSeenAt.getTime()).toBeGreaterThan(firstSeenAt?.getTime() ?? 0);

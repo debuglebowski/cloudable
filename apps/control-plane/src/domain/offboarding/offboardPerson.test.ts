@@ -13,7 +13,7 @@ import {
 } from "../../services/ProvisioningService";
 import { ArchiveDbError } from "../archive/errors";
 import { type CertificateRevoker, CertificateRevokerTag } from "./CertificateRevoker";
-import { type MachineArchiver, MachineArchiverTag } from "./MachineArchiver";
+import { type DeviceArchiver, DeviceArchiverTag } from "./DeviceArchiver";
 import { type OffboardingRepo, OffboardingRepoTag } from "./OffboardingRepo";
 import { type SessionTerminator, SessionTerminatorTag } from "./SessionTerminator";
 import { OffboardingError } from "./errors";
@@ -22,8 +22,8 @@ import { offboardPerson, offboardPersonDetailed, resumeOffboarding } from "./off
 const PERSON_ID = "person-1";
 const ORG_ID = "org-1";
 const REQUESTED_BY = "admin-1";
-const MACHINE_A = "machine-a";
-const MACHINE_B = "machine-b";
+const DEVICE_A = "device-a";
+const DEVICE_B = "device-b";
 const CERT_1 = "cert-1";
 const CERT_2 = "cert-2";
 
@@ -37,10 +37,10 @@ const CERT_2 = "cert-2";
 function buildTestLayers(opts: {
   approvalStatus: ApprovalResult["status"];
   calls: string[];
-  ownedMachines?: string[];
+  ownedDevices?: string[];
   liveCertificateIds?: string[];
-  /** Machine id whose `machineArchiver.archive` call should fail, to test per-machine isolation. */
-  failArchiveForMachine?: string;
+  /** Device id whose `deviceArchiver.archive` call should fail, to test per-device isolation. */
+  failArchiveForDevice?: string;
   /** What `ApprovalService.status(...)` reports — `resumeOffboarding` reads this, not
    * `.request()`'s return value. Defaults to mirroring `approvalStatus`/a real
    * `targetPersonId`, since that's what a genuine offboarding approval always carries
@@ -49,7 +49,7 @@ function buildTestLayers(opts: {
   statusResult?: Partial<ApprovalResult>;
 }) {
   const { approvalStatus, calls } = opts;
-  const ownedMachines = opts.ownedMachines ?? [MACHINE_A, MACHINE_B];
+  const ownedDevices = opts.ownedDevices ?? [DEVICE_A, DEVICE_B];
   const liveCertificateIds = opts.liveCertificateIds ?? [CERT_1, CERT_2];
 
   const repo: OffboardingRepo = {
@@ -58,12 +58,12 @@ function buildTestLayers(opts: {
         calls.push("repo.findPerson");
         return personId === PERSON_ID ? { id: PERSON_ID, orgId: ORG_ID } : null;
       }),
-    findOwnedMachines: () =>
+    findOwnedDevices: () =>
       Effect.sync(() => {
-        calls.push("repo.findOwnedMachines");
-        return ownedMachines.map((id) => ({
+        calls.push("repo.findOwnedDevices");
+        return ownedDevices.map((id) => ({
           id,
-          name: `machine-${id}`,
+          name: `device-${id}`,
           provider: "fake" as const,
           externalResourceId: `fake-${id}`,
         }));
@@ -73,10 +73,10 @@ function buildTestLayers(opts: {
         calls.push("repo.findLiveCertificateIds");
         return liveCertificateIds;
       }),
-    markMachineStopped: (machineId) =>
-      Effect.sync(() => void calls.push(`repo.markMachineStopped:${machineId}`)),
-    clearMachineOwner: (machineId) =>
-      Effect.sync(() => void calls.push(`repo.clearMachineOwner:${machineId}`)),
+    markDeviceStopped: (deviceId) =>
+      Effect.sync(() => void calls.push(`repo.markDeviceStopped:${deviceId}`)),
+    clearDeviceOwner: (deviceId) =>
+      Effect.sync(() => void calls.push(`repo.clearDeviceOwner:${deviceId}`)),
   };
 
   const certificateRevoker: CertificateRevoker = {
@@ -87,14 +87,14 @@ function buildTestLayers(opts: {
       }),
   };
 
-  const machineArchiver: MachineArchiver = {
-    archive: (machineId) =>
-      Effect.sync(() => calls.push(`archiver.archive:${machineId}`)).pipe(
+  const deviceArchiver: DeviceArchiver = {
+    archive: (deviceId) =>
+      Effect.sync(() => calls.push(`archiver.archive:${deviceId}`)).pipe(
         Effect.flatMap(() =>
-          machineId === opts.failArchiveForMachine
+          deviceId === opts.failArchiveForDevice
             ? Effect.fail(
                 new ArchiveDbError({
-                  reason: `simulated failure for ${machineId}`,
+                  reason: `simulated failure for ${deviceId}`,
                 }),
               )
             : Effect.void,
@@ -103,8 +103,8 @@ function buildTestLayers(opts: {
   };
 
   const sessionTerminator: SessionTerminator = {
-    terminateForMachine: (_orgId, machineId) =>
-      Effect.sync(() => void calls.push(`sessionTerminator.terminateForMachine:${machineId}`)),
+    terminateForDevice: (_orgId, deviceId) =>
+      Effect.sync(() => void calls.push(`sessionTerminator.terminateForDevice:${deviceId}`)),
   };
 
   const provisioning: ProvisioningService = {
@@ -115,10 +115,10 @@ function buildTestLayers(opts: {
     restoreDataDisk: () => Effect.die("not used in this test"),
     grantSnapshotRead: () => Effect.die("not used in this test"),
     revokeSnapshotRead: () => Effect.die("not used in this test"),
-    archive: (machineId) =>
+    archive: (deviceId) =>
       Effect.sync(() => {
-        calls.push(`provisioning.archive:${machineId}`);
-        return { machineId, state: "archived" as const, externalId: `fake-${machineId}` };
+        calls.push(`provisioning.archive:${deviceId}`);
+        return { deviceId, state: "archived" as const, externalId: `fake-${deviceId}` };
       }),
     reconcile: () => Effect.die("not used in this test"),
     reimage: () => Effect.die("not used in this test"),
@@ -171,7 +171,7 @@ function buildTestLayers(opts: {
   return Layer.mergeAll(
     Layer.succeed(OffboardingRepoTag, repo),
     Layer.succeed(CertificateRevokerTag, certificateRevoker),
-    Layer.succeed(MachineArchiverTag, machineArchiver),
+    Layer.succeed(DeviceArchiverTag, deviceArchiver),
     Layer.succeed(SessionTerminatorTag, sessionTerminator),
     Layer.succeed(ProvisioningServiceTag, provisioning),
     Layer.succeed(ApprovalService, ApprovalService.make(approvalServiceImpl)),
@@ -180,7 +180,7 @@ function buildTestLayers(opts: {
 }
 
 describe("offboardPerson", () => {
-  test("approved: revokes every live cert, then per machine stops -> clears owner -> archives, in order", async () => {
+  test("approved: revokes every live cert, then per device stops -> clears owner -> archives, in order", async () => {
     const calls: string[] = [];
     const layers = buildTestLayers({ approvalStatus: "approved", calls });
 
@@ -193,54 +193,54 @@ describe("offboardPerson", () => {
 
     expect(outcome.status).toBe("approved");
     expect(outcome.approvalId).toBe("approval-1");
-    expect(outcome.machinesOffboarded).toEqual([MACHINE_A, MACHINE_B]);
-    expect(outcome.machineFailures).toEqual([]);
+    expect(outcome.devicesOffboarded).toEqual([DEVICE_A, DEVICE_B]);
+    expect(outcome.deviceFailures).toEqual([]);
 
-    // Certs are revoked once, up front — before any machine is touched.
+    // Certs are revoked once, up front — before any device is touched.
     const certRevokeIdx = [
       calls.indexOf("cert.revoke:cert-1"),
       calls.indexOf("cert.revoke:cert-2"),
     ];
-    const firstMachineStepIdx = calls.indexOf(`provisioning.archive:${MACHINE_A}`);
-    expect(certRevokeIdx.every((i) => i >= 0 && i < firstMachineStepIdx)).toBe(true);
+    const firstDeviceStepIdx = calls.indexOf(`provisioning.archive:${DEVICE_A}`);
+    expect(certRevokeIdx.every((i) => i >= 0 && i < firstDeviceStepIdx)).toBe(true);
 
-    // Per machine A: stop -> clear owner -> archive -> terminate live sessions, in that order.
-    const stopIdx = calls.indexOf(`provisioning.archive:${MACHINE_A}`);
-    const clearIdx = calls.indexOf(`repo.clearMachineOwner:${MACHINE_A}`);
-    const archiveIdx = calls.indexOf(`archiver.archive:${MACHINE_A}`);
-    const terminateIdx = calls.indexOf(`sessionTerminator.terminateForMachine:${MACHINE_A}`);
+    // Per device A: stop -> clear owner -> archive -> terminate live sessions, in that order.
+    const stopIdx = calls.indexOf(`provisioning.archive:${DEVICE_A}`);
+    const clearIdx = calls.indexOf(`repo.clearDeviceOwner:${DEVICE_A}`);
+    const archiveIdx = calls.indexOf(`archiver.archive:${DEVICE_A}`);
+    const terminateIdx = calls.indexOf(`sessionTerminator.terminateForDevice:${DEVICE_A}`);
     expect(stopIdx).toBeGreaterThanOrEqual(0);
     expect(clearIdx).toBeGreaterThan(stopIdx);
     expect(archiveIdx).toBeGreaterThan(clearIdx);
     expect(terminateIdx).toBeGreaterThan(archiveIdx);
 
-    // Same for machine B, and machine B's sequence starts after machine A's finishes.
-    const stopIdxB = calls.indexOf(`provisioning.archive:${MACHINE_B}`);
-    const clearIdxB = calls.indexOf(`repo.clearMachineOwner:${MACHINE_B}`);
-    const archiveIdxB = calls.indexOf(`archiver.archive:${MACHINE_B}`);
-    const terminateIdxB = calls.indexOf(`sessionTerminator.terminateForMachine:${MACHINE_B}`);
+    // Same for device B, and device B's sequence starts after device A's finishes.
+    const stopIdxB = calls.indexOf(`provisioning.archive:${DEVICE_B}`);
+    const clearIdxB = calls.indexOf(`repo.clearDeviceOwner:${DEVICE_B}`);
+    const archiveIdxB = calls.indexOf(`archiver.archive:${DEVICE_B}`);
+    const terminateIdxB = calls.indexOf(`sessionTerminator.terminateForDevice:${DEVICE_B}`);
     expect(stopIdxB).toBeGreaterThan(terminateIdx);
     expect(clearIdxB).toBeGreaterThan(stopIdxB);
     expect(archiveIdxB).toBeGreaterThan(clearIdxB);
     expect(terminateIdxB).toBeGreaterThan(archiveIdxB);
 
-    // machine.offboarded fires once per machine, after that machine's archive.
-    const offboardedEvents = calls.filter((c) => c.startsWith("event:machine.offboarded"));
+    // device.offboarded fires once per device, after that device's archive.
+    const offboardedEvents = calls.filter((c) => c.startsWith("event:device.offboarded"));
     expect(offboardedEvents).toHaveLength(2);
-    expect(calls.indexOf("event:machine.offboarded")).toBeGreaterThan(-1);
+    expect(calls.indexOf("event:device.offboarded")).toBeGreaterThan(-1);
 
-    // access.certificate_revoked fired once per cert, machine.stopped/owner_cleared once per machine.
+    // access.certificate_revoked fired once per cert, device.stopped/owner_cleared once per device.
     expect(calls.filter((c) => c === "event:access.certificate_revoked")).toHaveLength(2);
-    expect(calls.filter((c) => c === "event:machine.stopped")).toHaveLength(2);
-    expect(calls.filter((c) => c === "event:machine.owner_cleared")).toHaveLength(2);
+    expect(calls.filter((c) => c === "event:device.stopped")).toHaveLength(2);
+    expect(calls.filter((c) => c === "event:device.owner_cleared")).toHaveLength(2);
   });
 
-  test("one machine's failure is isolated: the other owned machine is still fully offboarded", async () => {
+  test("one device's failure is isolated: the other owned device is still fully offboarded", async () => {
     const calls: string[] = [];
     const layers = buildTestLayers({
       approvalStatus: "approved",
       calls,
-      failArchiveForMachine: MACHINE_A,
+      failArchiveForDevice: DEVICE_A,
     });
 
     const outcome = await Effect.runPromise(
@@ -250,24 +250,24 @@ describe("offboardPerson", () => {
       ),
     );
 
-    expect(outcome.machinesOffboarded).toEqual([MACHINE_B]);
-    expect(outcome.machineFailures).toHaveLength(1);
-    expect(outcome.machineFailures[0]?.machineId).toBe(MACHINE_A);
+    expect(outcome.devicesOffboarded).toEqual([DEVICE_B]);
+    expect(outcome.deviceFailures).toHaveLength(1);
+    expect(outcome.deviceFailures[0]?.deviceId).toBe(DEVICE_A);
 
     // Certs were still revoked once for the whole person, regardless of A's failure.
     expect(calls.filter((c) => c === "event:access.certificate_revoked")).toHaveLength(2);
-    // Machine A got as far as stop + clear owner before its archive failed, and never
+    // Device A got as far as stop + clear owner before its archive failed, and never
     // reached the session-terminator step that only runs after a successful archive.
-    expect(calls).toContain(`provisioning.archive:${MACHINE_A}`);
-    expect(calls).toContain(`repo.clearMachineOwner:${MACHINE_A}`);
-    expect(calls).not.toContain(`sessionTerminator.terminateForMachine:${MACHINE_A}`);
-    // ...but machine B was still attempted and fully completed afterward.
-    expect(calls).toContain(`archiver.archive:${MACHINE_B}`);
-    expect(calls).toContain(`sessionTerminator.terminateForMachine:${MACHINE_B}`);
-    expect(calls.filter((c) => c === "event:machine.offboarded")).toHaveLength(1);
+    expect(calls).toContain(`provisioning.archive:${DEVICE_A}`);
+    expect(calls).toContain(`repo.clearDeviceOwner:${DEVICE_A}`);
+    expect(calls).not.toContain(`sessionTerminator.terminateForDevice:${DEVICE_A}`);
+    // ...but device B was still attempted and fully completed afterward.
+    expect(calls).toContain(`archiver.archive:${DEVICE_B}`);
+    expect(calls).toContain(`sessionTerminator.terminateForDevice:${DEVICE_B}`);
+    expect(calls.filter((c) => c === "event:device.offboarded")).toHaveLength(1);
   });
 
-  test("denied approval halts the entire sequence: no certs revoked, no machine touched", async () => {
+  test("denied approval halts the entire sequence: no certs revoked, no device touched", async () => {
     const calls: string[] = [];
     const layers = buildTestLayers({ approvalStatus: "rejected", calls });
 
@@ -279,7 +279,7 @@ describe("offboardPerson", () => {
     );
 
     expect(outcome.status).toBe("rejected");
-    expect(outcome.machinesOffboarded).toEqual([]);
+    expect(outcome.devicesOffboarded).toEqual([]);
 
     // Only the person lookup and the approval request itself ran.
     expect(calls).toEqual(["repo.findPerson", "approval.request"]);
@@ -323,12 +323,12 @@ describe("offboardPerson", () => {
     );
 
     expect(result).toBeUndefined();
-    expect(calls).toContain(`archiver.archive:${MACHINE_A}`);
+    expect(calls).toContain(`archiver.archive:${DEVICE_A}`);
   });
 });
 
 describe("resumeOffboarding", () => {
-  test("still pending: no-op, no certs revoked, no machine touched", async () => {
+  test("still pending: no-op, no certs revoked, no device touched", async () => {
     const calls: string[] = [];
     const layers = buildTestLayers({
       approvalStatus: "approved", // irrelevant here — resumeOffboarding reads .status(), not this
@@ -341,11 +341,11 @@ describe("resumeOffboarding", () => {
     );
 
     expect(outcome.status).toBe("pending");
-    expect(outcome.machinesOffboarded).toEqual([]);
+    expect(outcome.devicesOffboarded).toEqual([]);
     expect(calls).toEqual(["approval.status"]);
   });
 
-  test("now approved: runs the exact same revoke -> per-machine sequence as the immediate path", async () => {
+  test("now approved: runs the exact same revoke -> per-device sequence as the immediate path", async () => {
     const calls: string[] = [];
     const layers = buildTestLayers({
       approvalStatus: "pending",
@@ -358,9 +358,9 @@ describe("resumeOffboarding", () => {
     );
 
     expect(outcome.status).toBe("approved");
-    expect(outcome.machinesOffboarded).toEqual([MACHINE_A, MACHINE_B]);
+    expect(outcome.devicesOffboarded).toEqual([DEVICE_A, DEVICE_B]);
     expect(calls.filter((c) => c === "event:access.certificate_revoked")).toHaveLength(2);
-    expect(calls.filter((c) => c === "event:machine.offboarded")).toHaveLength(2);
+    expect(calls.filter((c) => c === "event:device.offboarded")).toHaveLength(2);
   });
 
   test("rejects an approval that isn't an offboarding approval, or has no targetPersonId", async () => {

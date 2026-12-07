@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // `cloudable snapshots *` — the archive side of the lifecycle.
 //
-// A snapshot is what an archived machine leaves behind. Restoring one is an
+// A snapshot is what an archived device leaves behind. Restoring one is an
 // approval-gated action, so `restore` may come back pending: `restore-sync`
 // resumes it once the approval is decided (`docs/lifecycle.md`). Legal hold
 // stops the retention clock from expiring the data.
@@ -10,12 +10,12 @@ import { oneOf, parseArgs, positiveInt, readSpec, required, requiredFlag } from 
 import { authenticatedApiBytes, authenticatedApiRequest, postJson, query } from "./http-client";
 import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
-import { machineId, personId } from "./resolve";
+import { deviceId, personId } from "./resolve";
 
 interface SnapshotView {
   id: string;
   orgId: string;
-  machineId: string;
+  deviceId: string;
   trigger: "archive" | "upgrade" | "manual";
   region: string | null;
   sizeBytes: number | null;
@@ -58,11 +58,11 @@ function humanBytes(bytes: number): string {
 }
 
 /**
- * What the snapshot stores, preferring the machine's own measurement.
+ * What the snapshot stores, preferring the device's own measurement.
  *
  * Falls back to the provisioned size, marked "max", when nothing measured it. That
  * number is the size of the disks the copy came from — the same figure for every
- * machine in a fleet with identical disks — so it is a ceiling and is labelled as one
+ * device in a fleet with identical disks — so it is a ceiling and is labelled as one
  * rather than presented as a size.
  */
 function sizeOf(snapshot: {
@@ -70,7 +70,7 @@ function sizeOf(snapshot: {
   usedBytes: number | null;
   capturedDiskCount: number;
 }): string {
-  // Measured by the machine: the real answer, and what the provider bills.
+  // Measured by the device: the real answer, and what the provider bills.
   if (snapshot.usedBytes !== null) return humanBytes(snapshot.usedBytes);
   // Nothing was copied, so `sizeBytes` is the old hardcoded placeholder, not a disk.
   // Printing it as a ceiling would dress an invented number up as a measured one --
@@ -107,10 +107,10 @@ export async function runSnapshotsListCommand(argv: ReadonlyArray<string>): Prom
     return;
   }
   printTable(
-    ["id", "machine", "trigger", "holds", "scope", "size", "state", "expires"],
+    ["id", "device", "trigger", "holds", "scope", "size", "state", "expires"],
     page.items.map((s) => [
       s.id,
-      s.machineId,
+      s.deviceId,
       s.trigger,
       contents(s),
       s.scope,
@@ -134,7 +134,7 @@ export async function runSnapshotsGetCommand(argv: ReadonlyArray<string>): Promi
   }
   printFields([
     ["id", snapshot.id],
-    ["machine", snapshot.machineId],
+    ["device", snapshot.deviceId],
     ["trigger", snapshot.trigger],
     ["contains", contents(snapshot)],
     ["scope", snapshot.scope],
@@ -176,13 +176,13 @@ export async function runSnapshotsCostCommand(argv: ReadonlyArray<string>): Prom
 
 export async function runSnapshotsRestoreCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    "snapshots restore <snapshotId> --mode data [--target <machine> [--confirm-destroys-data] | --new-machine --owner <person> [--name <name>]] --reason <reason>",
+    "snapshots restore <snapshotId> --mode data [--target <device> [--confirm-destroys-data] | --new-device --owner <person> [--name <name>]] --reason <reason>",
   );
   const args = parseArgs(
     argv,
     readSpec({
       values: ["mode", "target", "reason", "owner", "name"],
-      booleans: ["confirm-secret-bindings", "new-machine", "confirm-destroys-data"],
+      booleans: ["confirm-secret-bindings", "new-device", "confirm-destroys-data"],
     }),
   );
   const snapshotId = required(args, 0, "a snapshot id", usage);
@@ -193,23 +193,23 @@ export async function runSnapshotsRestoreCommand(argv: ReadonlyArray<string>): P
   );
 
   // Exactly one target, and it must be stated. Defaulting either way would be wrong:
-  // guessing the snapshot's own machine can destroy a running machine's data, and
-  // guessing a new machine silently provisions one nobody asked for.
-  const wantsNew = args.booleans.has("new-machine");
+  // guessing the snapshot's own device can destroy a running device's data, and
+  // guessing a new device silently provisions one nobody asked for.
+  const wantsNew = args.booleans.has("new-device");
   const wantsExisting = args.flags.target !== undefined;
   if (wantsNew === wantsExisting) {
-    throw new Error(`Pass exactly one of --new-machine or --target <machine>.\n\n${usage}`);
+    throw new Error(`Pass exactly one of --new-device or --target <device>.\n\n${usage}`);
   }
 
   const target = wantsNew
     ? {
-        kind: "new_machine" as const,
+        kind: "new_device" as const,
         ownerPersonId: await personId(requiredFlag(args, "owner", usage)),
         ...(args.flags.name ? { name: args.flags.name } : {}),
       }
     : {
-        kind: "existing_machine" as const,
-        machineId: await machineId(requiredFlag(args, "target", usage)),
+        kind: "existing_device" as const,
+        deviceId: await deviceId(requiredFlag(args, "target", usage)),
         ...(args.booleans.has("confirm-destroys-data") ? { confirmDestroysData: true } : {}),
       };
 
@@ -228,7 +228,7 @@ export async function runSnapshotsRestoreCommand(argv: ReadonlyArray<string>): P
   }
   printFields([
     ["snapshot", result.snapshotId],
-    ["target", result.targetMachineId ?? "(new machine, once approved)"],
+    ["target", result.targetMachineId ?? "(new device, once approved)"],
     ["mode", result.mode],
     ["approval", result.approvalId],
     ["approval status", result.approvalStatus],
@@ -305,7 +305,7 @@ export const runSnapshotsLegalHoldClearCommand = (argv: ReadonlyArray<string>) =
 // shell here to hold state, and a session left open holds a provider read grant
 // that nothing would come back to release.
 //
-// Whether the caller may look is the server's decision — they own the machine,
+// Whether the caller may look is the server's decision — they own the device,
 // or they hold a granted elevation on it. A 403 comes back with the reason and
 // what to do about it, which `ApiError.describe()` already prints.
 // ---------------------------------------------------------------------------
@@ -313,7 +313,7 @@ export const runSnapshotsLegalHoldClearCommand = (argv: ReadonlyArray<string>) =
 interface InspectionSession {
   sessionId: string;
   snapshotId: string;
-  machineId: string;
+  deviceId: string;
   rootPath: string;
   expiresAt: string;
 }
@@ -391,22 +391,22 @@ function failAndExit(result: { ok: false; reason: string }): never {
 }
 
 export async function runSnapshotsTakeCommand(argv: ReadonlyArray<string>): Promise<void> {
-  const usage = usageFor("snapshots take <machine> [--scope shallow|full]");
+  const usage = usageFor("snapshots take <device> [--scope shallow|full]");
   const args = parseArgs(argv, readSpec({ values: ["scope"] }));
-  const machine = await machineId(required(args, 0, "a machine", usage));
+  const device = await deviceId(required(args, 0, "a device", usage));
   const scope = args.flags.scope
     ? oneOf(args.flags.scope, ["shallow", "full"] as const, "scope")
     : undefined;
 
   const result = await authenticatedApiRequest<{
     snapshotId: string;
-    machineId: string;
+    deviceId: string;
     scope: "full" | "shallow";
     capturedDiskCount: number;
     sizeBytes: number | null;
     usedBytes: number | null;
     expiresAt: string;
-  }>(`/api/v1/archive/machines/${machine}/snapshots`, postJson(scope ? { scope } : {}));
+  }>(`/api/v1/archive/devices/${device}/snapshots`, postJson(scope ? { scope } : {}));
 
   if (args.booleans.has("json")) {
     printJson(result);
@@ -414,7 +414,7 @@ export async function runSnapshotsTakeCommand(argv: ReadonlyArray<string>): Prom
   }
   printFields([
     ["snapshot", result.snapshotId],
-    ["machine", result.machineId],
+    ["device", result.deviceId],
     ["scope", result.scope],
     ["disks copied", String(result.capturedDiskCount)],
     // Same formatter the list uses, so the two surfaces cannot disagree about the same
@@ -424,9 +424,9 @@ export async function runSnapshotsTakeCommand(argv: ReadonlyArray<string>): Prom
     ["expires", shortTime(result.expiresAt)],
   ]);
   if (result.capturedDiskCount === 0) {
-    // Honest rather than silent: a row naming nothing is what a machine with no live
+    // Honest rather than silent: a row naming nothing is what a device with no live
     // infrastructure produces, and it can neither be restored from nor browsed.
-    console.log("\nNo disks were copied — this machine has no infrastructure to snapshot.");
+    console.log("\nNo disks were copied — this device has no infrastructure to snapshot.");
   }
 }
 

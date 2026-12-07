@@ -31,18 +31,18 @@ describe("TunnelRegistry", () => {
     const found = await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerDaemon("machine-1", daemon.socket);
-        return yield* registry.getDaemon("machine-1");
+        yield* registry.registerDaemon("device-1", daemon.socket);
+        return yield* registry.getDaemon("device-1");
       }),
     );
     expect(found).toBe(daemon.socket);
   });
 
-  test("getDaemon returns undefined for a machine with no connected daemon", async () => {
+  test("getDaemon returns undefined for a device with no connected daemon", async () => {
     const found = await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        return yield* registry.getDaemon("no-such-machine");
+        return yield* registry.getDaemon("no-such-device");
       }),
     );
     expect(found).toBeUndefined();
@@ -53,7 +53,7 @@ describe("TunnelRegistry", () => {
     const found = await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerRelay("session-1", "machine-1", browser.socket);
+        yield* registry.registerRelay("session-1", "device-1", browser.socket);
         return yield* registry.getBrowser("session-1");
       }),
     );
@@ -70,15 +70,15 @@ describe("TunnelRegistry", () => {
     expect(found).toBeUndefined();
   });
 
-  test("a second registerDaemon for the same machine closes the stale socket", async () => {
+  test("a second registerDaemon for the same device closes the stale socket", async () => {
     const first = fakeSocket();
     const second = fakeSocket();
     const found = await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerDaemon("machine-1", first.socket);
-        yield* registry.registerDaemon("machine-1", second.socket);
-        return yield* registry.getDaemon("machine-1");
+        yield* registry.registerDaemon("device-1", first.socket);
+        yield* registry.registerDaemon("device-1", second.socket);
+        return yield* registry.getDaemon("device-1");
       }),
     );
     expect(found).toBe(second.socket);
@@ -92,8 +92,8 @@ describe("TunnelRegistry", () => {
     await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerDaemon("machine-1", daemon.socket);
-        yield* registry.registerRelay("session-1", "machine-1", browser.socket);
+        yield* registry.registerDaemon("device-1", daemon.socket);
+        yield* registry.registerRelay("session-1", "device-1", browser.socket);
         yield* registry.closeRelay("session-1", "person_ended");
       }),
     );
@@ -120,7 +120,7 @@ describe("TunnelRegistry", () => {
     ).resolves.toBeUndefined();
   });
 
-  test("closeAllForMachine ends every session on that machine and leaves other machines' sessions untouched", async () => {
+  test("closeAllForDevice ends every session on that device and leaves other devices' sessions untouched", async () => {
     const daemonA = fakeSocket();
     const browserA1 = fakeSocket();
     const browserA2 = fakeSocket();
@@ -129,11 +129,11 @@ describe("TunnelRegistry", () => {
     await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerDaemon("machine-a", daemonA.socket);
-        yield* registry.registerRelay("session-a1", "machine-a", browserA1.socket);
-        yield* registry.registerRelay("session-a2", "machine-a", browserA2.socket);
-        yield* registry.registerRelay("session-b", "machine-b", browserB.socket);
-        yield* registry.closeAllForMachine("machine-a", "policy_terminated");
+        yield* registry.registerDaemon("device-a", daemonA.socket);
+        yield* registry.registerRelay("session-a1", "device-a", browserA1.socket);
+        yield* registry.registerRelay("session-a2", "device-a", browserA2.socket);
+        yield* registry.registerRelay("session-b", "device-b", browserB.socket);
+        yield* registry.closeAllForDevice("device-a", "policy_terminated");
       }),
     );
 
@@ -142,16 +142,16 @@ describe("TunnelRegistry", () => {
     expect(browserB.isClosed()).toBe(false);
   });
 
-  test("deregisterDaemon ends every live session on that machine with reason connection_lost", async () => {
+  test("deregisterDaemon ends every live session on that device with reason connection_lost", async () => {
     const daemon = fakeSocket();
     const browser = fakeSocket();
 
     await run(
       Effect.gen(function* () {
         const registry = yield* TunnelRegistry;
-        yield* registry.registerDaemon("machine-1", daemon.socket);
-        yield* registry.registerRelay("session-1", "machine-1", browser.socket);
-        yield* registry.deregisterDaemon("machine-1");
+        yield* registry.registerDaemon("device-1", daemon.socket);
+        yield* registry.registerRelay("session-1", "device-1", browser.socket);
+        yield* registry.deregisterDaemon("device-1");
       }),
     );
 

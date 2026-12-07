@@ -10,7 +10,7 @@
  *
  * The editor is behind `React.lazy`, which is the app's first dynamic import. The console
  * ships as one unsplit bundle today, so without this every page would carry CodeMirror to
- * render a machines table. The load is invisible in practice — it starts while the file is
+ * render a devices table. The load is invisible in practice — it starts while the file is
  * still being read over the tunnel.
  */
 import { Suspense, lazy } from "react";

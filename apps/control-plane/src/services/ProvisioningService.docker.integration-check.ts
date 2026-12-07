@@ -26,7 +26,7 @@ const skipRequested = process.env.SKIP_DOCKER_PROVISIONING_CHECK === "1";
 describe.skipIf(!dockerReachable || skipRequested)(
   "DockerProvisioningService (requires a local Docker daemon)",
   () => {
-    const machineId = `test-${crypto.randomUUID()}`;
+    const deviceId = `test-${crypto.randomUUID()}`;
     const TestLayer = makeDockerProvisioningServiceLive({
       controlPlaneUrl: "http://host.docker.internal:1",
     });
@@ -36,7 +36,7 @@ describe.skipIf(!dockerReachable || skipRequested)(
 
     afterAll(async () => {
       // Best-effort cleanup regardless of test outcome.
-      await Bun.spawn(["docker", "rm", "-f", `cloudable-machine-${machineId}`], {
+      await Bun.spawn(["docker", "rm", "-f", `cloudable-machine-${deviceId}`], {
         stdout: "ignore",
         stderr: "ignore",
       }).exited;
@@ -47,7 +47,7 @@ describe.skipIf(!dockerReachable || skipRequested)(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
           return yield* provisioning.create({
-            machineId,
+            deviceId,
             orgId: "org-1",
             provider: "docker",
             region: null,
@@ -65,19 +65,19 @@ describe.skipIf(!dockerReachable || skipRequested)(
           "docker",
           "ps",
           "--filter",
-          `name=cloudable-machine-${machineId}`,
+          `name=cloudable-machine-${deviceId}`,
           "--format",
           "{{.Names}}",
         ],
         { stdout: "pipe" },
       ).stdout;
       const psOutput = await new Response(ps).text();
-      expect(psOutput.trim()).toBe(`cloudable-machine-${machineId}`);
+      expect(psOutput.trim()).toBe(`cloudable-machine-${deviceId}`);
 
       const reconciled = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          return yield* provisioning.reconcile(machineId, "docker", null);
+          return yield* provisioning.reconcile(deviceId, "docker", null);
         }),
       );
       expect(reconciled.state).toBe("running");
@@ -86,7 +86,7 @@ describe.skipIf(!dockerReachable || skipRequested)(
       const archived = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;
-          return yield* provisioning.archive(machineId, "docker", null);
+          return yield* provisioning.archive(deviceId, "docker", null);
         }),
       );
       expect(archived.state).toBe("archived");
@@ -98,7 +98,7 @@ describe.skipIf(!dockerReachable || skipRequested)(
             "ps",
             "-a",
             "--filter",
-            `name=cloudable-machine-${machineId}`,
+            `name=cloudable-machine-${deviceId}`,
             "--format",
             "{{.Names}}",
           ],
@@ -116,7 +116,7 @@ describe.skipIf(!dockerReachable || skipRequested)(
       // wait somewhere less obvious and duplicate the image definition.
     }, 600_000);
 
-    test("reconcile on an unknown machine fails with not_found", async () => {
+    test("reconcile on an unknown device fails with not_found", async () => {
       const result = await run(
         Effect.gen(function* () {
           const provisioning = yield* ProvisioningServiceTag;

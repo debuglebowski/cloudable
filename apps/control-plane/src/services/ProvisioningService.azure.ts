@@ -1,15 +1,15 @@
 // Real Azure ProvisioningService — self-hosted mode only (docs/cloud-auth.md:
 // "fully managed mode uses a managed identity in Cloudable's own tenant ...
-// same provisioning-layer code path"). This control plane manages machines
+// same provisioning-layer code path"). This control plane manages devices
 // in its OWN tenant/subscription via its own identity — never a customer's,
 // never federation. The federated/BYOC credential exchange
 // (docs/cloud-auth.md's OIDC token-mint flow) is not implemented by this
-// adapter: `MachineDescriptor.orgId` is accepted (the port interface
+// adapter: `DeviceDescriptor.orgId` is accepted (the port interface
 // requires it, and it's used to tag resources) but never consulted to pick
 // a credential. There is only ever one credential here.
 //
 // Network shell (VNet/subnet/NSG) and RBAC are Terraform's job
-// (infra/terraform/control-plane/main.tf's `enable_self_managed_machines`
+// (infra/terraform/control-plane/main.tf's `enable_self_managed_devices`
 // resources) — this adapter only ever creates VMs/disks/private NICs
 // that join a subnet Terraform already created and locked down (no inbound
 // — invariant 7). It never creates or modifies a VNet, subnet, or NSG
@@ -19,14 +19,14 @@ import { ComputeManagementClient } from "@azure/arm-compute";
 import type { NetworkInterface } from "@azure/arm-network";
 import { NetworkManagementClient } from "@azure/arm-network";
 import { DefaultAzureCredential } from "@azure/identity";
-import { MACHINE_OS_USER } from "@cloudable/contracts";
+import { DEVICE_OS_USER } from "@cloudable/contracts";
 import { Effect, Layer } from "effect";
 import { config } from "../config";
 import {
   type CapturedDisk,
   type ComputeMetrics,
-  type MachineDescriptor,
-  type MachineStatus,
+  type DeviceDescriptor,
+  type DeviceStatus,
   type MalwareProtection,
   ProvisioningError,
   type ProvisioningService,
@@ -50,7 +50,7 @@ const DATA_DISK_LUN = 0;
  * hand-maintained map doubles as that catalog rather than drifting from it. */
 // `architecture` is the image's real requirement, not decoration -- it's
 // what `CloudCatalogService.ts`'s size sync filters against, and what
-// `MachineService.create`/the Add Machine form compare a chosen size's own
+// `DeviceService.create`/the Add Device form compare a chosen size's own
 // architecture capability to. Both entries confirmed Gen2 x64 this session:
 // 22.04's own sku is literally "22_04-lts-gen2"; 24.04's `ubuntu-24_04-lts`
 // offer has no Gen1 counterpart at all (Canonical stopped publishing one).
@@ -78,7 +78,7 @@ export function imageReferenceFor(image: string | undefined) {
 /** Azure VM names allow alphanumerics/underscores/periods/hyphens, but the
  * charset shared by every resource type `namesFor` produces (VM/NIC/PIP all
  * allow it, disks additionally forbid periods) is alphanumerics + hyphens —
- * so that's all this ever emits, regardless of the machine's real name. */
+ * so that's all this ever emits, regardless of the device's real name. */
 const MAX_SLUG_LENGTH = 32;
 
 function slugify(name: string): string {
@@ -90,14 +90,14 @@ function slugify(name: string): string {
     .replace(/-+$/g, "");
 }
 
-/** Azure-name-safe resource names derived from machineId (and, when given, a
- * human-readable prefix from the machine's own name) — archive/reconcile/
- * reimage never need to persist anything extra to find a machine's
+/** Azure-name-safe resource names derived from deviceId (and, when given, a
+ * human-readable prefix from the device's own name) — archive/reconcile/
+ * reimage never need to persist anything extra to find a device's
  * resources back, same convention as ProvisioningService.docker.ts's
- * `containerName(machineId)`.
+ * `containerName(deviceId)`.
  *
  * `name` is optional and, when present, sanitized and capped at
- * `MAX_SLUG_LENGTH` — only 12 of the machineId's 32 hex characters are used
+ * `MAX_SLUG_LENGTH` — only 12 of the deviceId's 32 hex characters are used
  * alongside it (still ~2.8×10¹⁴ combinations against this deployment's one
  * shared resource group, astronomically collision-safe at any real scale)
  * to leave headroom under the tightest real Azure limit, the VM resource
@@ -106,8 +106,8 @@ function slugify(name: string): string {
  * Falls back to the exact previous id-only scheme when `name` is absent or
  * sanitizes to nothing (e.g. a name that's only non-ASCII/punctuation) —
  * still just as collision-safe, since that path keeps the full id. */
-export function namesFor(machineId: string, name?: string) {
-  const compactId = machineId.replace(/-/g, "");
+export function namesFor(deviceId: string, name?: string) {
+  const compactId = deviceId.replace(/-/g, "");
   const slug = name ? slugify(name) : "";
   const base = slug ? `cldm-${slug}-${compactId.slice(0, 12)}` : `cldm${compactId}`;
   return namesForBase(base);
@@ -117,7 +117,7 @@ export function namesFor(machineId: string, name?: string) {
  * out so a `base` recovered from an *existing* resource (via
  * `parseVmNameFromResourceId`, or a tag-based lookup) produces the exact same
  * NIC/PIP/disk names `namesFor` would have, without re-deriving `base` itself
- * from `(machineId, name)` and risking a mismatch. */
+ * from `(deviceId, name)` and risking a mismatch. */
 function namesForBase(base: string) {
   return {
     vm: base,
@@ -132,7 +132,7 @@ function namesForBase(base: string) {
 /** Extracts a VM's resource name from its full ARM resource id
  * (`.../providers/Microsoft.Compute/virtualMachines/<name>`), or `null` if
  * `id` isn't shaped like one. Used by `resolveVmNames` to recover the exact
- * name `create()` minted, instead of ever re-guessing it from `(machineId,
+ * name `create()` minted, instead of ever re-guessing it from `(deviceId,
  * name)` again. */
 export function parseVmNameFromResourceId(id: string): string | null {
   const match = /\/virtualMachines\/([^/]+)$/i.exec(id);
@@ -143,7 +143,7 @@ export function parseVmNameFromResourceId(id: string): string | null {
  * (`.../providers/Microsoft.Compute/snapshots/<name>`), but the SDK's snapshot operations
  * are addressed by resource-group + NAME. Parsed rather than re-derived, for the reason
  * `snapshotOf` records: the name embeds a slice of the snapshot row's id and is not
- * reconstructible from the machine alone. */
+ * reconstructible from the device alone. */
 export function parseSnapshotNameFromResourceId(id: string): string | null {
   const match = /\/snapshots\/([^/]+)$/i.exec(id);
   return match ? (match[1] ?? null) : null;
@@ -152,12 +152,12 @@ export function parseSnapshotNameFromResourceId(id: string): string | null {
 /**
  * Resolves the resource names for an *existing* VM — used by
  * `archive`/`reconcile`/`restart`/`reimage`, every method that looks up a
- * machine that (unlike `create`) already exists, instead of minting one.
+ * device that (unlike `create`) already exists, instead of minting one.
  *
- * The whole point: never re-derive a name from `(machineId, name)` at a
+ * The whole point: never re-derive a name from `(deviceId, name)` at a
  * lookup site again. Two call sites already forgot to pass `name` at all
- * (`reconcile-machine.ts`, `domain/archive/archive.ts`) — one left the
- * reconcile loop permanently unable to promote any named Azure machine out
+ * (`reconcile-device.ts`, `domain/archive/archive.ts`) — one left the
+ * reconcile loop permanently unable to promote any named Azure device out
  * of "provisioning", the other silently abandoned a live VM while marking it
  * archived. A wrong guess doesn't just risk being wrong; it's indistinguishable
  * from "the resource is genuinely gone" (both 404), which is actively
@@ -170,14 +170,14 @@ export function parseSnapshotNameFromResourceId(id: string): string | null {
  * - If `externalId` is `null` (a row that predates this change, or one whose
  *   `create()` call somehow didn't persist it) — or the direct lookup 404s —
  *   self-heal: every VM is tagged `cloudable-machine-id` at creation (see
- *   `create`'s own `tags`), so list VMs in the machines resource group once
- *   and find the one carrying this machine's id. Exact and unambiguous, no
+ *   `create`'s own `tags`), so list VMs in the devices resource group once
+ *   and find the one carrying this device's id. Exact and unambiguous, no
  *   guessing, and it only runs on this cold/broken path — never in steady
- *   state, so it adds no per-pass ARM load for already-healthy machines.
+ *   state, so it adds no per-pass ARM load for already-healthy devices.
  * - Either way, returns the resolved names *and* the VM's real resource id,
  *   so a caller can report the corrected `externalId` back — every reconcile
  *   pass's `persistReconcileResult` already writes `externalResourceId` from
- *   `MachineStatus.externalId`, so a self-healed row fixes itself permanently
+ *   `DeviceStatus.externalId`, so a self-healed row fixes itself permanently
  *   in the DB on its very first successful pass.
  * - If neither the direct lookup nor the tag search find anything, this
  *   fails with a real `not_found` — now a trustworthy signal (genuinely no
@@ -186,7 +186,7 @@ export function parseSnapshotNameFromResourceId(id: string): string | null {
 const resolveVmNames = (
   clients: ArmClients,
   rg: string,
-  machineId: string,
+  deviceId: string,
   externalId: string | null,
 ): Effect.Effect<
   { names: ReturnType<typeof namesForBase>; resourceId: string },
@@ -212,7 +212,7 @@ const resolveVmNames = (
     // HTTP call) is what needs wrapping, not the call that creates it.
     const found = yield* runArm(async () => {
       for await (const vm of clients.compute.virtualMachines.list(rg)) {
-        if (vm.tags?.["cloudable-machine-id"] === machineId && vm.name) return vm;
+        if (vm.tags?.["cloudable-machine-id"] === deviceId && vm.name) return vm;
       }
       return null;
     });
@@ -223,7 +223,7 @@ const resolveVmNames = (
     return yield* Effect.fail(
       new ProvisioningError({
         reason: "not_found",
-        cause: `no VM found for machine ${machineId} (tried externalId=${externalId ?? "null"}, tag search)`,
+        cause: `no VM found for device ${deviceId} (tried externalId=${externalId ?? "null"}, tag search)`,
       }),
     );
   });
@@ -236,7 +236,7 @@ const resolveVmNames = (
  * OS disk while the data disk was formatted, mounted at `/mnt/cloudable-data`, and
  * written to by nothing at all — one reference, repo-wide. So an upgrade destroyed the
  * work and carefully preserved an empty volume. Observed in production: the
- * `machine.reimaged` of 2026-09-14 took a machine's home with it.
+ * `device.reimaged` of 2026-09-14 took a device's home with it.
  *
  * This runs at cloud-init's `scripts-user` (final stage), strictly after `users-groups`
  * (init stage) — so `cloudable` and `/home/cloudable` already exist, created by Azure
@@ -254,11 +254,11 @@ const resolveVmNames = (
  *                again. The disk wins; the skel home is moved aside, never merged.
  *
  * Exported separately from `cloudInitFor` so the tests can assert against it directly,
- * and so the one-off migration runbook for machines provisioned before this landed
+ * and so the one-off migration runbook for devices provisioned before this landed
  * (`docs/lifecycle.md`) quotes one source of truth instead of drifting from it.
  */
 export function homeVolumeSection(dataDiskLun: number): string {
-  return `OS_USER=${MACHINE_OS_USER}
+  return `OS_USER=${DEVICE_OS_USER}
 DISK_LINK=/dev/disk/azure/scsi1/lun${dataDiskLun}
 STAGE=/run/cloudable-disk
 MARKER=.cloudable-home-volume
@@ -345,12 +345,12 @@ setup_home_volume() {
   # waiting and the tunnel daemon could su into an unmounted /home.
   # RequiresMountsFor=/home on that unit is what closes the race. nofail stays because
   # a required mount that fails takes local-fs.target with it into emergency mode, and
-  # there is no way back into one of these machines: no inbound access by design
+  # there is no way back into one of these devices: no inbound access by design
   # (invariant 7), and the serial console wants an admin password that
   # throwawayAdminPassword() deliberately discards.
   #
   # Rewritten rather than appended: scripts-user re-runs whenever the instance id
-  # changes, not only on a new machine, and the migration runbook writes this same line.
+  # changes, not only on a new device, and the migration runbook writes this same line.
   DISK_UUID=$(blkid -s UUID -o value "$DEVICE")
   if grep -qs "^[^#].*[[:space:]]/home[[:space:]]" /etc/fstab; then
     grep -v "^[^#].*[[:space:]]/home[[:space:]]" /etc/fstab > /etc/fstab.new || true
@@ -359,10 +359,10 @@ setup_home_volume() {
   echo "UUID=$DISK_UUID /home ext4 defaults,nofail,x-systemd.device-timeout=30s 0 2" >> /etc/fstab
 
   # "mount /home", not "mount $DEVICE /home", deliberately: it resolves through the line
-  # just written, so a bad fstab entry fails here and now on a machine with nothing to
-  # lose, instead of at the next reboot on a machine with a year of work on it. Under
+  # just written, so a bad fstab entry fails here and now on a device with nothing to
+  # lose, instead of at the next reboot on a device with a year of work on it. Under
   # set -euo pipefail that abort happens before a single systemd unit is installed, so
-  # the machine never comes up half-configured.
+  # the device never comes up half-configured.
   mount /home
 
   if [ "$SEEDED" = no ]; then
@@ -393,7 +393,7 @@ setup_home_volume() {
 }
 
 # Skip the whole thing if a previous run already did it: cloud-init re-runs scripts-user
-# whenever the instance id changes, not only on a new machine.
+# whenever the instance id changes, not only on a new device.
 if mountpoint -q /home; then
   echo "cloudable: /home is already a mount point, leaving it alone"
 else
@@ -406,7 +406,7 @@ fi`;
  * join-token adapters (docker/fake), the agent gets its own attestation
  * credential locally, from Azure IMDS, once it's running — nothing for the
  * control plane to hand it here. */
-export function cloudInitFor(desc: MachineDescriptor, dataDiskLun: number): string {
+export function cloudInitFor(desc: DeviceDescriptor, dataDiskLun: number): string {
   const packages = (desc.packages ?? []).join(" ");
   const script = `#!/bin/bash
 set -euo pipefail
@@ -462,7 +462,7 @@ StartLimitIntervalSec=0
 # orders this unit after it, which is precisely the ordering nofail in /etc/fstab does
 # not provide.
 # Deliberately NOT on cloudable-agent.service: if the disk is genuinely missing the
-# agent must still come up and report, or a broken /home would also make the machine
+# agent must still come up and report, or a broken /home would also make the device
 # invisible to the control plane and un-remediable by reimage.
 RequiresMountsFor=/home
 
@@ -503,18 +503,18 @@ let cached: ArmClients | null = null;
  * eagerly at module load would run even when a different adapter is
  * selected (`ProvisioningService.switchable.ts` constructs every adapter's
  * layer up front, regardless of which one dispatch actually uses), and
- * `config.azureSubscriptionId`/`azureMachinesSubnetId` are `null` unless
+ * `config.azureSubscriptionId`/`azureDevicesSubnetId` are `null` unless
  * this adapter is actually configured. Fails closed, per-call, instead. */
 const getClients = (): Effect.Effect<ArmClients, ProvisioningError> =>
   Effect.gen(function* () {
     if (cached) return cached;
-    const { azureSubscriptionId: subscriptionId, azureMachinesSubnetId: subnetId } = config;
+    const { azureSubscriptionId: subscriptionId, azureDevicesSubnetId: subnetId } = config;
     if (!subscriptionId || !subnetId) {
       return yield* Effect.fail(
         new ProvisioningError({
           reason: "provider_error",
           cause:
-            "AZURE_SUBSCRIPTION_ID / AZURE_MACHINES_SUBNET_ID not configured — see infra/terraform/control-plane's machines_subnet_id output",
+            "AZURE_SUBSCRIPTION_ID / AZURE_MACHINES_SUBNET_ID not configured — see infra/terraform/control-plane's devices_subnet_id output",
         }),
       );
     }
@@ -533,13 +533,13 @@ const getClients = (): Effect.Effect<ArmClients, ProvisioningError> =>
  * Azure reports a VM's power state as `PowerState/<x>` in its instance view, or omits
  * it entirely while the VM is still being built or has failed provisioning.
  *
- * A machine that is off is `stopped`, not an error. Reporting every non-running state
- * as `error` is what made a merely deallocated machine show up in the console as
+ * A device that is off is `stopped`, not an error. Reporting every non-running state
+ * as `error` is what made a merely deallocated device show up in the console as
  * "Error — provider reconcile reported state error", which is both wrong and alarming.
- * Transitional states report `provisioning`: the machine is mid-move, and the next
+ * Transitional states report `provisioning`: the device is mid-move, and the next
  * reconcile pass a minute later sees where it landed.
  */
-export function machineStateForPowerState(powerState: string | undefined): MachineStatus["state"] {
+export function deviceStateForPowerState(powerState: string | undefined): DeviceStatus["state"] {
   switch (powerState) {
     case "PowerState/running":
       return "running";
@@ -578,8 +578,8 @@ const runArm = <A>(op: () => Promise<A>): Effect.Effect<A, ProvisioningError> =>
  *
  * Without this, a single mid-sequence 404 propagated out of `archive`, and
  * `domain/archive/archive.ts` reads any `not_found` from this port as "no live infra
- * for this machine" and marks the machine archived. Observed in production on
- * 2026-09-12: a machine whose VM was deleted and snapshotted reported a successful
+ * for this device" and marks the device archived. Observed in production on
+ * 2026-09-12: a device whose VM was deleted and snapshotted reported a successful
  * archive while its OS disk, data disk, NIC and public IP stayed alive and billing.
  * Only `resolveVmNames` should be able to produce that "nothing exists" signal.
  */
@@ -598,13 +598,13 @@ const tolerateAlreadyGone = <A>(
  * returned, or reused, and the NSG Terraform attaches to the subnet
  * (infra/terraform/control-plane/main.tf) denies ALL inbound traffic
  * regardless — including port 22 — so nothing can ever attempt to use it.
- * Real access to a machine is exclusively via the tunnel daemon + SSH CA
+ * Real access to a device is exclusively via the tunnel daemon + SSH CA
  * (docs/access.md), never this.
  *
  * A single `crypto.randomUUID()`, not two: `"Cldm-" + uuid + "-" + uuid` is
  * 5 + 36 + 1 + 36 = 78 characters, over Azure's own 72-character maximum for
  * a Linux VM admin password — confirmed live, this failed VM creation on
- * every real Azure machine that got far enough in Azure's validation
+ * every real Azure device that got far enough in Azure's validation
  * pipeline to reach the password field (masked until now by this session's
  * other fixes, which were rejecting most requests earlier — on SKU/region
  * compatibility — before ever reaching this check) with `provider_error: The
@@ -626,7 +626,7 @@ export const createNetworking = (
   names: ReturnType<typeof namesFor>,
 ): Effect.Effect<NetworkInterface, ProvisioningError> =>
   // Outbound connectivity belongs to the configured subnet. Never attach a public IP
-  // as an implicit egress fallback. Keep legacy PIP names/deletes for older machines.
+  // as an implicit egress fallback. Keep legacy PIP names/deletes for older devices.
   runArm(() =>
     clients.network.networkInterfaces.beginCreateOrUpdateAndWait(resourceGroup, names.nic, {
       location,
@@ -644,7 +644,7 @@ export const createNetworking = (
  * size and location a disk copied from it will need.
  *
  * Always called BEFORE anything is created or destroyed. A restore that discovers its
- * source is gone half-way through has already deleted the machine it was restoring, and
+ * source is gone half-way through has already deleted the device it was restoring, and
  * `capturedDisks[].sizeBytes` is the provisioned size recorded at capture time, which
  * nothing re-checks against the object itself.
  */
@@ -663,7 +663,7 @@ const readSnapshotSource = (
       );
     }
     const found = yield* runArm(() =>
-      clients.compute.snapshots.get(config.azureMachinesResourceGroup, name),
+      clients.compute.snapshots.get(config.azureDevicesResourceGroup, name),
     );
     if (!found.id) {
       return yield* Effect.fail(
@@ -678,7 +678,7 @@ const readSnapshotSource = (
   });
 
 /**
- * The machine's persistent disk, at the canonical `${base}-data` name.
+ * The device's persistent disk, at the canonical `${base}-data` name.
  *
  * `sourceSnapshot`, when given, makes this a COPY of a snapshot's data disk instead of an
  * empty volume — the same `createOption: "Copy"` shape `snapshotOf` uses in the other
@@ -704,9 +704,9 @@ const createDataDisk = (
     clients.compute.disks.beginCreateOrUpdateAndWait(resourceGroup, names.dataDisk, {
       location,
       // A snapshot can be larger than this build's default — `DATA_DISK_SIZE_GB` is what
-      // new machines get, not a ceiling, and a disk cannot be created smaller than the
+      // new devices get, not a ceiling, and a disk cannot be created smaller than the
       // snapshot it copies. Taking the max rather than the snapshot's size alone keeps a
-      // restored machine from silently shrinking below what a fresh one would have.
+      // restored device from silently shrinking below what a fresh one would have.
       diskSizeGB: sourceSnapshot
         ? Math.max(DATA_DISK_SIZE_GB, Math.ceil(sourceSnapshot.sizeBytes / 1024 ** 3))
         : DATA_DISK_SIZE_GB,
@@ -753,7 +753,7 @@ export function defenderExtensionFor(location: string, vmResourceId: string) {
 }
 
 /** No-op unless the organisation asked for Defender. A failure fails the whole action:
- * an org that chose protection must not end up with an unprotected machine that looks fine. */
+ * an org that chose protection must not end up with an unprotected device that looks fine. */
 export const installProtectionIfRequested = (
   clients: ArmClients,
   resourceGroup: string,
@@ -792,13 +792,13 @@ const dataDiskIdFor = (
  * disk are created before the VM, so a VM creation that fails — a rejected SKU, an
  * over-long admin password, a region without capacity — used to leave all three behind
  * permanently, billing, with nothing in the system that would ever clean them up. Four
- * machines' worth were found orphaned in production on 2026-09-13.
+ * devices' worth were found orphaned in production on 2026-09-13.
  *
  * Best-effort by construction: every delete swallows its own failure, because this runs
  * while an error is already on its way to the caller and must never replace it with a
  * second one. Safe to run against resources that were never created — `create` is only
- * called for a machine with no live infrastructure (see `reconcile-machine.ts`), and
- * every name here is derived from that machine's own id.
+ * called for a device with no live infrastructure (see `reconcile-device.ts`), and
+ * every name here is derived from that device's own id.
  */
 const rollbackPartialCreate = (
   clients: ArmClients,
@@ -820,7 +820,7 @@ const rollbackPartialCreate = (
 
 /**
  * Point-in-time copy of one disk, named after it. A snapshot's location must match its
- * source disk's, so it is read off the disk rather than assumed to match the machine's
+ * source disk's, so it is read off the disk rather than assumed to match the device's
  * own region.
  *
  * Returns the id and real size Azure reports back. This used to discard the result
@@ -838,8 +838,8 @@ const snapshotOf = (
     // The row id's first 8 hex characters, not the bare `<disk>-snap` this used to be:
     // that name is identical for every snapshot of a given disk, so the second one
     // overwrote the first through beginCreateOrUpdate. Eight hex characters keep the
-    // name inside Azure's 80-character limit for even the longest machine name while
-    // making a collision within one machine's snapshots not a practical concern.
+    // name inside Azure's 80-character limit for even the longest device name while
+    // making a collision within one device's snapshots not a practical concern.
     clients.compute.snapshots.beginCreateOrUpdateAndWait(
       rg,
       `${disk.name}-snap-${snapshotId.replaceAll("-", "").slice(0, 8)}`,
@@ -857,7 +857,7 @@ const snapshotOf = (
   );
 
 const service: ProvisioningService = {
-  create: (desc: MachineDescriptor) =>
+  create: (desc: DeviceDescriptor) =>
     Effect.gen(function* () {
       const imageReference = imageReferenceFor(desc.image);
       if (!imageReference) {
@@ -868,10 +868,10 @@ const service: ProvisioningService = {
           }),
         );
       }
-      // `MachineDescriptor.region` is nullable at the port level (docker/fake
-      // have no region concept) — the org/machine-creation layer above
+      // `DeviceDescriptor.region` is nullable at the port level (docker/fake
+      // have no region concept) — the org/device-creation layer above
       // always supplies one for provider "azure" (see
-      // `MachineService.create`'s catalog validation), so this is a
+      // `DeviceService.create`'s catalog validation), so this is a
       // fail-closed sanity check, not the primary enforcement.
       if (!desc.region) {
         return yield* Effect.fail(
@@ -880,19 +880,19 @@ const service: ProvisioningService = {
       }
       const region = desc.region;
       const clients = yield* getClients();
-      const names = namesFor(desc.machineId, desc.name);
-      const tags = { "cloudable-machine-id": desc.machineId, "cloudable-org-id": desc.orgId };
+      const names = namesFor(desc.deviceId, desc.name);
+      const tags = { "cloudable-machine-id": desc.deviceId, "cloudable-org-id": desc.orgId };
 
       // Everything from here on creates real resources, so anything that fails part
       // way through has to take its own leftovers with it — see
       // `rollbackPartialCreate`.
       const nic = yield* createNetworking(
         clients,
-        config.azureMachinesResourceGroup,
+        config.azureDevicesResourceGroup,
         region,
         names,
       );
-      // A restore into a NEW machine differs from an ordinary create in exactly one
+      // A restore into a NEW device differs from an ordinary create in exactly one
       // place: this disk is a copy of a snapshot's rather than an empty volume. The
       // snapshot is read first so its real size is known before anything is built, and so
       // a source that has since been deleted fails here rather than half-way through.
@@ -902,7 +902,7 @@ const service: ProvisioningService = {
 
       const dataDisk = yield* createDataDisk(
         clients,
-        config.azureMachinesResourceGroup,
+        config.azureDevicesResourceGroup,
         region,
         names,
         dataDiskSource,
@@ -910,7 +910,7 @@ const service: ProvisioningService = {
 
       const vm = yield* runArm(() =>
         clients.compute.virtualMachines.beginCreateOrUpdateAndWait(
-          config.azureMachinesResourceGroup,
+          config.azureDevicesResourceGroup,
           names.vm,
           {
             location: region,
@@ -934,7 +934,7 @@ const service: ProvisioningService = {
             },
             osProfile: {
               computerName: names.computerName,
-              adminUsername: MACHINE_OS_USER,
+              adminUsername: DEVICE_OS_USER,
               adminPassword: throwawayAdminPassword(),
               customData: cloudInitFor(desc, DATA_DISK_LUN),
             },
@@ -945,7 +945,7 @@ const service: ProvisioningService = {
 
       yield* installProtectionIfRequested(
         clients,
-        config.azureMachinesResourceGroup,
+        config.azureDevicesResourceGroup,
         names.vm,
         region,
         vm.id,
@@ -953,23 +953,23 @@ const service: ProvisioningService = {
       );
 
       return {
-        machineId: desc.machineId,
+        deviceId: desc.deviceId,
         state: "provisioning",
         externalId: vm.id ?? null,
         reportedPackages: desc.packages ?? [],
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }).pipe(
       // `catchTag` rather than `tapError`: the rollback needs the clients and names,
       // which only exist inside the generator, so it is re-derived here from the
-      // descriptor — the same pure `namesFor(machineId, name)` the body used.
+      // descriptor — the same pure `namesFor(deviceId, name)` the body used.
       Effect.catchTag("ProvisioningError", (error) =>
         Effect.gen(function* () {
           const clients = yield* getClients().pipe(Effect.option);
           if (clients._tag === "Some") {
             yield* rollbackPartialCreate(
               clients.value,
-              config.azureMachinesResourceGroup,
-              namesFor(desc.machineId, desc.name),
+              config.azureDevicesResourceGroup,
+              namesFor(desc.deviceId, desc.name),
             );
           }
           return yield* Effect.fail(error);
@@ -980,12 +980,12 @@ const service: ProvisioningService = {
   snapshot: (desc: SnapshotDescriptor) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names } = yield* resolveVmNames(clients, rg, desc.machineId, desc.externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names } = yield* resolveVmNames(clients, rg, desc.deviceId, desc.externalId);
 
-      // Archive can stop the machine first and gets a quiesced copy for it. An upgrade
-      // cannot — the machine must stay up until `reimage` replaces it — so its
-      // pre-upgrade copy is crash-consistent. Tolerated-already-gone because a machine
+      // Archive can stop the device first and gets a quiesced copy for it. An upgrade
+      // cannot — the device must stay up until `reimage` replaces it — so its
+      // pre-upgrade copy is crash-consistent. Tolerated-already-gone because a device
       // whose VM has vanished is still worth snapshotting the surviving disks of.
       if (desc.quiesce) {
         yield* tolerateAlreadyGone(
@@ -1010,7 +1010,7 @@ const service: ProvisioningService = {
       );
       if (dataDisk) disks.push(yield* snapshotOf(clients, rg, "data", desc.snapshotId, dataDisk));
 
-      // An empty result is returned, not raised. A machine whose disks are already gone
+      // An empty result is returned, not raised. A device whose disks are already gone
       // genuinely has nothing to copy, and the caller records that honestly as a
       // snapshot row with no captured disks rather than inventing one. A disk that
       // exists but cannot be copied is a real ProvisioningError and propagates.
@@ -1035,11 +1035,11 @@ const service: ProvisioningService = {
 
       // `grantAccess` is authorized by `Microsoft.Compute/snapshots/beginGetAccess/action`,
       // which is a DIFFERENT permission from the `disks/beginGetAccess` the archive path
-      // already has. Both live on `azurerm_role_definition.machine_operator` in
+      // already has. Both live on `azurerm_role_definition.device_operator` in
       // `infra/terraform/control-plane/main.tf`; a missing one surfaces here as a plain
       // authorization failure and nowhere in the Activity Log.
       const access = yield* runArm(() =>
-        clients.compute.snapshots.beginGrantAccessAndWait(config.azureMachinesResourceGroup, name, {
+        clients.compute.snapshots.beginGrantAccessAndWait(config.azureDevicesResourceGroup, name, {
           access: "Read",
           durationInSeconds: durationSeconds,
         }),
@@ -1069,7 +1069,7 @@ const service: ProvisioningService = {
       if (!name) return false;
 
       const found = yield* tolerateAlreadyGone(
-        runArm(() => clients.compute.snapshots.get(config.azureMachinesResourceGroup, name)),
+        runArm(() => clients.compute.snapshots.get(config.azureDevicesResourceGroup, name)),
       );
       return found !== null;
     }),
@@ -1097,7 +1097,7 @@ const service: ProvisioningService = {
       // failed must be able to run again without its own earlier success erroring.
       yield* tolerateAlreadyGone(
         runArm(() =>
-          clients.compute.snapshots.beginDeleteAndWait(config.azureMachinesResourceGroup, name),
+          clients.compute.snapshots.beginDeleteAndWait(config.azureDevicesResourceGroup, name),
         ),
       );
     }),
@@ -1115,18 +1115,18 @@ const service: ProvisioningService = {
       yield* tolerateAlreadyGone(
         runArm(() =>
           clients.compute.snapshots.beginRevokeAccessAndWait(
-            config.azureMachinesResourceGroup,
+            config.azureDevicesResourceGroup,
             name,
           ),
         ),
       );
     }),
 
-  archive: (machineId: string, _provider, externalId) =>
+  archive: (deviceId: string, _provider, externalId) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names } = yield* resolveVmNames(clients, rg, deviceId, externalId);
 
       yield* tolerateAlreadyGone(
         runArm(() => clients.compute.virtualMachines.beginDeallocateAndWait(rg, names.vm)),
@@ -1137,7 +1137,7 @@ const service: ProvisioningService = {
       // teardown and whose ids actually get written down. Archiving is teardown only.
       //
       // Ordering note for anyone moving this: the snapshot must come first. If teardown
-      // failed after a successful snapshot you are left with a copy and a live machine,
+      // failed after a successful snapshot you are left with a copy and a live device,
       // which is recoverable; the reverse is not.
 
       // Teardown. Each delete tolerates only its OWN target being gone, and the
@@ -1159,23 +1159,23 @@ const service: ProvisioningService = {
         runArm(() => clients.network.publicIPAddresses.beginDeleteAndWait(rg, names.pip)),
       );
 
-      return { machineId, state: "archived", externalId: null } satisfies MachineStatus;
+      return { deviceId, state: "archived", externalId: null } satisfies DeviceStatus;
     }),
 
-  reconcile: (machineId: string, _provider, externalId) =>
+  reconcile: (deviceId: string, _provider, externalId) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names, resourceId } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names, resourceId } = yield* resolveVmNames(clients, rg, deviceId, externalId);
 
       const view = yield* runArm(() => clients.compute.virtualMachines.instanceView(rg, names.vm));
       const powerState = view.statuses?.find((s) => s.code?.startsWith("PowerState/"))?.code;
 
       return {
-        machineId,
-        state: machineStateForPowerState(powerState),
+        deviceId,
+        state: deviceStateForPowerState(powerState),
         externalId: resourceId,
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }),
 
   reimage: (desc: ReimageDescriptor) =>
@@ -1196,12 +1196,12 @@ const service: ProvisioningService = {
       }
       const region = desc.region;
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      // Reimage keeps the same logical machine's identity — the replacement
+      const rg = config.azureDevicesResourceGroup;
+      // Reimage keeps the same logical device's identity — the replacement
       // VM is created under the exact same names the old one had, resolved
       // the same way `archive`/`reconcile` do (see `resolveVmNames`), not a
       // freshly-minted one.
-      const { names } = yield* resolveVmNames(clients, rg, desc.machineId, desc.externalId);
+      const { names } = yield* resolveVmNames(clients, rg, desc.deviceId, desc.externalId);
 
       // Delete the VM + its OS disk only — NIC, public IP, and (crucially)
       // the data disk survive. "An OS upgrade is: reimage, remount
@@ -1221,7 +1221,7 @@ const service: ProvisioningService = {
       const vm = yield* runArm(() =>
         clients.compute.virtualMachines.beginCreateOrUpdateAndWait(rg, names.vm, {
           location: region,
-          tags: { "cloudable-machine-id": desc.machineId, "cloudable-org-id": desc.orgId },
+          tags: { "cloudable-machine-id": desc.deviceId, "cloudable-org-id": desc.orgId },
           identity: { type: "SystemAssigned" },
           hardwareProfile: { vmSize: desc.sizeSku },
           storageProfile: {
@@ -1241,11 +1241,11 @@ const service: ProvisioningService = {
           },
           osProfile: {
             computerName: names.computerName,
-            adminUsername: MACHINE_OS_USER,
+            adminUsername: DEVICE_OS_USER,
             adminPassword: throwawayAdminPassword(),
             customData: cloudInitFor(
               {
-                machineId: desc.machineId,
+                deviceId: desc.deviceId,
                 orgId: desc.orgId,
                 provider: "azure",
                 region,
@@ -1268,10 +1268,10 @@ const service: ProvisioningService = {
       );
 
       return {
-        machineId: desc.machineId,
+        deviceId: desc.deviceId,
         state: "provisioning",
         externalId: vm.id ?? null,
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }),
 
   restoreDataDisk: (desc) =>
@@ -1292,38 +1292,38 @@ const service: ProvisioningService = {
       }
       const region = desc.region;
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
+      const rg = config.azureDevicesResourceGroup;
 
       // STEP 0, before anything is created or destroyed. If the source is gone, or is in
       // another region (a disk cannot be copied across one), this is where the restore
-      // stops — while the machine it would have replaced is still intact.
+      // stops — while the device it would have replaced is still intact.
       const source = yield* readSnapshotSource(clients, desc.dataDiskSnapshotId);
       if (source.location && source.location.toLowerCase() !== region.toLowerCase()) {
         return yield* Effect.fail(
           new ProvisioningError({
             reason: "provider_error",
-            cause: `snapshot is in ${source.location}, machine is in ${region}; a managed disk cannot be created from a snapshot in another region`,
+            cause: `snapshot is in ${source.location}, device is in ${region}; a managed disk cannot be created from a snapshot in another region`,
           }),
         );
       }
 
-      // Probe, never assume. A live machine resolves; one whose infrastructure `archive`
+      // Probe, never assume. A live device resolves; one whose infrastructure `archive`
       // tore down does not, and falls back to the names `create` would have minted. The
       // caller is deliberately not the thing that decides which — see this method's doc
       // comment on the port.
       const resolved = yield* Effect.either(
-        resolveVmNames(clients, rg, desc.machineId, desc.externalId),
+        resolveVmNames(clients, rg, desc.deviceId, desc.externalId),
       );
       const names =
-        resolved._tag === "Right" ? resolved.right.names : namesFor(desc.machineId, desc.name);
+        resolved._tag === "Right" ? resolved.right.names : namesFor(desc.deviceId, desc.name);
 
       // Teardown. Each step tolerates its own target being already gone, so the same
-      // sequence serves a running machine and an archived one with nothing left.
+      // sequence serves a running device and an archived one with nothing left.
       //
       // The OS disk goes too, and that is not incidental: `/etc/fstab` names the OLD data
       // disk by UUID, and `homeVolumeSection`'s `mountpoint -q /home` guard makes
       // cloud-init skip itself on any boot after the first. Swapping the disk under a
-      // surviving OS would leave a machine that boots, never mounts /home (`nofail`),
+      // surviving OS would leave a device that boots, never mounts /home (`nofail`),
       // never starts the tunnel daemon (`RequiresMountsFor=/home`) — and has no inbound
       // access to repair it. A fresh OS disk is a genuine first boot, so fstab is
       // rewritten for the new disk and its uid/gid are adopted.
@@ -1333,7 +1333,7 @@ const service: ProvisioningService = {
       yield* tolerateAlreadyGone(
         runArm(() => clients.compute.disks.beginDeleteAndWait(rg, names.osDisk)),
       );
-      // Point of no return: the machine's current /home stops existing here. The caller
+      // Point of no return: the device's current /home stops existing here. The caller
       // takes a pre-overwrite snapshot before reaching this, for exactly that reason.
       yield* tolerateAlreadyGone(
         runArm(() => clients.compute.disks.beginDeleteAndWait(rg, names.dataDisk)),
@@ -1342,8 +1342,8 @@ const service: ProvisioningService = {
       const dataDisk = yield* createDataDisk(clients, rg, region, names, source);
 
       // Reuse the NIC and public IP when they survived. Recreating them would move a live
-      // machine to a different address for what was asked to be a data restore; an
-      // archived machine has neither and gets a new private NIC, without a public IP.
+      // device to a different address for what was asked to be a data restore; an
+      // archived device has neither and gets a new private NIC, without a public IP.
       const existingNic = yield* tolerateAlreadyGone(
         runArm(() => clients.network.networkInterfaces.get(rg, names.nic)),
       );
@@ -1352,7 +1352,7 @@ const service: ProvisioningService = {
       const vm = yield* runArm(() =>
         clients.compute.virtualMachines.beginCreateOrUpdateAndWait(rg, names.vm, {
           location: region,
-          tags: { "cloudable-machine-id": desc.machineId, "cloudable-org-id": desc.orgId },
+          tags: { "cloudable-machine-id": desc.deviceId, "cloudable-org-id": desc.orgId },
           identity: { type: "SystemAssigned" },
           hardwareProfile: { vmSize: desc.sizeSku },
           storageProfile: {
@@ -1372,11 +1372,11 @@ const service: ProvisioningService = {
           },
           osProfile: {
             computerName: names.computerName,
-            adminUsername: MACHINE_OS_USER,
+            adminUsername: DEVICE_OS_USER,
             adminPassword: throwawayAdminPassword(),
             customData: cloudInitFor(
               {
-                machineId: desc.machineId,
+                deviceId: desc.deviceId,
                 orgId: desc.orgId,
                 provider: "azure",
                 region,
@@ -1394,7 +1394,7 @@ const service: ProvisioningService = {
 
       // "provisioning", not "running": ARM returns once the deployment exists, not once
       // cloud-init has mounted /home and the agent has attested. The agent's own check-in
-      // promotes it (`MachineDirectory.markVerified`).
+      // promotes it (`DeviceDirectory.markVerified`).
       yield* installProtectionIfRequested(
         clients,
         rg,
@@ -1405,47 +1405,47 @@ const service: ProvisioningService = {
       );
 
       return {
-        machineId: desc.machineId,
+        deviceId: desc.deviceId,
         state: "provisioning",
         externalId: vm.id ?? null,
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }),
 
   /**
    * Reboot in place. The guest OS is asked to shut down and the VM comes back on the same
    * hardware, keeping its disks, NIC, public IP and — the part that matters for this
-   * product — its managed identity, so the agent re-attests as the same machine.
+   * product — its managed identity, so the agent re-attests as the same device.
    *
    * Deliberately `restart`, not `deallocate` + `start`: deallocation releases the compute
-   * and, on a VM with a dynamic public IP, releases the address too, so the machine would
+   * and, on a VM with a dynamic public IP, releases the address too, so the device would
    * come back reachable at a different one. It also bills differently and takes minutes
    * rather than seconds.
    *
    * Every other provider had this and azure did not — it failed with "not implemented"
    * while the console's Restart button, its route, handler, domain logic and
-   * `machine.stopped`/`machine.started` events were all real. On a production deployment
+   * `device.stopped`/`device.started` events were all real. On a production deployment
    * the button could only ever error.
    *
    * A VM that is deallocated cannot be restarted and Azure says so; that error is passed
-   * through rather than translated into a success. `restartMachine` already gates on the
-   * machine being `running`, but that is the control plane's view of the world and this is
+   * through rather than translated into a success. `restartDevice` already gates on the
+   * device being `running`, but that is the control plane's view of the world and this is
    * the provider's, which is the one that decides.
    */
   /**
-   * Deallocate, set the new size, and start again if the machine was running. A VM cannot
+   * Deallocate, set the new size, and start again if the device was running. A VM cannot
    * change size while allocated on hardware that lacks the new one, so deallocating first
    * makes every size in the region reachable. Disks, NIC and managed identity stay, so the
-   * agent re-attests as the same machine. Machines have no public IP to lose
+   * agent re-attests as the same device. Devices have no public IP to lose
    * (provisioned without one).
    *
    * If setting the size fails, the VM is started again on its old size before the error is
-   * returned: a refused resize must not leave a running machine switched off.
+   * returned: a refused resize must not leave a running device switched off.
    */
-  resize: ({ machineId, externalId, sizeSku, wasRunning }) =>
+  resize: ({ deviceId, externalId, sizeSku, wasRunning }) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names, resourceId } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names, resourceId } = yield* resolveVmNames(clients, rg, deviceId, externalId);
 
       yield* runArm(() => clients.compute.virtualMachines.beginDeallocateAndWait(rg, names.vm));
       const updated = yield* runArm(() =>
@@ -1465,10 +1465,10 @@ const service: ProvisioningService = {
         yield* runArm(() => clients.compute.virtualMachines.beginStartAndWait(rg, names.vm));
       }
       return {
-        machineId,
+        deviceId,
         state: wasRunning ? "running" : "stopped",
         externalId: updated.id ?? resourceId,
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }),
 
   /**
@@ -1476,29 +1476,29 @@ const service: ProvisioningService = {
    * off still holds its hardware and is billed for it. Deallocating an already deallocated VM
    * succeeds, so a repeated stop is harmless.
    */
-  stop: ({ machineId, externalId }) =>
+  stop: ({ deviceId, externalId }) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names, resourceId } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names, resourceId } = yield* resolveVmNames(clients, rg, deviceId, externalId);
       yield* runArm(() => clients.compute.virtualMachines.beginDeallocateAndWait(rg, names.vm));
-      return { machineId, state: "stopped", externalId: resourceId } satisfies MachineStatus;
+      return { deviceId, state: "stopped", externalId: resourceId } satisfies DeviceStatus;
     }),
 
   /** Start a deallocated VM, the same call `resize` makes last. Disks, NIC and managed
-   * identity are the ones it stopped with, so the agent re-attests as the same machine. */
-  start: ({ machineId, externalId }) =>
+   * identity are the ones it stopped with, so the agent re-attests as the same device. */
+  start: ({ deviceId, externalId }) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names, resourceId } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names, resourceId } = yield* resolveVmNames(clients, rg, deviceId, externalId);
       yield* runArm(() => clients.compute.virtualMachines.beginStartAndWait(rg, names.vm));
-      return { machineId, state: "running", externalId: resourceId } satisfies MachineStatus;
+      return { deviceId, state: "running", externalId: resourceId } satisfies DeviceStatus;
     }),
 
   /**
    * Hourly CPU use and, on a B-series size, CPU credits, from Azure Monitor, read with the
-   * control plane's own identity (`Microsoft.Insights/metrics/read` on the machines'
+   * control plane's own identity (`Microsoft.Insights/metrics/read` on the devices'
    * resource group). One REST call: neither SDK in use here covers metrics.
    */
   metrics: ({ externalId, hours }) =>
@@ -1536,11 +1536,11 @@ const service: ProvisioningService = {
       return computeMetricsFrom(json);
     }),
 
-  restart: (machineId: string, _provider, externalId) =>
+  restart: (deviceId: string, _provider, externalId) =>
     Effect.gen(function* () {
       const clients = yield* getClients();
-      const rg = config.azureMachinesResourceGroup;
-      const { names, resourceId } = yield* resolveVmNames(clients, rg, machineId, externalId);
+      const rg = config.azureDevicesResourceGroup;
+      const { names, resourceId } = yield* resolveVmNames(clients, rg, deviceId, externalId);
 
       yield* runArm(() => clients.compute.virtualMachines.beginRestartAndWait(rg, names.vm));
 
@@ -1549,10 +1549,10 @@ const service: ProvisioningService = {
       // is what the operation just established, and a second call would only introduce a
       // window where a transitional reading contradicts a reboot that did succeed.
       return {
-        machineId,
+        deviceId,
         state: "running",
         externalId: resourceId,
-      } satisfies MachineStatus;
+      } satisfies DeviceStatus;
     }),
 };
 

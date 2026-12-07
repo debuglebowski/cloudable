@@ -4,7 +4,7 @@
 // People are editable here only while no SCIM source owns them: the API
 // refuses to edit a `scim`-sourced row, and that refusal is surfaced as-is
 // rather than worked around. Offboarding is an approval-gated sequence over
-// every machine the person owns, so it reports per-machine outcomes.
+// every device the person owns, so it reports per-device outcomes.
 // ---------------------------------------------------------------------------
 import { parseArgs, patchable, readSpec, required, requiredFlag } from "./args";
 import { UsageError } from "./errors";
@@ -17,8 +17,8 @@ import { personId } from "./resolve";
 interface OffboardResult {
   approvalId: string;
   status: "approved" | "pending" | "rejected" | "expired";
-  machinesOffboarded: ReadonlyArray<string>;
-  machineFailures: ReadonlyArray<{ machineId: string; reason: string }>;
+  devicesOffboarded: ReadonlyArray<string>;
+  deviceFailures: ReadonlyArray<{ deviceId: string; reason: string }>;
 }
 
 function printPerson(person: PersonWire): void {
@@ -117,7 +117,7 @@ async function setActive(argv: ReadonlyArray<string>, active: boolean): Promise<
   console.log(`${person.email} is now ${person.active ? "active" : "inactive"}.`);
   if (!active) {
     console.log(
-      "Deactivating does not archive their machines. Use `cloudable offboard start` for that.",
+      "Deactivating does not archive their devices. Use `cloudable offboard start` for that.",
     );
   }
 }
@@ -130,15 +130,15 @@ function printOffboard(result: OffboardResult): void {
     ["approval", result.approvalId],
     ["status", result.status],
     [
-      "machines archived",
-      result.machinesOffboarded.length === 0 ? "none" : result.machinesOffboarded.join(", "),
+      "devices archived",
+      result.devicesOffboarded.length === 0 ? "none" : result.devicesOffboarded.join(", "),
     ],
   ]);
-  if (result.machineFailures.length > 0) {
+  if (result.deviceFailures.length > 0) {
     console.log("\nfailed partway:");
     printTable(
-      ["machine", "reason"],
-      result.machineFailures.map((f) => [f.machineId, f.reason]),
+      ["device", "reason"],
+      result.deviceFailures.map((f) => [f.deviceId, f.reason]),
     );
   }
   if (result.status !== "approved") {

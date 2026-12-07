@@ -6,7 +6,7 @@ import type * as React from "react";
 
 import { ACTION_TYPE_LABELS, usePendingApprovalsQuery } from "@/api/approvals";
 import { useAuditTimeline, useControlEvidence } from "@/api/audit";
-import { listMachines, machinesKeys } from "@/api/machines";
+import { listDevices, devicesKeys } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { Freshness } from "@/components/freshness";
 import { PageLoader } from "@/components/page-loader";
@@ -16,11 +16,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useRoleSubject } from "@/lib/role";
 import { cn } from "@/lib/utils";
 
-import { ARCHIVED_MACHINE_STATES, MACHINE_STATE_LABEL } from "./machines/machine-state";
+import { ARCHIVED_DEVICE_STATES, DEVICE_STATE_LABEL } from "./devices/device-state";
 
 /**
  * Org overview — the landing page. Pulls a one-glance summary from each domain
- * (machines, approvals, compliance, people) plus the two things a returning admin
+ * (devices, approvals, compliance, people) plus the two things a returning admin
  * actually wants: what needs a decision right now, and what just happened. Every
  * number here reads from the same hooks/queries the destination page uses, so this
  * never becomes a second source of truth that can drift from the real page.
@@ -29,20 +29,20 @@ export function IndexPage() {
   const subject = useRoleSubject();
   if (!subject) return <PageLoader />;
   // The overview is org-wide (approvals, compliance, people, audit): admins only. Everyone else
-  // lands on their own machines.
-  if (!canAdminister(subject)) return <Navigate to="/machines" />;
+  // lands on their own devices.
+  if (!canAdminister(subject)) return <Navigate to="/devices" />;
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">Cloudable</h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Persistent, governed cloud Linux machines. One per person, provisioned from identity,
+          Persistent, governed cloud Linux devices. One per person, provisioned from identity,
           controlled by policy, evidenced for audit.
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <MachinesStat />
+        <DevicesStat />
         <ApprovalsStat />
         <ComplianceStat />
         <PeopleStat />
@@ -95,17 +95,17 @@ function StatCard({
   );
 }
 
-function MachinesStat() {
-  const { data, isPending } = useQuery({ queryKey: machinesKeys.list(), queryFn: listMachines });
-  const machines = (data ?? []).filter((m) => !ARCHIVED_MACHINE_STATES.has(m.state));
-  const errorCount = machines.filter((m) => m.state === "error").length;
+function DevicesStat() {
+  const { data, isPending } = useQuery({ queryKey: devicesKeys.list(), queryFn: listDevices });
+  const devices = (data ?? []).filter((m) => !ARCHIVED_DEVICE_STATES.has(m.state));
+  const errorCount = devices.filter((m) => m.state === "error").length;
 
   return (
     <StatCard
-      to="/machines"
-      label="Machines"
+      to="/devices"
+      label="Devices"
       isLoading={isPending}
-      value={machines.length}
+      value={devices.length}
       detail={
         errorCount > 0 ? <span className="text-drift">{errorCount} in error</span> : "all healthy"
       }
@@ -173,30 +173,30 @@ function timeUntil(iso: string): { label: string; urgent: boolean } {
 }
 
 /**
- * What a returning admin has to act on right now: machines stuck in error, and
+ * What a returning admin has to act on right now: devices stuck in error, and
  * approvals closest to expiring unactioned. Both link straight to the row that
  * needs the decision rather than just the list page.
  */
 function NeedsAttention() {
-  const { data: machinesData, isPending: machinesPending } = useQuery({
-    queryKey: machinesKeys.list(),
-    queryFn: listMachines,
+  const { data: devicesData, isPending: devicesPending } = useQuery({
+    queryKey: devicesKeys.list(),
+    queryFn: listDevices,
   });
   const { data: approvalsData, isPending: approvalsPending } = usePendingApprovalsQuery();
 
-  const isPending = machinesPending || approvalsPending;
-  const erroredMachines = (machinesData ?? []).filter((m) => m.state === "error");
+  const isPending = devicesPending || approvalsPending;
+  const erroredDevices = (devicesData ?? []).filter((m) => m.state === "error");
   const urgentApprovals = [...(approvalsData ?? [])]
     .sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime())
     .slice(0, 3);
 
-  const itemCount = erroredMachines.length + urgentApprovals.length;
+  const itemCount = erroredDevices.length + urgentApprovals.length;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Needs attention</CardTitle>
-        <CardDescription>Machines in error, and approvals closest to expiring.</CardDescription>
+        <CardDescription>Devices in error, and approvals closest to expiring.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2.5">
         {isPending && <PageLoader size="sm" />}
@@ -208,15 +208,15 @@ function NeedsAttention() {
           </p>
         )}
 
-        {erroredMachines.map((machine) => (
+        {erroredDevices.map((device) => (
           <Link
-            key={machine.id}
-            to="/machines/$machineId"
-            params={{ machineId: machine.id }}
+            key={device.id}
+            to="/devices/$deviceId"
+            params={{ deviceId: device.id }}
             className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm hover:bg-accent"
           >
-            <span className="font-medium">{machine.name}</span>
-            <Badge variant="drift">{MACHINE_STATE_LABEL[machine.state]}</Badge>
+            <span className="font-medium">{device.name}</span>
+            <Badge variant="drift">{DEVICE_STATE_LABEL[device.state]}</Badge>
           </Link>
         ))}
 

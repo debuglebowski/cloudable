@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { apiGet, apiPost } from "@/lib/api-client";
-import { listMachines } from "./machines";
+import { listDevices } from "./devices";
 import { listPeople } from "./people-directory";
 
 /**
@@ -26,7 +26,7 @@ export type ApprovalActionType =
   | "package_ensure"
   | "approval_settings_change"
   | "apt_repository"
-  | "machine_resize";
+  | "device_resize";
 
 /** What exactly was asked for, for the action types whose target alone does not say it. */
 export type ApprovalPayload =
@@ -52,14 +52,14 @@ export interface Approval {
   requestedByName: string;
   /** Who the request is about, for offboarding. */
   targetPersonId: string | null;
-  /** The owner of the target machine, when there is one and it could be resolved. */
-  targetMachineOwnerId: string | null;
+  /** The owner of the target device, when there is one and it could be resolved. */
+  targetDeviceOwnerId: string | null;
   /** Plain-language line saying what exactly is asked for, or null when the target says it. */
   details: string | null;
   reason: string;
-  /** Human-readable target, e.g. "machine: db-prod-03". Falls back to the raw id
-   * when the target machine can't be resolved (deleted, or missing from the
-   * fetched machine list). */
+  /** Human-readable target, e.g. "device: db-prod-03". Falls back to the raw id
+   * when the target device can't be resolved (deleted, or missing from the
+   * fetched device list). */
   targetLabel: string;
   requiredApprovals: number;
   approvedCount: number;
@@ -76,7 +76,7 @@ export const ACTION_TYPE_LABELS: Record<ApprovalActionType, string> = {
   package_install: "Package install",
   package_ensure: "Package ensure setting",
   apt_repository: "Apt repository",
-  machine_resize: "Machine size",
+  device_resize: "Device size",
   approval_settings_change: "Approval settings change",
 };
 
@@ -94,7 +94,7 @@ export function describePayload(actionType: ApprovalActionType, payload: unknown
     const verb = p.op === "uninstall" ? "Remove" : "Install";
     return `${verb} ${p.packageName}${p.versionPin ? ` (version ${p.versionPin})` : ""}`;
   }
-  if (actionType === "machine_resize" && "toSize" in payload) {
+  if (actionType === "device_resize" && "toSize" in payload) {
     const p = payload as { fromSize: string; toSize: string };
     return `Change size from ${p.fromSize} to ${p.toSize}`;
   }
@@ -112,16 +112,16 @@ export function describePayload(actionType: ApprovalActionType, payload: unknown
   }
   if (actionType === "package_ensure" && "edit" in payload) {
     const p = payload as {
-      scope: "org" | "profile" | "machine";
+      scope: "org" | "profile" | "device";
       edit: { packageName: string; setting?: string };
     };
     const setting =
       p.edit.setting === "ensure_latest" ? "Ensure latest version" : "Ensure installed";
     const reach =
       p.scope === "org"
-        ? " for every machine"
+        ? " for every device"
         : p.scope === "profile"
-          ? " for every machine on a profile"
+          ? " for every device on a profile"
           : "";
     return `Set ${p.edit.packageName} to ${setting}${reach}`;
   }
@@ -142,20 +142,20 @@ export function describePayload(actionType: ApprovalActionType, payload: unknown
 /**
  * Why the signed-in person may not decide this request, or null when they may. Mirrors the
  * control plane's rules (see `@cloudable/contracts` roles.ts and `ApprovalService.decide`):
- * nobody decides their own request, one about themselves, or one about a machine they own, and
+ * nobody decides their own request, one about themselves, or one about a device they own, and
  * only an approver signs off a change to approval settings. The server still decides.
  */
 export function decisionBlockedReason(
   approval: Pick<
     Approval,
-    "actionType" | "requestedByPersonId" | "targetPersonId" | "targetMachineOwnerId"
+    "actionType" | "requestedByPersonId" | "targetPersonId" | "targetDeviceOwnerId"
   >,
   me: { personId: string; approver: boolean; isAdmin: boolean },
 ): string | null {
   if (!me.approver && !me.isAdmin) return "Only an approver or an admin can decide requests.";
   if (approval.requestedByPersonId === me.personId) return "You asked for this one.";
   if (approval.targetPersonId === me.personId) return "This request is about you.";
-  if (approval.targetMachineOwnerId === me.personId) return "This request is about your machine.";
+  if (approval.targetDeviceOwnerId === me.personId) return "This request is about your device.";
   if (approval.actionType === "approval_settings_change" && !me.approver) {
     return "Only an approver can sign off a change to approval settings.";
   }
@@ -189,16 +189,16 @@ interface ApprovalResourceWire {
 }
 
 async function toApproval(wire: ApprovalResourceWire): Promise<Approval> {
-  const [people, machines] = await Promise.all([listPeople(), listMachines()]);
+  const [people, devices] = await Promise.all([listPeople(), listDevices()]);
   const requester = people.find((p) => p.id === wire.requestedByPersonId);
-  const machine = wire.targetMachineId
-    ? machines.find((m) => m.id === wire.targetMachineId)
+  const device = wire.targetMachineId
+    ? devices.find((m) => m.id === wire.targetMachineId)
     : undefined;
   const targetPerson = wire.targetPersonId
     ? people.find((p) => p.id === wire.targetPersonId)
     : undefined;
   const targetLabel = wire.targetMachineId
-    ? `machine: ${machine?.name ?? wire.targetMachineId}`
+    ? `device: ${device?.name ?? wire.targetMachineId}`
     : wire.targetPersonId
       ? `person: ${targetPerson?.email ?? wire.targetPersonId}`
       : "—";
@@ -210,7 +210,7 @@ async function toApproval(wire: ApprovalResourceWire): Promise<Approval> {
     requestedByPersonId: wire.requestedByPersonId,
     requestedByName: requester?.email ?? wire.requestedByPersonId,
     targetPersonId: wire.targetPersonId,
-    targetMachineOwnerId: machine?.ownerPersonId ?? null,
+    targetDeviceOwnerId: device?.ownerPersonId ?? null,
     details: describePayload(wire.actionType, wire.payload),
     reason: wire.reason,
     targetLabel,

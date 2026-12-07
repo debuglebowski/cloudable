@@ -1,12 +1,12 @@
-import { machines, restoreRequests, snapshots } from "@cloudable/schema";
+import { devices, restoreRequests, snapshots } from "@cloudable/schema";
 import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import type { RestoreMode } from "./approval-escalation";
-import { ArchiveDbError, MachineNotFoundError, SnapshotNotFoundError } from "./errors";
+import { ArchiveDbError, DeviceNotFoundError, SnapshotNotFoundError } from "./errors";
 import type { SnapshotRow } from "./snapshot";
 
-export type MachineRow = typeof machines.$inferSelect;
+export type DeviceRow = typeof devices.$inferSelect;
 
 /** Wraps a raw Drizzle call, translating any thrown/rejected error into `ArchiveDbError`
  * rather than letting the driver's own error type leak into the domain's error channel. */
@@ -23,28 +23,28 @@ export const dbTry = <A>(
   });
 
 // `orgId` is optional and, when passed, scopes the lookup to that org — a
-// machine belonging to a DIFFERENT org resolves to the same
-// `MachineNotFoundError` as one that doesn't exist, same reasoning as
-// `MachineService.fetchMachine`. Optional (not required) because
+// device belonging to a DIFFERENT org resolves to the same
+// `DeviceNotFoundError` as one that doesn't exist, same reasoning as
+// `DeviceService.fetchDevice`. Optional (not required) because
 // `restore.ts`'s `restoreSnapshot()` calls this internally with a
 // signature that's "exact and load-bearing" (see that file) and doesn't
 // itself take an `orgId` — only the HTTP-facing callers in
 // `http/handlers/archive.ts` pass one.
-export const fetchMachine = (machineId: string, orgId?: string) =>
+export const fetchDevice = (deviceId: string, orgId?: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* dbTry(
-      () => db.select().from(machines).where(eq(machines.id, machineId)).limit(1),
-      "fetch_machine",
+      () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      "fetch_device",
     );
-    const machine = rows[0];
-    if (!machine || (orgId !== undefined && machine.orgId !== orgId)) {
-      return yield* Effect.fail(new MachineNotFoundError({ machineId }));
+    const device = rows[0];
+    if (!device || (orgId !== undefined && device.orgId !== orgId)) {
+      return yield* Effect.fail(new DeviceNotFoundError({ deviceId }));
     }
-    return machine;
+    return device;
   });
 
-// Same optional-`orgId` reasoning as `fetchMachine` above.
+// Same optional-`orgId` reasoning as `fetchDevice` above.
 export const fetchSnapshot = (snapshotId: string, orgId?: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -59,11 +59,11 @@ export const fetchSnapshot = (snapshotId: string, orgId?: string) =>
     return snapshot;
   });
 
-/** The most recently created snapshot of `machineId` for a given trigger — used by the
- * HTTP layer to report the snapshot `archiveMachine` just created, since that function's
+/** The most recently created snapshot of `deviceId` for a given trigger — used by the
+ * HTTP layer to report the snapshot `archiveDevice` just created, since that function's
  * own return type is `void` (see `archive.ts`). */
-export const fetchLatestSnapshotForMachine = (
-  machineId: string,
+export const fetchLatestSnapshotForDevice = (
+  deviceId: string,
   trigger: (typeof snapshots.$inferSelect)["trigger"],
 ) =>
   Effect.gen(function* () {
@@ -73,22 +73,22 @@ export const fetchLatestSnapshotForMachine = (
         db
           .select()
           .from(snapshots)
-          .where(and(eq(snapshots.machineId, machineId), eq(snapshots.trigger, trigger)))
+          .where(and(eq(snapshots.deviceId, deviceId), eq(snapshots.trigger, trigger)))
           .orderBy(desc(snapshots.createdAt))
           .limit(1),
-      "fetch_latest_snapshot_for_machine",
+      "fetch_latest_snapshot_for_device",
     );
     const snapshot = rows[0];
     if (!snapshot)
       return yield* Effect.fail(
-        new ArchiveDbError({ reason: `no_${trigger}_snapshot_found_for_machine` }),
+        new ArchiveDbError({ reason: `no_${trigger}_snapshot_found_for_device` }),
       );
     return snapshot;
   });
 
 export interface ListSnapshotsParams {
   orgId: string;
-  /** Only snapshots of machines this person owns. Omitted lists the whole org (admins). */
+  /** Only snapshots of devices this person owns. Omitted lists the whole org (admins). */
   ownerPersonId?: string | undefined;
   cursor?: string | undefined;
   limit?: number | undefined;
@@ -122,7 +122,7 @@ const decodeSnapshotCursor = (cursor: string): SnapshotCursor | null => {
 
 /**
  * Org-scoped, cursor-paginated snapshot list — backs the Archive page
- * ("Archive is separate from Machines... governs retention"), which
+ * ("Archive is separate from Devices... governs retention"), which
  * needs to render every snapshot for an org, not just one by id. Same
  * `createdAt`+`id` composite-cursor pattern as `ApprovalService.list`.
  */
@@ -135,15 +135,15 @@ export const listSnapshotsByOrg = (
     const cursor = params.cursor ? decodeSnapshotCursor(params.cursor) : null;
 
     const conditions = [eq(snapshots.orgId, params.orgId)];
-    // A member's list holds snapshots of the machines they own now, nothing else.
+    // A member's list holds snapshots of the devices they own now, nothing else.
     if (params.ownerPersonId !== undefined) {
       conditions.push(
         inArray(
-          snapshots.machineId,
+          snapshots.deviceId,
           db
-            .select({ id: machines.id })
-            .from(machines)
-            .where(eq(machines.ownerPersonId, params.ownerPersonId)),
+            .select({ id: devices.id })
+            .from(devices)
+            .where(eq(devices.ownerPersonId, params.ownerPersonId)),
         ),
       );
     }
@@ -177,12 +177,12 @@ export const listSnapshotsByOrg = (
 export interface RestoreRequestInput {
   approvalId: string;
   snapshotId: string;
-  targetKind: "new_machine" | "existing_machine";
-  /** Null for a pending new-machine restore — the machine is not created until the
+  targetKind: "new_device" | "existing_device";
+  /** Null for a pending new-device restore — the device is not created until the
    * restore that creates it has been approved. Filled in on resume. */
   targetMachineId: string | null;
   ownerPersonId: string | null;
-  newMachineName: string | null;
+  newDeviceName: string | null;
   confirmDestroysData: boolean;
   mode: RestoreMode;
   confirmSecretBindings: boolean;
@@ -224,12 +224,12 @@ export const findRestoreRequest = (
 /** Idempotency guard for `resumeRestore` — set once `snapshot.restored` has actually
  * been published for this request, so a repeated `sync` call finds `completedAt`
  * already set and returns the prior result instead of publishing a second event. */
-/** `restoredMachineId` is recorded alongside the completion because a new-machine restore
+/** `restoredDeviceId` is recorded alongside the completion because a new-device restore
  * did not know its target when the request was saved — without it the row would never say
  * what the restore actually landed on. */
 export const markRestoreRequestCompleted = (
   approvalId: string,
-  restoredMachineId?: string,
+  restoredDeviceId?: string,
 ): Effect.Effect<void, ArchiveDbError, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -239,7 +239,7 @@ export const markRestoreRequestCompleted = (
           .update(restoreRequests)
           .set({
             completedAt: new Date(),
-            ...(restoredMachineId === undefined ? {} : { targetMachineId: restoredMachineId }),
+            ...(restoredDeviceId === undefined ? {} : { targetMachineId: restoredDeviceId }),
           })
           .where(eq(restoreRequests.approvalId, approvalId)),
       "mark_restore_request_completed",
