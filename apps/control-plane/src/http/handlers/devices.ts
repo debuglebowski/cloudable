@@ -154,10 +154,7 @@ export const DevicesLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
         // Which profile a device is on is configuration, the same as creating it on one.
-        yield* requireAdminUser(
-          currentUser,
-          "Only an admin can move a device to another profile.",
-        );
+        yield* requireAdminUser(currentUser, "Only an admin can move a device to another profile.");
         const deviceService = yield* DeviceService;
         return yield* deviceService
           .setProfile({

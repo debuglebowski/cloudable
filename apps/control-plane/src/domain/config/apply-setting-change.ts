@@ -34,10 +34,10 @@ import {
 } from "../retention/policy";
 import { invalidVulnerabilityScanValue } from "../vulnerability-scan/settings";
 import {
+  DeviceNotFoundError,
   InvalidScopeError,
   InvalidSettingValueError,
   LockedSettingError,
-  DeviceNotFoundError,
   SettingWriteError,
 } from "./errors";
 
@@ -285,8 +285,7 @@ export const applySettingChange = (
     if (input.scopeType === "device") {
       const deviceRows = yield* Effect.tryPromise({
         try: () => db.select().from(devices).where(eq(devices.id, input.scopeId)).limit(1),
-        catch: (cause) =>
-          new SettingWriteError({ message: `looking up device: ${String(cause)}` }),
+        catch: (cause) => new SettingWriteError({ message: `looking up device: ${String(cause)}` }),
       });
       device = deviceRows[0];
       if (!device || device.orgId !== input.orgId) {
@@ -595,14 +594,14 @@ export const applySettingChange = (
 
       if (newlyDisabled.length > 0) {
         const tunnelServer = yield* TunnelServer;
-        const terminate = (targetMachineId: string) =>
+        const terminate = (targetDeviceId: string) =>
           Effect.forEach(
             newlyDisabled,
             (disabled) =>
               tunnelServer
                 .terminateSessionsForDevice({
                   orgId: input.orgId,
-                  deviceId: targetMachineId,
+                  deviceId: targetDeviceId,
                   reason: disabled.reason,
                   methods: [disabled.method],
                 })

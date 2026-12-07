@@ -23,8 +23,8 @@ import {
   type PackageActionOp,
   type PackageSetting,
   createPackageAction,
-  getDevicePackages,
   devicesKeys,
+  getDevicePackages,
   updateDevicePackages,
 } from "@/api/devices";
 import { useOrgPackages } from "@/api/organisation";

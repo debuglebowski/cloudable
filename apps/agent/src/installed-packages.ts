@@ -62,7 +62,7 @@ export interface CommandResult {
 /** Abstracts the one primitive this module needs from the OS — runs a command,
  * returns its stdout and exit code, or `null` when the binary itself can't be
  * found/spawned. Injectable so `listInstalledPackages` can be unit-tested without
- * a real dpkg/rpm system present (this repo's own dev/CI devices have neither). */
+ * a real dpkg/rpm system present (this repo's own dev and CI computers have neither). */
 export interface CommandRunner {
   run(binary: string, args: readonly string[]): Promise<CommandResult | null>;
 }

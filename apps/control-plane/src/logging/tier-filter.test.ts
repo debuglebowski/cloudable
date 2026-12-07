@@ -154,10 +154,7 @@ describe("filterByLoggingTier", () => {
     // ...but this device has its own override raising it to tier 2.
     await seedTier("device", overriddenDevice, 2);
 
-    const result = await run([
-      tier2Event(orgId, overriddenDevice),
-      tier2Event(orgId, plainDevice),
-    ]);
+    const result = await run([tier2Event(orgId, overriddenDevice), tier2Event(orgId, plainDevice)]);
 
     // The overridden device's event survives; the other device in the
     // same org, with no override of its own, still falls back to the org
@@ -176,10 +173,7 @@ describe("filterByLoggingTier", () => {
     // ...but this device overrides down to tier 1, below the tier-2 event's requirement.
     await seedTier("device", overriddenDevice, 1);
 
-    const result = await run([
-      tier2Event(orgId, overriddenDevice),
-      tier2Event(orgId, plainDevice),
-    ]);
+    const result = await run([tier2Event(orgId, overriddenDevice), tier2Event(orgId, plainDevice)]);
 
     expect(result).toHaveLength(1);
     expect(result[0]?.deviceId).toBe(plainDevice);

@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
 import {
   events,
-  integrations,
   devices,
+  integrations,
   orgs,
   people,
   providerCatalogEntries,
@@ -394,12 +394,12 @@ describe("restoreSnapshot — approval escalation floor (requires Postgres)", ()
     );
 
     expect(result.restored).toBe(true);
-    expect(result.targetMachineId).not.toBe(source.id);
+    expect(result.targetDeviceId).not.toBe(source.id);
 
     const [created] = await db
       .select()
       .from(devices)
-      .where(eq(devices.id, result.targetMachineId as string));
+      .where(eq(devices.id, result.targetDeviceId as string));
     expect(created?.ownerPersonId).toBe(owner);
     expect(created?.name).toBe("restored-one");
     // Shape is inherited from the device the snapshot came from — the person is asking

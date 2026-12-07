@@ -1,4 +1,4 @@
-import { certificates, idpRoleMode, devices, people, sessions } from "@cloudable/schema";
+import { certificates, devices, idpRoleMode, people, sessions } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -322,7 +322,7 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
           orgId: currentUser.orgId,
           personId: currentUser.personId,
           idpIdentity: currentUser.email,
-          targetMachineId: payload.targetMachineId,
+          targetDeviceId: payload.targetDeviceId,
           method: payload.method,
         });
         return {

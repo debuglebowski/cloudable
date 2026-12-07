@@ -43,7 +43,7 @@ export interface MintSessionInput {
   orgId: string;
   personId: string;
   idpIdentity: string;
-  targetMachineId: string;
+  targetDeviceId: string;
   method: SessionMethod;
 }
 
@@ -92,8 +92,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
         const now = new Date();
 
         const found = yield* Effect.tryPromise({
-          try: () =>
-            db.select().from(devices).where(eq(devices.id, input.targetMachineId)).limit(1),
+          try: () => db.select().from(devices).where(eq(devices.id, input.targetDeviceId)).limit(1),
           catch: (cause) => new TunnelError({ reason: "lookup_failed", cause }),
         });
         // A device belonging to a DIFFERENT org resolves to the same `device_not_found`
@@ -175,7 +174,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
                 actorType: "person",
                 actorId: input.personId,
                 deviceId: device?.id ?? null,
-                correlationId: input.targetMachineId,
+                correlationId: input.targetDeviceId,
                 schemaVersion: 1,
                 payload: { reason: denialReason, method: input.method },
               },
@@ -187,7 +186,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
 
         const minted = yield* mintSessionToken({
           idpIdentity: input.idpIdentity,
-          targetMachineId: input.targetMachineId,
+          targetDeviceId: input.targetDeviceId,
           targetOsUser: DEVICE_OS_USER,
           method: input.method,
         }).pipe(Effect.mapError((cause) => new TunnelError({ reason: "sign_failed", cause })));
@@ -198,7 +197,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               .insert(sessions)
               .values({
                 orgId: input.orgId,
-                deviceId: input.targetMachineId,
+                deviceId: input.targetDeviceId,
                 personId: input.personId,
                 method: input.method,
                 osUser: DEVICE_OS_USER,
@@ -222,7 +221,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
               orgId: input.orgId,
               actorType: "person",
               actorId: input.personId,
-              deviceId: input.targetMachineId,
+              deviceId: input.targetDeviceId,
               correlationId: sessionId,
               schemaVersion: 1,
               payload: { method: input.method, osUser: DEVICE_OS_USER },
@@ -238,7 +237,7 @@ export class TunnelServer extends Effect.Service<TunnelServer>()("TunnelServer",
         // to the agent. Best-effort and cannot fail this call — if no agent is currently
         // long-polling for this device (or ever connects), the signal is queued for the next
         // one, and the person minting the session simply sees no live tunnel, same as today.
-        yield* tunnelSignal.push(input.targetMachineId, {
+        yield* tunnelSignal.push(input.targetDeviceId, {
           type: "session_waiting",
           sessionId,
         });

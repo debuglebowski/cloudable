@@ -129,7 +129,7 @@ export interface AppConfig {
   readonly azureDevicesResourceGroup: string;
   /**
    * Full ARM resource id of the pre-created subnet
-   * (`infra/terraform/control-plane`'s `devices_subnet_id` output) new
+   * (`infra/terraform/control-plane`'s `machines_subnet_id` output) new
    * devices' NICs join. `ProvisioningService.azure.ts` never creates or
    * modifies the VNet/subnet/NSG itself — see that Terraform module's
    * comment on why the RBAC role grants join-only, not write, access.

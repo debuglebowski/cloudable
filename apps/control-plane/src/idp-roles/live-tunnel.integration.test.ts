@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import * as net from "node:net";
-import { idpRoleMode, devices, orgs, people, sessions } from "@cloudable/schema";
+import { devices, idpRoleMode, orgs, people, sessions } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
 import { BunHttpServer } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
@@ -183,7 +183,7 @@ describe.skipIf(!reachable)(
       const minted = await fetch(`http://127.0.0.1:${port}/api/v1/access/sessions`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ targetMachineId: device.id, method: "terminal" }),
+        body: JSON.stringify({ targetDeviceId: device.id, method: "terminal" }),
       });
       expect(minted.status).toBe(200);
       const { sessionId } = (await minted.json()) as { sessionId: string };

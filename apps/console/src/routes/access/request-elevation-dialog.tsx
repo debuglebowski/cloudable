@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import { type ElevationGrant, useRequestElevation } from "@/api/access";
-import { listDevices, devicesKeys } from "@/api/devices";
+import { devicesKeys, listDevices } from "@/api/devices";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -76,8 +76,8 @@ export function RequestElevationDialog() {
         <DialogHeader>
           <DialogTitle>Request elevation</DialogTitle>
           <DialogDescription>
-            Admin access to a device you don&apos;t own. Granted immediately, on a delay, or
-            denied, depending on this org&apos;s admin-access policy.
+            Admin access to a device you don&apos;t own. Granted immediately, on a delay, or denied,
+            depending on this org&apos;s admin-access policy.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">

@@ -61,9 +61,9 @@ or planned.
 
 **A custom role listing only required actions, assigned to a single dedicated resource group.
 Never Contributor. Never subscription scope.** `infra/terraform/control-plane/main.tf` (when
-`enable_self_managed_devices = true`, the default) creates the resource group, subnet, and
+`enable_self_managed_machines = true`, the default) creates the resource group, subnet, and
 deny-all-inbound NSG the control plane's devices live in, and grants its own managed identity
-the "Cloudable Device Operator" role scoped to just that resource group — read/write/delete/
+the "Cloudable Machine Operator" role scoped to just that resource group — read/write/delete/
 start/stop/restart on a VM plus its disk and NIC, read-only access to the VMs' Azure Monitor
 metrics (CPU use and credits for the device page), with public-IP permissions retained for
 legacy cleanup. Newly created NICs, including during restore, have no public IP. A restore
@@ -78,7 +78,7 @@ gone along with the rest of it, see above.)
 **A second, separate role for catalog sync.** `CloudCatalogService.ts`'s region/size sync
 (`SubscriptionClient.subscriptions.listLocations()`, `ComputeManagementClient.resourceSkus.list()`)
 reads subscription-level resources, which a resource-group-scoped role can never grant regardless
-of which actions it lists. Rather than moving "Cloudable Device Operator" itself to subscription
+of which actions it lists. Rather than moving "Cloudable Machine Operator" itself to subscription
 scope, the same managed identity also gets "Cloudable Catalog Reader" — two read-only actions
 (`Microsoft.Resources/subscriptions/locations/read`, `Microsoft.Compute/skus/read`), assigned at
 subscription scope, nothing else. Keeps the VM-management role exactly as narrow as before.

@@ -38,13 +38,8 @@ export async function cleanupOrgRows(
   await db.delete(events).where(eq(events.orgId, orgId));
   await db.delete(settingValues).where(eq(settingValues.scopeId, orgId));
   // Scan rows reference devices, so they go first.
-  const orgDevices = db
-    .select({ id: devices.id })
-    .from(devices)
-    .where(eq(devices.orgId, orgId));
-  await db
-    .delete(deviceVulnerabilities)
-    .where(inArray(deviceVulnerabilities.deviceId, orgDevices));
+  const orgDevices = db.select({ id: devices.id }).from(devices).where(eq(devices.orgId, orgId));
+  await db.delete(deviceVulnerabilities).where(inArray(deviceVulnerabilities.deviceId, orgDevices));
   await db
     .delete(deviceVulnerabilityScans)
     .where(inArray(deviceVulnerabilityScans.deviceId, orgDevices));

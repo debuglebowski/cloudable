@@ -176,7 +176,7 @@ interface ApprovalResourceWire {
   mode: ApprovalMode;
   status: ApprovalStatus;
   requestedByPersonId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   /** Set only by person-targeted action types (today: `offboarding`). */
   targetPersonId: string | null;
   reason: string;
@@ -191,14 +191,14 @@ interface ApprovalResourceWire {
 async function toApproval(wire: ApprovalResourceWire): Promise<Approval> {
   const [people, devices] = await Promise.all([listPeople(), listDevices()]);
   const requester = people.find((p) => p.id === wire.requestedByPersonId);
-  const device = wire.targetMachineId
-    ? devices.find((m) => m.id === wire.targetMachineId)
+  const device = wire.targetDeviceId
+    ? devices.find((m) => m.id === wire.targetDeviceId)
     : undefined;
   const targetPerson = wire.targetPersonId
     ? people.find((p) => p.id === wire.targetPersonId)
     : undefined;
-  const targetLabel = wire.targetMachineId
-    ? `device: ${device?.name ?? wire.targetMachineId}`
+  const targetLabel = wire.targetDeviceId
+    ? `device: ${device?.name ?? wire.targetDeviceId}`
     : wire.targetPersonId
       ? `person: ${targetPerson?.email ?? wire.targetPersonId}`
       : "—";

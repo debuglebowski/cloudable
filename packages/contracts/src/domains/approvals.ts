@@ -30,7 +30,7 @@ export type ApprovalDecisionValue = "approved" | "rejected";
 export interface CreateApprovalRequest {
   actionType: ApprovalActionType;
   /** Null for actions that do not target a specific device. */
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   /** Required free text — never optional. */
   reason: string;
 }
@@ -50,7 +50,7 @@ export interface ApprovalResource {
   mode: ApprovalMode;
   status: ApprovalStatus;
   requestedByPersonId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   reason: string;
   /** 0 for "none" mode, 1 for "single", 2 for "dual". */
   requiredApprovals: number;

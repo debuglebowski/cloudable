@@ -31,11 +31,11 @@ export const carryOutApproved = (
   switch (approval.actionType) {
     case "package_install": {
       const payload = decodePackageInstallPayload(approval.payload);
-      if (payload._tag === "None" || approval.targetMachineId === null) {
+      if (payload._tag === "None" || approval.targetDeviceId === null) {
         return Effect.logError(`approval ${approval.id}: package_install payload unreadable`);
       }
       return queuePackageAction({
-        deviceId: approval.targetMachineId,
+        deviceId: approval.targetDeviceId,
         orgId: approval.orgId,
         requestedByPersonId: approval.requestedByPersonId,
         payload: payload.value,

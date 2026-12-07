@@ -62,7 +62,7 @@ export const requestApprovalSettingsChange = (input: {
         orgId: input.orgId,
         actionType: "approval_settings_change",
         requestedByPersonId: input.personId,
-        targetMachineId: null,
+        targetDeviceId: null,
         reason: input.reason,
         payload: { approvalModes: changed },
       })

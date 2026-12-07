@@ -9,7 +9,7 @@
 // a credential. There is only ever one credential here.
 //
 // Network shell (VNet/subnet/NSG) and RBAC are Terraform's job
-// (infra/terraform/control-plane/main.tf's `enable_self_managed_devices`
+// (infra/terraform/control-plane/main.tf's `enable_self_managed_machines`
 // resources) — this adapter only ever creates VMs/disks/private NICs
 // that join a subnet Terraform already created and locked down (no inbound
 // — invariant 7). It never creates or modifies a VNet, subnet, or NSG
@@ -514,7 +514,7 @@ const getClients = (): Effect.Effect<ArmClients, ProvisioningError> =>
         new ProvisioningError({
           reason: "provider_error",
           cause:
-            "AZURE_SUBSCRIPTION_ID / AZURE_MACHINES_SUBNET_ID not configured — see infra/terraform/control-plane's devices_subnet_id output",
+            "AZURE_SUBSCRIPTION_ID / AZURE_MACHINES_SUBNET_ID not configured — see infra/terraform/control-plane's machines_subnet_id output",
         }),
       );
     }
@@ -886,12 +886,7 @@ const service: ProvisioningService = {
       // Everything from here on creates real resources, so anything that fails part
       // way through has to take its own leftovers with it — see
       // `rollbackPartialCreate`.
-      const nic = yield* createNetworking(
-        clients,
-        config.azureDevicesResourceGroup,
-        region,
-        names,
-      );
+      const nic = yield* createNetworking(clients, config.azureDevicesResourceGroup, region, names);
       // A restore into a NEW device differs from an ordinary create in exactly one
       // place: this disk is a copy of a snapshot's rather than an empty volume. The
       // snapshot is read first so its real size is known before anything is built, and so
@@ -1035,7 +1030,7 @@ const service: ProvisioningService = {
 
       // `grantAccess` is authorized by `Microsoft.Compute/snapshots/beginGetAccess/action`,
       // which is a DIFFERENT permission from the `disks/beginGetAccess` the archive path
-      // already has. Both live on `azurerm_role_definition.device_operator` in
+      // already has. Both live on `azurerm_role_definition.machine_operator` in
       // `infra/terraform/control-plane/main.tf`; a missing one surfaces here as a plain
       // authorization failure and nowhere in the Activity Log.
       const access = yield* runArm(() =>

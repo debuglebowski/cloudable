@@ -295,10 +295,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       expect(row?.value).toBe(2);
 
       // Inert: the device in the same org is untouched.
-      const [refetchedDevice] = await db
-        .select()
-        .from(devices)
-        .where(eq(devices.id, device.id));
+      const [refetchedDevice] = await db.select().from(devices).where(eq(devices.id, device.id));
       expect(refetchedDevice?.desiredStateVersion).toBe(0);
 
       // Exactly one event, org.setting_changed, with the right payload shape.
@@ -337,10 +334,7 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       expect(result.previous).toBeNull();
       expect(result.current).toBe(3);
 
-      const [refetchedDevice] = await db
-        .select()
-        .from(devices)
-        .where(eq(devices.id, device.id));
+      const [refetchedDevice] = await db.select().from(devices).where(eq(devices.id, device.id));
       expect(refetchedDevice?.desiredStateVersion).toBe(0);
 
       const deviceEvents = await db

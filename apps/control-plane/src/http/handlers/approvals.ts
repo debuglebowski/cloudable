@@ -61,7 +61,7 @@ export const ApprovalsLive = HttpApiBuilder.group(Api, "approvals", (handlers) =
           orgId: currentUser.orgId,
           actionType: payload.actionType,
           requestedByPersonId: currentUser.personId,
-          targetMachineId: payload.targetMachineId,
+          targetDeviceId: payload.targetDeviceId,
           reason: payload.reason,
         });
         return toWire(result);

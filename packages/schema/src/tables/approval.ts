@@ -22,8 +22,8 @@ export const approvals = pgTable("approvals", {
     .notNull()
     .default("pending"),
   requestedByPersonId: uuid("requested_by_person_id").notNull(),
-  targetMachineId: uuid("target_device_id"),
-  // Nullable, like `targetMachineId` — a person-targeted action type (today: only
+  targetDeviceId: uuid("target_device_id"),
+  // Nullable, like `targetDeviceId` — a person-targeted action type (today: only
   // `offboarding`) sets this instead. An approval has at most one real target; both
   // columns existing lets the generic approval object point at either
   // kind without a separate table per target type. Also lets an approver (and the

@@ -47,7 +47,7 @@ export type { SessionMethod } from "@cloudable/session-token";
 
 export interface MintSessionTokenInput {
   idpIdentity: string;
-  targetMachineId: string;
+  targetDeviceId: string;
   targetOsUser: string;
   method: SessionMethod;
 }
@@ -72,6 +72,7 @@ export type { SessionClaims } from "@cloudable/session-token";
 /** What this file SIGNS. Strict on `method` on purpose — see `SessionClaims` above. */
 interface RawClaims {
   idpIdentity: string;
+  // Wire value, kept for deployed tunnel daemons.
   targetMachineId: string;
   targetOsUser: string;
   method: SessionMethod;
@@ -98,7 +99,7 @@ export const mintSessionToken = (
 
     const claims: RawClaims = {
       idpIdentity: input.idpIdentity,
-      targetMachineId: input.targetMachineId,
+      targetMachineId: input.targetDeviceId,
       targetOsUser: input.targetOsUser,
       method: input.method,
       issuedAt: now.toISOString(),

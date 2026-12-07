@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import type { TunnelFrame } from "@cloudable/contracts";
-import { events, elevations, devices, orgs, people, sessions } from "@cloudable/schema";
+import { events, devices, elevations, orgs, people, sessions } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../db/layer";
@@ -112,7 +112,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           });
         }),
@@ -161,7 +161,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           });
         }),
@@ -199,7 +199,7 @@ describe("TunnelRelay (against local dev Postgres)", () => {
               orgId,
               personId: ownerPersonId,
               idpIdentity: "kalle@normain.com",
-              targetMachineId: deviceId,
+              targetDeviceId: deviceId,
               method: "terminal",
             });
           }),

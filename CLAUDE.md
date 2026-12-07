@@ -35,6 +35,8 @@ Never violate these. If one seems wrong, stop and say so — do not work around 
 11. Event type names are a public interface. Additive only, no renaming.
 12. The agent never submits audit events. It reports state; the control plane derives.
 
+One documented exception to #2 and #11: the device rename migration rewrote stored events, `machine.*` types to `device.*`, and recorded that as `org.events_rewritten`. See `docs/spec.md`, "Machine becomes device".
+
 ## Stack
 
 TypeScript + Bun throughout. Control plane: Effect v3, Drizzle, PostgreSQL, BetterAuth. Frontend: React, Vite, TanStack Router + Query, shadcn/ui, Tailwind. Agent and CLI compiled via `bun build --compile`.
@@ -62,7 +64,7 @@ docs/
 
 ## Terminology
 
-`device`, never "workspace". **Compliance checks**, never "tests".
+`device`, never "machine" or "workspace". A cloud machine is a device too. "VM" is fine where it means the Azure resource. A few external names still say machine: agent wire keys, `MACHINE_TOKEN`, `AZURE_MACHINES_*`, the Azure tag, and everything in `infra/` and `.github/`. Leave them; `docs/spec.md`, "Machine becomes device", lists them. **Compliance checks**, never "tests".
 
 ## Docs
 

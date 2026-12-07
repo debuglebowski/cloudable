@@ -18,9 +18,9 @@ import { withBaseProfile } from "../profile/chain";
 import { generateDefaultDeviceName } from "./default-name";
 import { decideEnsureActions, nextEnsureAttemptAt } from "./ensure";
 import {
+  DeviceNotFoundError,
   InvalidCursorError,
   InvalidDeviceRequestError,
-  DeviceNotFoundError,
   type PackageEnsureSettingError,
   PackageLockConflictError,
   ensureSettingError,
@@ -258,10 +258,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
       const profileIds = chainProfileIds(chain);
       if (profileIds.length > 0) {
         conditions.push(
-          and(
-            eq(devicePackages.scopeType, "profile"),
-            inArray(devicePackages.scopeId, profileIds),
-          ),
+          and(eq(devicePackages.scopeType, "profile"), inArray(devicePackages.scopeId, profileIds)),
         );
       }
       return or(...conditions);
@@ -516,8 +513,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
           catch: (cause) => new DeviceServiceError({ reason: "create_failed", cause }),
         });
         const device = rows[0];
-        if (!device)
-          return yield* Effect.fail(new DeviceServiceError({ reason: "create_failed" }));
+        if (!device) return yield* Effect.fail(new DeviceServiceError({ reason: "create_failed" }));
 
         const correlationId = ulid();
         const actorType = input.actorPersonId ? "person" : "system";

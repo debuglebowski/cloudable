@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { listDevices, devicesKeys } from "@/api/devices";
+import { devicesKeys, listDevices } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { OsIcon } from "@/components/os-icon";
 import { PersonAvatar } from "@/components/person-avatar";

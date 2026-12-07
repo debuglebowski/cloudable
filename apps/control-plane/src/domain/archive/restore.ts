@@ -92,7 +92,7 @@ export interface RestoreSnapshotResult {
   snapshotId: string;
   /** `null` only while a new-device restore is still pending approval: the device is
    * deliberately not created until someone has approved creating it. */
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   mode: RestoreMode;
   approvalId: string;
   approvalStatus: "pending" | "approved" | "rejected" | "expired";
@@ -116,7 +116,7 @@ const publishOrDie = <A>(
  * Restores a snapshot under mode-escalating approval. Signature is exact
  * and load-bearing — callers rely on it directly.
  *
- * Validates both that the snapshot exists and that `targetMachineId` refers to a real
+ * Validates both that the snapshot exists and that `targetDeviceId` refers to a real
  * device before requesting approval — an approval should never be requested (and,
  * once `ApprovalService` is real, granted) for a restore whose target doesn't exist.
  *
@@ -132,7 +132,7 @@ const publishOrDie = <A>(
  * configuration — `ProvisioningService` (see `services/ProvisioningService.ts`) has no
  * restore-specific operation in this build, and inventing one is out of this unit's file
  * scope. The mechanical reattachment is desired-state work for the reconciliation loop
- * once `targetMachineId`'s desired state reflects the restored snapshot. Likewise, a
+ * once `targetDeviceId`'s desired state reflects the restored snapshot. Likewise, a
  * `"pending"` approval status (single/dual mode) is a legitimate, non-error outcome —
  * completing the restore once a human later decides the approval is a follow-up concern
  * for whichever unit wires `ApprovalService.decide()` to a callback; it is not built
@@ -226,7 +226,7 @@ const requireRestorableTarget = (
       return yield* Effect.fail(
         new RestoreTargetNotConfirmedError({
           snapshotId: snapshot.id,
-          targetMachineId: targetDevice.id,
+          targetDeviceId: targetDevice.id,
           state: targetDevice.state,
         }),
       );
@@ -321,7 +321,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
         orgId: snapshot.orgId,
         actionType: "snapshot_restore",
         requestedByPersonId: input.requestedByPersonId,
-        targetMachineId: targetDevice?.id ?? null,
+        targetDeviceId: targetDevice?.id ?? null,
         reason: annotatedReason,
         requiredModeFloor: approvalFloor,
       })
@@ -355,7 +355,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
         targetKind: input.target.kind,
         // Null for a new device: it is deliberately not created until the restore that
         // would create it has been approved.
-        targetMachineId: targetDevice?.id ?? null,
+        targetDeviceId: targetDevice?.id ?? null,
         ownerPersonId: input.target.kind === "new_device" ? input.target.ownerPersonId : null,
         newDeviceName: input.target.kind === "new_device" ? (input.target.name ?? null) : null,
         confirmDestroysData:
@@ -372,7 +372,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 
       return {
         snapshotId: snapshot.id,
-        targetMachineId: targetDevice?.id ?? null,
+        targetDeviceId: targetDevice?.id ?? null,
         mode: input.mode,
         approvalId: approvalResult.id,
         approvalStatus: approvalResult.status,
@@ -398,7 +398,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
       return yield* Effect.fail(
         new RestoreFailedError({
           snapshotId: snapshot.id,
-          targetMachineId: targetDevice?.id ?? null,
+          targetDeviceId: targetDevice?.id ?? null,
         }),
       );
     }
@@ -416,7 +416,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
           type: "snapshot.restored",
           payload: {
             mode: input.mode,
-            targetMachineId: restoredDeviceId,
+            targetDeviceId: restoredDeviceId,
             approvalId: approvalResult.id,
             createdNewDevice: targetDevice === null,
           },
@@ -426,7 +426,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 
     return {
       snapshotId: snapshot.id,
-      targetMachineId: restoredDeviceId,
+      targetDeviceId: restoredDeviceId,
       mode: input.mode,
       approvalId: approvalResult.id,
       approvalStatus: "approved",
@@ -445,7 +445,7 @@ export const restoreSnapshot = (input: RestoreSnapshotInput) =>
 const resumeTargetOf = (
   request: {
     targetKind: "new_device" | "existing_device";
-    targetMachineId: string | null;
+    targetDeviceId: string | null;
     ownerPersonId: string | null;
     newDeviceName: string | null;
     requestedByPersonId: string;
@@ -468,8 +468,8 @@ const resumeTargetOf = (
       });
     }
 
-    if (!request.targetMachineId) return null;
-    const targetDevice = yield* fetchDevice(request.targetMachineId, orgId).pipe(
+    if (!request.targetDeviceId) return null;
+    const targetDevice = yield* fetchDevice(request.targetDeviceId, orgId).pipe(
       Effect.catchAll(() => Effect.succeed(null)),
     );
     if (!targetDevice) return null;
@@ -513,7 +513,7 @@ export const resumeRestore = (
     if (restoreRequest.completedAt) {
       return {
         snapshotId: restoreRequest.snapshotId,
-        targetMachineId: restoreRequest.targetMachineId,
+        targetDeviceId: restoreRequest.targetDeviceId,
         mode: restoreRequest.mode,
         approvalId,
         approvalStatus: "approved",
@@ -531,7 +531,7 @@ export const resumeRestore = (
     if (approvalResult.status === "pending") {
       return {
         snapshotId: restoreRequest.snapshotId,
-        targetMachineId: restoreRequest.targetMachineId,
+        targetDeviceId: restoreRequest.targetDeviceId,
         mode: restoreRequest.mode,
         approvalId,
         approvalStatus: "pending",
@@ -562,7 +562,7 @@ export const resumeRestore = (
       return yield* Effect.fail(
         new RestoreFailedError({
           snapshotId: restoreRequest.snapshotId,
-          targetMachineId: restoreRequest.targetMachineId,
+          targetDeviceId: restoreRequest.targetDeviceId,
         }),
       );
     }
@@ -572,7 +572,7 @@ export const resumeRestore = (
       return yield* Effect.fail(
         new RestoreFailedError({
           snapshotId: restoreRequest.snapshotId,
-          targetMachineId: restoreRequest.targetMachineId,
+          targetDeviceId: restoreRequest.targetDeviceId,
         }),
       );
     }
@@ -591,7 +591,7 @@ export const resumeRestore = (
           type: "snapshot.restored",
           payload: {
             mode: restoreRequest.mode,
-            targetMachineId: restoredDeviceId,
+            targetDeviceId: restoredDeviceId,
             approvalId,
             createdNewDevice: restoreRequest.targetKind === "new_device",
           },
@@ -607,7 +607,7 @@ export const resumeRestore = (
 
     return {
       snapshotId: restoreRequest.snapshotId,
-      targetMachineId: restoredDeviceId,
+      targetDeviceId: restoredDeviceId,
       mode: restoreRequest.mode,
       approvalId,
       approvalStatus: "approved",

@@ -8,9 +8,9 @@ import {
   cloudInitFor,
   createNetworking,
   defenderExtensionFor,
+  deviceStateForPowerState,
   imageReferenceFor,
   installProtectionIfRequested,
-  deviceStateForPowerState,
   namesFor,
   parseVmNameFromResourceId,
   throwawayAdminPassword,
@@ -21,7 +21,7 @@ describe("private device networking", () => {
     const calls: unknown[][] = [];
     const nic = { id: "/nic/private-device" };
     const clients = {
-      subnetId: "/subnets/devices",
+      subnetId: "/subnets/machines",
       network: {
         // Any attempted public-IP operation fails: no public-IP client is supplied.
         networkInterfaces: {
@@ -43,7 +43,7 @@ describe("private device networking", () => {
         names.nic,
         {
           location: "northeurope",
-          ipConfigurations: [{ name: "ipconfig1", subnet: { id: "/subnets/devices" } }],
+          ipConfigurations: [{ name: "ipconfig1", subnet: { id: "/subnets/machines" } }],
         },
       ],
     ]);
@@ -51,7 +51,7 @@ describe("private device networking", () => {
 
   test("propagates NIC failure without falling back to a public IP", async () => {
     const clients = {
-      subnetId: "/subnets/devices",
+      subnetId: "/subnets/machines",
       network: {
         networkInterfaces: {
           beginCreateOrUpdateAndWait: async () => {
@@ -160,7 +160,7 @@ describe("parseVmNameFromResourceId", () => {
     // Azure resource ids are case-insensitive by convention; ARM sometimes
     // echoes them back with different casing than what was requested.
     const id =
-      "/subscriptions/abc/resourceGroups/rg/providers/microsoft.compute/VIRTUALDEVICES/my-vm";
+      "/subscriptions/abc/resourceGroups/rg/providers/microsoft.compute/VIRTUALMACHINES/my-vm";
     expect(parseVmNameFromResourceId(id)).toBe("my-vm");
   });
 

@@ -69,7 +69,7 @@ describe("elevatedAccessApprovedCheck", () => {
         mode: "single",
         status: "approved",
         requestedByPersonId: randomUUID(),
-        targetMachineId: null,
+        targetDeviceId: null,
         reason: opts.reason,
         requiredApprovals: 1,
         expiresAt: new Date(Date.now() + 60_000),

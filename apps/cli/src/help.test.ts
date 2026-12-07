@@ -64,14 +64,14 @@ test("resolve returns an empty chain for a word that is not a command", () => {
 });
 
 test("a typo suggests the nearest command, nonsense suggests nothing", () => {
-  expect(suggest("machnes", COMMANDS)).toBe("devices");
-  expect(suggest("mach", COMMANDS)).toBe("devices");
+  expect(suggest("devcies", COMMANDS)).toBe("devices");
+  expect(suggest("dev", COMMANDS)).toBe("devices");
   expect(suggest("xyzzy", COMMANDS)).toBeUndefined();
 });
 
 test("unknown command message names the typo, the guess and every command", () => {
-  const message = unknownCommandMessage("machnes", [], COMMANDS);
-  expect(message).toContain("unknown command 'machnes'");
+  const message = unknownCommandMessage("devcies", [], COMMANDS);
+  expect(message).toContain("unknown command 'devcies'");
   expect(message).toContain("did you mean 'devices'?");
   for (const command of COMMANDS) expect(message).toContain(command.name);
 });

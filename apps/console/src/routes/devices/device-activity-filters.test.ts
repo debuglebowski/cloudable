@@ -115,9 +115,9 @@ describe("multi-select types", () => {
   });
 
   test("one type keeps only that type", () => {
-    expect(
-      ids(filterActivity(ENTRIES, { ...NO_FILTERS, types: ["device.started"] }, NOW)),
-    ).toEqual(["a"]);
+    expect(ids(filterActivity(ENTRIES, { ...NO_FILTERS, types: ["device.started"] }, NOW))).toEqual(
+      ["a"],
+    );
   });
 
   test("several types are OR'd, not AND'd", () => {

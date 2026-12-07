@@ -114,10 +114,7 @@ describe("EventBus.publish — logging tier filtering", () => {
     await publishViaBus([tier1Event(orgId), tier2Event(orgId)]);
 
     const rows = await rowsForOrg(orgId);
-    expect(rows.map((row) => row.type).sort()).toEqual([
-      "device.created",
-      "device.state_reported",
-    ]);
+    expect(rows.map((row) => row.type).sort()).toEqual(["device.created", "device.state_reported"]);
   });
 
   test("org with no configured tier defaults to allowing tier-2 events (DEFAULT_LOGGING_TIER)", async () => {
@@ -127,10 +124,7 @@ describe("EventBus.publish — logging tier filtering", () => {
     await publishViaBus([tier1Event(orgId), tier2Event(orgId)]);
 
     const rows = await rowsForOrg(orgId);
-    expect(rows.map((row) => row.type).sort()).toEqual([
-      "device.created",
-      "device.state_reported",
-    ]);
+    expect(rows.map((row) => row.type).sort()).toEqual(["device.created", "device.state_reported"]);
   });
 
   test("tier-1 events are never dropped even when publishing tier-1 events alone at tier 1", async () => {

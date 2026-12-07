@@ -57,4 +57,21 @@ export type OrgEvent =
         retentionDays: number;
         deletedCount: number;
       };
+    })
+  | (EventEnvelope & {
+      type: "org.events_rewritten";
+      /**
+       * Written once per org by migration 0038, the machine -> device rename. That
+       * migration is the one documented exception to append-only (invariants 2 and 11):
+       * it renamed stored `machine.*` types to `device.*` and rewrote payload keys and
+       * values that named a machine. This event is the trace it leaves. Actor `system`.
+       */
+      payload: {
+        /** The migration that did the rewrite, e.g. `0038_device_rename`. */
+        migration: string;
+        /** Each type renamed in this org, with how many of this org's events had it. */
+        typeRenames: { from: string; to: string; count: number }[];
+        /** Every event row changed in this org: a renamed type, a rewritten payload, or both. */
+        rewrittenCount: number;
+      };
     });

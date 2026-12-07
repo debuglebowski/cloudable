@@ -3,7 +3,7 @@ import { config } from "../config";
 
 /**
  * Production pins `ADMIN_ACCESS_POLICY` to `never`, which is also the default, so no elevation
- * opens anything. Tests of the elevation devicery itself call this inside their `describe` to
+ * opens anything. Tests of the elevation machinery itself call this inside their `describe` to
  * run under a deployment that allows it, and put the value back afterwards.
  */
 export const useAdminAccessPolicy = (policy: "never" | "with_approval" | "always"): void => {

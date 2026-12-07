@@ -19,14 +19,9 @@ import type {
 // level only. See docs/inheritance.md.
 // ---------------------------------------------------------------------------
 import { oneOf, parseArgs, readSpec, required } from "./args";
+import { PACKAGE_EDIT_FLAGS, describeEnsureApprovals, packageEdits, settingLabel } from "./devices";
 import { CliError, EXIT, UsageError } from "./errors";
 import { authenticatedApiRequest, patchJson, postJson } from "./http-client";
-import {
-  PACKAGE_EDIT_FLAGS,
-  describeEnsureApprovals,
-  packageEdits,
-  settingLabel,
-} from "./devices";
 import { dash, printEmpty, printFields, printJson, printTable } from "./output";
 import { usageFor } from "./program";
 import { looksLikeId } from "./resolve";

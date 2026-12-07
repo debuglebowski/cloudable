@@ -89,10 +89,10 @@ describe("evidence projection", () => {
     const created = projectEvent(
       baseRow({
         type: "cloud.resource_created",
-        payload: { kind: "virtual_device", resourceId: "vm-1" },
+        payload: { kind: "virtual_machine", resourceId: "vm-1" },
       }),
     );
-    expect(created.extensions).toEqual({ cloud: { resourceId: "vm-1", kind: "virtual_device" } });
+    expect(created.extensions).toEqual({ cloud: { resourceId: "vm-1", kind: "virtual_machine" } });
 
     const deleted = projectEvent(
       baseRow({

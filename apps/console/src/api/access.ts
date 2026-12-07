@@ -241,7 +241,7 @@ export function useTerminateSession() {
 }
 
 export interface MintSessionInput {
-  targetMachineId: string;
+  targetDeviceId: string;
   /**
    * Which kind of session to open. This is the ONE field the client legitimately chooses
    * here, and it is not an authority claim: the server re-derives everything that grants
@@ -271,7 +271,7 @@ export interface MintedSession {
  * The device's one Unix user is now derived server-side like the rest. */
 async function mintSessionRequest(input: MintSessionInput): Promise<MintedSession> {
   return apiPost<MintedSession>("/api/v1/access/sessions", {
-    targetMachineId: input.targetMachineId,
+    targetDeviceId: input.targetDeviceId,
     method: input.method,
   });
 }

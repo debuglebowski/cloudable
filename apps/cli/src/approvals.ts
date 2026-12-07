@@ -23,7 +23,7 @@ interface Approval {
   mode: "none" | "single" | "dual";
   status: (typeof STATUSES)[number];
   requestedByPersonId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   targetPersonId: string | null;
   reason: string;
   requiredApprovals: number;
@@ -41,7 +41,7 @@ function printApproval(approval: Approval): void {
     ["mode", approval.mode],
     ["approvals", `${approval.approvedCount} of ${approval.requiredApprovals}`],
     ["requested by", approval.requestedByPersonId],
-    ["target device", dash(approval.targetMachineId)],
+    ["target device", dash(approval.targetDeviceId)],
     ["target person", dash(approval.targetPersonId)],
     ["reason", approval.reason],
     ["created", shortTime(approval.createdAt)],
@@ -128,11 +128,11 @@ export async function runApprovalsCreateCommand(argv: ReadonlyArray<string>): Pr
   );
   const args = parseArgs(argv, readSpec({ values: ["action", "reason", "device"] }));
   const actionType = oneOf(requiredFlag(args, "action", usage), ACTION_TYPES, "action");
-  const targetMachineId = args.flags.device ? await deviceId(args.flags.device) : null;
+  const targetDeviceId = args.flags.device ? await deviceId(args.flags.device) : null;
 
   const approval = await authenticatedApiRequest<Approval>(
     "/api/v1/approvals",
-    postJson({ actionType, targetMachineId, reason: requiredFlag(args, "reason", usage) }),
+    postJson({ actionType, targetDeviceId, reason: requiredFlag(args, "reason", usage) }),
   );
   if (args.booleans.has("json")) {
     printJson(approval);

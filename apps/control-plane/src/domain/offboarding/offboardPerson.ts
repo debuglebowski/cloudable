@@ -241,7 +241,7 @@ export const offboardPersonDetailed = (
     }
 
     // Person-level action: it may affect several devices, so
-    // `targetMachineId` is legitimately null here (see this unit's PR notes).
+    // `targetDeviceId` is legitimately null here (see this unit's PR notes).
     // `targetPersonId` is what `resumeOffboarding` later looks this approval
     // back up by — without it, a pending offboarding approval would carry no
     // record of WHO it's for once this call returns.
@@ -250,7 +250,7 @@ export const offboardPersonDetailed = (
         orgId: person.orgId,
         actionType: "offboarding",
         requestedByPersonId,
-        targetMachineId: null,
+        targetDeviceId: null,
         targetPersonId: personId,
         reason,
       }),

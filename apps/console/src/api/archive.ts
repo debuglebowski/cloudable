@@ -187,7 +187,7 @@ interface RestoreSnapshotResponseWire {
   snapshotId: string;
   /** Null while a new-device restore is pending: the device is not created until the
    * restore that creates it is approved. */
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   mode: RestoreMode;
   approvalId: string;
   approvalStatus: "pending" | "approved" | "rejected" | "expired";

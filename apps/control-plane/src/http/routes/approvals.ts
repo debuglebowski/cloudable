@@ -41,7 +41,7 @@ export const ApprovalResource = Schema.Struct({
   mode: Mode,
   status: Status,
   requestedByPersonId: Schema.String,
-  targetMachineId: Schema.NullOr(Schema.String),
+  targetDeviceId: Schema.NullOr(Schema.String),
   // Set only by person-targeted action types (today: `offboarding`) — see
   // `services/ApprovalService.ts`. Lets a caller (an approver deciding an
   // "Offboarding" approval, or the console) know WHO it's about, not just
@@ -64,7 +64,7 @@ export const ApprovalResource = Schema.Struct({
 // attributed to someone else, or in another org.
 const CreateApprovalPayload = Schema.Struct({
   actionType: DirectActionType,
-  targetMachineId: Schema.NullOr(Schema.UUID),
+  targetDeviceId: Schema.NullOr(Schema.UUID),
   reason: Schema.String.pipe(Schema.minLength(1)),
 });
 

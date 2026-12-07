@@ -1,4 +1,4 @@
-import { elevations, devices, notifications, people, settingValues } from "@cloudable/schema";
+import { devices, elevations, notifications, people, settingValues } from "@cloudable/schema";
 import type { SettingRow } from "@cloudable/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";

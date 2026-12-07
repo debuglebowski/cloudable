@@ -1,4 +1,4 @@
-import { elevations, devices } from "@cloudable/schema";
+import { devices, elevations } from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { Db } from "../../db/layer";

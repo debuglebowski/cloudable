@@ -1,6 +1,6 @@
 import { LOGGING_TIER_KEY } from "../../logging/settings";
-import { ADMIN_ACCESS_ELEVATION_TTL_MINUTES_SETTING_KEY } from "../elevation/policy";
 import { ACCESS_METHODS_ENABLED_KEY } from "../device/settings";
+import { ADMIN_ACCESS_ELEVATION_TTL_MINUTES_SETTING_KEY } from "../elevation/policy";
 
 /**
  * The settings a profile may set. Each is read per device through the

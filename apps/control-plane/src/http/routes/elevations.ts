@@ -2,13 +2,13 @@ import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
 import {
   ApprovalServiceCallError,
+  DeviceNotFoundError,
   type Elevation,
   ElevationInfraError,
   ElevationNotFoundError,
   ElevationPolicyDeniedError,
   ElevationStateError,
   ElevationValidationError,
-  DeviceNotFoundError,
   PersonNotFoundError,
   SelfOwnedDeviceError,
 } from "../../domain/elevation/types";

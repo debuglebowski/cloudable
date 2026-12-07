@@ -204,7 +204,7 @@ describe("SessionManager", () => {
     expect(manager.has("s1")).toBe(false);
   });
 
-  test("a token minted for a different device is rejected as wrong_device, even though the signature verifies", async () => {
+  test("a token minted for a different device is rejected as wrong_machine, even though the signature verifies", async () => {
     const { deps } = makeDeps();
     manager = createSessionManager(deps);
 
@@ -218,7 +218,7 @@ describe("SessionManager", () => {
       { onData: () => {}, onExit: () => {}, ...noFsCallbacks },
     );
 
-    expect(outcome).toEqual({ ok: false, reason: "wrong_device" });
+    expect(outcome).toEqual({ ok: false, reason: "wrong_machine" });
     expect(manager.has("s1")).toBe(false);
   });
 

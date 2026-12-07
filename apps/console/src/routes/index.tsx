@@ -6,7 +6,7 @@ import type * as React from "react";
 
 import { ACTION_TYPE_LABELS, usePendingApprovalsQuery } from "@/api/approvals";
 import { useAuditTimeline, useControlEvidence } from "@/api/audit";
-import { listDevices, devicesKeys } from "@/api/devices";
+import { devicesKeys, listDevices } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { Freshness } from "@/components/freshness";
 import { PageLoader } from "@/components/page-loader";

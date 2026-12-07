@@ -258,9 +258,7 @@ export async function createDevice(input: CreateDeviceInput): Promise<Device> {
 }
 
 export async function getDevice(deviceId: string): Promise<Device | undefined> {
-  const wire = await apiGet<DeviceDetailWire>(`/api/v1/devices/${deviceId}`).catch(
-    () => undefined,
-  );
+  const wire = await apiGet<DeviceDetailWire>(`/api/v1/devices/${deviceId}`).catch(() => undefined);
   return wire ? toDevice(wire) : undefined;
 }
 
@@ -362,9 +360,7 @@ export interface ManifestHistoryEntry {
  * client-side, this is a server-side query scoped to one device, so a
  * manifest change can never fall off the page because the org was busy.
  */
-export async function getDeviceManifestHistory(
-  deviceId: string,
-): Promise<ManifestHistoryEntry[]> {
+export async function getDeviceManifestHistory(deviceId: string): Promise<ManifestHistoryEntry[]> {
   const res = await apiGet<{ items: ManifestHistoryEntry[]; nextCursor: string | null }>(
     `/api/v1/devices/${deviceId}/manifest-history`,
   );

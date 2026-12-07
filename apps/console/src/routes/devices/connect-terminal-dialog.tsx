@@ -41,7 +41,7 @@ export function ConnectTerminalDialog({ device, open, onOpenChange }: ConnectTer
 
   function handleConnect() {
     mutation.mutate(
-      { targetMachineId: device.id, method: "terminal" },
+      { targetDeviceId: device.id, method: "terminal" },
       {
         onSuccess: (session) => {
           handleOpenChange(false);

@@ -105,7 +105,7 @@ const RevokeCertificateRequest = Schema.Struct({
 // the control plane already knows the answer and the client has no business
 // supplying it. See `tunnel/server.ts`'s `mintSession`.
 const MintSessionTokenRequest = Schema.Struct({
-  targetMachineId: Schema.String,
+  targetDeviceId: Schema.String,
   method: Schema.Literal("terminal", "ssh", "files"),
 });
 

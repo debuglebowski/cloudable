@@ -59,7 +59,7 @@ export async function runConnectCommand(argv: ReadonlyArray<string>): Promise<vo
 
   const minted = await authenticatedApiRequest<MintSessionResponse>(
     "/api/v1/access/sessions",
-    postJson({ targetMachineId: id, method: "terminal" }),
+    postJson({ targetDeviceId: id, method: "terminal" }),
   );
 
   const { cols, rows } = terminalSize();

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, integrations, devices, orgs, people } from "@cloudable/schema";
+import { events, devices, integrations, orgs, people } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Deferred, Effect, Layer, ManagedRuntime } from "effect";
@@ -106,12 +106,9 @@ describe.skipIf(!reachable)("stop and start (requires Postgres)", () => {
 
   const powerEvents = async (deviceId: string) =>
     (await db.select().from(events).where(eq(events.deviceId, deviceId))).filter((e) =>
-      [
-        "device.stopped",
-        "device.started",
-        "device.stop_failed",
-        "device.start_failed",
-      ].includes(e.type),
+      ["device.stopped", "device.started", "device.stop_failed", "device.start_failed"].includes(
+        e.type,
+      ),
     );
 
   /** The provider call runs in the background; wait until it is done. */

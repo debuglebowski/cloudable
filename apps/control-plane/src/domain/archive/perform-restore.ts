@@ -58,9 +58,7 @@ export const RESTORABLE_ONTO_STATES = [
  * Returns the previous state (so the caller knows whether it un-archived something) or
  * `null` when the row was not claimable.
  */
-export const claimDeviceForRestore = (
-  deviceId: string,
-): Effect.Effect<string | null, never, Db> =>
+export const claimDeviceForRestore = (deviceId: string): Effect.Effect<string | null, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const before = yield* dbTry(

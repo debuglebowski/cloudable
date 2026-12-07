@@ -82,10 +82,7 @@ export const requestDeviceResize = (input: {
       return yield* refuse("reason_required", "say why, for the approver");
     }
     if (device.provider === "docker") {
-      return yield* refuse(
-        "provider_cannot_resize",
-        "a local Docker device has no size to change",
-      );
+      return yield* refuse("provider_cannot_resize", "a local Docker device has no size to change");
     }
     if (device.profileId) {
       const profileId = device.profileId;
@@ -127,7 +124,7 @@ export const requestDeviceResize = (input: {
         orgId: input.orgId,
         actionType: "device_resize",
         requestedByPersonId: input.personId,
-        targetMachineId: device.id,
+        targetDeviceId: device.id,
         reason: input.reason,
         payload: { fromSize: device.sizeSku, toSize: sizeSku },
       })
@@ -146,11 +143,11 @@ export const applyApprovedResize = (
 ): Effect.Effect<void, never, Db | EventBus | ProvisioningServiceTag> =>
   Effect.gen(function* () {
     const decoded = decodePayload(approval.payload);
-    if (decoded._tag === "None" || approval.targetMachineId === null) {
+    if (decoded._tag === "None" || approval.targetDeviceId === null) {
       return yield* Effect.logError(`approval ${approval.id}: device_resize payload unreadable`);
     }
     yield* Effect.forkDaemon(
-      runResize(approval, approval.targetMachineId, decoded.value.fromSize, decoded.value.toSize),
+      runResize(approval, approval.targetDeviceId, decoded.value.fromSize, decoded.value.toSize),
     );
   });
 

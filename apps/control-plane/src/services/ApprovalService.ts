@@ -32,9 +32,9 @@ export interface ApprovalRequest {
   orgId: string;
   actionType: ApprovalActionType;
   requestedByPersonId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   /** A person-targeted action (today: only `offboarding`) sets this instead of
-   * `targetMachineId`. Optional, not just nullable — most call sites never set it. */
+   * `targetDeviceId`. Optional, not just nullable — most call sites never set it. */
   targetPersonId?: string | null;
   reason: string;
   /** What exactly is asked for, when the target alone does not say it. Stored on the approval
@@ -61,7 +61,7 @@ export interface ApprovalResult {
   mode: ApprovalMode;
   status: ApprovalStatus;
   requestedByPersonId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   targetPersonId: string | null;
   reason: string;
   payload: unknown;
@@ -133,7 +133,7 @@ export const settingKeyFor = (actionType: ApprovalActionType) => `approval_mode:
 const resolveApprovalMode = (
   db: Context.Tag.Service<typeof Db>,
   orgId: string,
-  targetMachineId: string | null,
+  targetDeviceId: string | null,
   actionType: ApprovalActionType,
 ): Effect.Effect<ApprovalMode, ApprovalError> =>
   Effect.gen(function* () {
@@ -158,7 +158,7 @@ const resolveApprovalMode = (
     const resolved = resolveSetting(key, settingRows, {
       orgId,
       profileId: null,
-      deviceId: targetMachineId ?? NIL_DEVICE_ID,
+      deviceId: targetDeviceId ?? NIL_DEVICE_ID,
     });
 
     return resolved?.value ?? DEFAULT_APPROVAL_MODE;
@@ -171,7 +171,7 @@ const toResult = (row: ApprovalRow, approvedCount: number): ApprovalResult => ({
   mode: row.mode,
   status: row.status,
   requestedByPersonId: row.requestedByPersonId,
-  targetMachineId: row.targetMachineId,
+  targetDeviceId: row.targetDeviceId,
   targetPersonId: row.targetPersonId,
   reason: row.reason,
   payload: row.payload ?? null,
@@ -183,7 +183,7 @@ const toResult = (row: ApprovalRow, approvedCount: number): ApprovalResult => ({
 });
 
 const baseEnvelope = (
-  row: Pick<ApprovalRow, "orgId" | "targetMachineId">,
+  row: Pick<ApprovalRow, "orgId" | "targetDeviceId">,
   actorType: "person" | "system",
   actorId: string,
   correlationId: string,
@@ -197,7 +197,7 @@ const baseEnvelope = (
   orgId: row.orgId,
   actorType,
   actorId,
-  deviceId: row.targetMachineId,
+  deviceId: row.targetDeviceId,
   correlationId,
   schemaVersion: 1,
 });
@@ -340,7 +340,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
                   mode,
                   status: "pending",
                   requestedByPersonId: req.requestedByPersonId,
-                  targetMachineId: req.targetMachineId,
+                  targetDeviceId: req.targetDeviceId,
                   targetPersonId: req.targetPersonId ?? null,
                   reason: req.reason,
                   payload: req.payload ?? null,
@@ -367,7 +367,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
                   type: "approval.requested",
                   payload: {
                     actionType: req.actionType,
-                    actionRef: req.targetMachineId ?? req.targetPersonId ?? req.requestedByPersonId,
+                    actionRef: req.targetDeviceId ?? req.targetPersonId ?? req.requestedByPersonId,
                     reason: req.reason,
                     mode,
                   },
@@ -396,7 +396,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
         const configuredMode = yield* resolveApprovalMode(
           db,
           req.orgId,
-          req.targetMachineId,
+          req.targetDeviceId,
           req.actionType,
         );
         // Clamped up to the caller's floor (never down) *before* deciding whether this
@@ -432,7 +432,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
                   mode,
                   status: "pending",
                   requestedByPersonId: req.requestedByPersonId,
-                  targetMachineId: req.targetMachineId,
+                  targetDeviceId: req.targetDeviceId,
                   targetPersonId: req.targetPersonId ?? null,
                   reason: req.reason,
                   payload: req.payload ?? null,
@@ -447,7 +447,7 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
                 type: "approval.requested",
                 payload: {
                   actionType: req.actionType,
-                  actionRef: req.targetMachineId ?? req.targetPersonId ?? req.requestedByPersonId,
+                  actionRef: req.targetDeviceId ?? req.targetPersonId ?? req.requestedByPersonId,
                   reason: req.reason,
                   mode,
                 },
@@ -536,11 +536,11 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
               // decider may decide at all (approver or admin) is the handler's check; this one
               // needs the target, so it lives here with the locked row.
               if (existing.targetPersonId === personId) return { kind: "conflict_of_interest" };
-              if (existing.targetMachineId !== null) {
+              if (existing.targetDeviceId !== null) {
                 const [target] = await tx
                   .select({ ownerPersonId: devices.ownerPersonId })
                   .from(devices)
-                  .where(eq(devices.id, existing.targetMachineId))
+                  .where(eq(devices.id, existing.targetDeviceId))
                   .limit(1);
                 if (target?.ownerPersonId === personId) return { kind: "conflict_of_interest" };
               }

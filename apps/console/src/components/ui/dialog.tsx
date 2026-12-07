@@ -10,7 +10,7 @@ const DialogPortal = DialogPrimitive.Portal;
 const DialogClose = DialogPrimitive.Close;
 
 // Every primitive below forwards its ref (Radix's `Portal`/`Presence`/focus-trap
-// devicery attaches one directly to the rendered element) — see the same note on
+// machinery attaches one directly to the rendered element) — see the same note on
 // `Button` in button.tsx for what breaks without it.
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,

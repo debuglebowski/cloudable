@@ -9,9 +9,9 @@ import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { AppConfigLive, config } from "../src/config";
 import { Db } from "../src/db/layer";
+import { DeviceService } from "../src/domain/device/DeviceService";
 import { ElevationRepoLive } from "../src/domain/elevation/ElevationRepo.live";
 import { ElevationService } from "../src/domain/elevation/ElevationService";
-import { DeviceService } from "../src/domain/device/DeviceService";
 import { OffboardingLive } from "../src/domain/offboarding";
 import { EvidenceLive } from "../src/evidence/handler";
 import { Api } from "../src/http/api";
@@ -24,10 +24,10 @@ import { CatalogLive } from "../src/http/handlers/catalog";
 import { CliAuthLive } from "../src/http/handlers/cli-auth";
 import { ComplianceLive } from "../src/http/handlers/compliance";
 import { ConfigLive } from "../src/http/handlers/config";
+import { DevicesLive } from "../src/http/handlers/devices";
 import { ElevationsLive } from "../src/http/handlers/elevations";
 import { HealthLive } from "../src/http/handlers/health";
 import { IntegrationsLive } from "../src/http/handlers/integrations";
-import { DevicesLive } from "../src/http/handlers/devices";
 import { NotificationsLive } from "../src/http/handlers/notifications";
 import { OffboardingHttpLive } from "../src/http/handlers/offboarding";
 import { OrganisationLive } from "../src/http/handlers/organisation";
@@ -46,8 +46,8 @@ import { FakeProvisioningServiceLive } from "../src/services/ProvisioningService
 import { LocalSignerLive } from "../src/services/Signer.local";
 import { AgentSessionToken } from "../src/services/attestation/AgentSessionToken";
 import { AttestationRegistryTag } from "../src/services/attestation/AttestationMethod";
-import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
 import { DeviceDirectory } from "../src/services/attestation/DeviceDirectory";
+import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
 import { SshCaService } from "../src/services/ssh-ca/SshCaService";
 import { TunnelRegistry } from "../src/tunnel/registry";
 import { TunnelRelay } from "../src/tunnel/relay";
@@ -254,9 +254,10 @@ describe("agent-protocol handlers (integration)", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { bearerToken: string; orgId: string; deviceId: string };
+    // Wire name `machineId`, kept for deployed agents.
+    const body = (await res.json()) as { bearerToken: string; orgId: string; machineId: string };
     expect(body.orgId).toBe(orgId);
-    expect(body.deviceId).toBe(deviceId);
+    expect(body.machineId).toBe(deviceId);
     expect(typeof body.bearerToken).toBe("string");
 
     const attested = await eventsOfType("agent.attested");

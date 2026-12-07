@@ -142,7 +142,7 @@ const askForApproval = (input: {
         orgId: input.orgId,
         actionType: "package_ensure",
         requestedByPersonId: input.personId,
-        targetMachineId: input.deviceId,
+        targetDeviceId: input.deviceId,
         reason: reasonFor(input.edit),
         payload,
       })

@@ -64,8 +64,7 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
 
     const clearDeviceOwner: OffboardingRepo["clearDeviceOwner"] = (deviceId) =>
       Effect.tryPromise({
-        try: () =>
-          db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, deviceId)),
+        try: () => db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, deviceId)),
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       }).pipe(Effect.asVoid);
 

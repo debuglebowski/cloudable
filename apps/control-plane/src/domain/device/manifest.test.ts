@@ -141,9 +141,7 @@ describe("findLockConflicts", () => {
     expect(findLockConflicts(baseLocked, "profile", ["jq"])).toEqual([]);
     // Both lock: a device edit collides with its own profile's lock first.
     const both = [row("base-1", true), row("child-1", true)];
-    expect(findLockConflicts(both, "device", ["jq"], "base-1")[0]?.lockedAtScopeId).toBe(
-      "child-1",
-    );
+    expect(findLockConflicts(both, "device", ["jq"], "base-1")[0]?.lockedAtScopeId).toBe("child-1");
   });
 
   test("an org-locked entry blocks a device-level override of the same package", () => {

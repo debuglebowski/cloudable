@@ -1,13 +1,13 @@
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "@effect/platform";
 import { Schema } from "effect";
 import {
+  DeviceAlreadyArchivedError,
+  DeviceNotFoundError,
   FullRestoreNotAcknowledgedError,
   InspectionFileUnreadableError,
   InspectionSessionNotFoundError,
   InvalidLegalHoldReasonError,
   InvalidRestoreApprovalError,
-  DeviceAlreadyArchivedError,
-  DeviceNotFoundError,
   RestoreFailedError,
   RestoreModeUnsupportedError,
   RestoreNotApprovedError,
@@ -78,7 +78,7 @@ const RestoreSnapshotSuccess = Schema.Struct({
   snapshotId: Schema.String,
   /** Null while a new-device restore is still pending: the device is not created until
    * the restore that would create it has been approved. */
-  targetMachineId: Schema.NullOr(Schema.String),
+  targetDeviceId: Schema.NullOr(Schema.String),
   mode: RestoreMode,
   approvalId: Schema.String,
   approvalStatus: ApprovalStatus,

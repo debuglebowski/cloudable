@@ -189,7 +189,7 @@ const requestApproval = (input: {
         orgId: input.orgId,
         actionType: "apt_repository",
         requestedByPersonId: input.personId,
-        targetMachineId: null,
+        targetDeviceId: null,
         reason: input.reason,
         payload: input.payload,
       })

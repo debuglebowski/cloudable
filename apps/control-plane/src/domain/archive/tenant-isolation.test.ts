@@ -13,7 +13,7 @@ import type { ProvisioningServiceTag } from "../../services/ProvisioningService"
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
 import { isDbReachable } from "../../testing/db-reachable";
 import { DeviceService } from "../device/DeviceService";
-import { InvalidRestoreApprovalError, DeviceNotFoundError, SnapshotNotFoundError } from "./errors";
+import { DeviceNotFoundError, InvalidRestoreApprovalError, SnapshotNotFoundError } from "./errors";
 import { fetchDevice, fetchSnapshot } from "./queries";
 import { restoreSnapshot, resumeRestore } from "./restore";
 import { clearLegalHold, createSnapshot, setLegalHold } from "./snapshot";
@@ -259,7 +259,7 @@ describe.skipIf(!dbReachable)("archive — tenant isolation (requires Postgres)"
     expect(resumed.approvalStatus).toBe("approved");
     expect(resumed.restored).toBe(true);
     expect(resumed.snapshotId).toBe(snapshot.id);
-    expect(resumed.targetMachineId).toBe(targetDevice.id);
+    expect(resumed.targetDeviceId).toBe(targetDevice.id);
 
     // Idempotent: calling again finds it already completed, doesn't re-publish.
     const resumedAgain = await run(resumeRestore(pending.approvalId, org.id));
@@ -278,7 +278,7 @@ describe.skipIf(!dbReachable)("archive — tenant isolation (requires Postgres)"
           orgId: org.id,
           actionType: "break_glass",
           requestedByPersonId: crypto.randomUUID(),
-          targetMachineId: targetDevice.id,
+          targetDeviceId: targetDevice.id,
           reason: "unrelated approval",
         });
       }),

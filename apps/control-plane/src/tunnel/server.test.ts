@@ -5,8 +5,8 @@ import * as crypto from "node:crypto";
 import { DEVICE_OS_USER } from "@cloudable/contracts";
 import {
   events,
-  elevations,
   devices,
+  elevations,
   orgs,
   people,
   sessions,
@@ -97,7 +97,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
       });
@@ -140,7 +140,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "ssh",
         });
       });
@@ -169,7 +169,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: crypto.randomUUID(),
           idpIdentity: "kalle@normain.com",
-          targetMachineId: crypto.randomUUID(),
+          targetDeviceId: crypto.randomUUID(),
           method: "terminal",
         });
       });
@@ -193,7 +193,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId: otherOrgId,
           personId: crypto.randomUUID(),
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
       });
@@ -237,7 +237,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
       });
@@ -268,7 +268,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                   orgId,
                   personId: ownerPersonId,
                   idpIdentity: "kalle@normain.com",
-                  targetMachineId: deviceId,
+                  targetDeviceId: deviceId,
                   method,
                 });
               }),
@@ -311,7 +311,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                 orgId,
                 personId: ownerPersonId,
                 idpIdentity: "kalle@normain.com",
-                targetMachineId: deviceId,
+                targetDeviceId: deviceId,
                 method: "files",
               });
             }),
@@ -348,7 +348,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                   orgId,
                   personId: ownerPersonId,
                   idpIdentity: "kalle@normain.com",
-                  targetMachineId: deviceId,
+                  targetDeviceId: deviceId,
                   method: "files",
                 });
               }),
@@ -383,7 +383,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           });
         });
@@ -427,7 +427,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
                 orgId,
                 personId: ownerPersonId,
                 idpIdentity: "kalle@normain.com",
-                targetMachineId: deviceId,
+                targetDeviceId: deviceId,
                 method: "terminal",
               });
             }),
@@ -461,7 +461,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "ssh",
           });
         });
@@ -576,7 +576,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method,
         });
       });
@@ -730,7 +730,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
       });
@@ -782,7 +782,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
 
@@ -810,7 +810,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           });
         });
@@ -875,7 +875,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
           orgId,
           personId: ownerPersonId,
           idpIdentity: "kalle@normain.com",
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           method: "terminal",
         });
         const signal = yield* TunnelSignal;
@@ -897,7 +897,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           }),
         );
@@ -923,7 +923,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method,
           });
         });
@@ -972,7 +972,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId: ownerPersonId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method,
           });
         });
@@ -1008,7 +1008,7 @@ describe("TunnelServer (against local dev Postgres)", () => {
             orgId,
             personId,
             idpIdentity: "kalle@normain.com",
-            targetMachineId: deviceId,
+            targetDeviceId: deviceId,
             method: "terminal",
           });
         });

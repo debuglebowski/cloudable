@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 // These are the tests that matter most in this feature. Everything else is plumbing:
 // this decides who can read a departed colleague's home directory.
 import * as schema from "@cloudable/schema";
-import { elevations, devices, orgs, people, settingValues, snapshots } from "@cloudable/schema";
+import { devices, elevations, orgs, people, settingValues, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";

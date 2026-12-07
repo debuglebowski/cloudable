@@ -36,7 +36,7 @@ export class SnapshotError extends Data.TaggedError("SnapshotError")<{
 export type RestoreMode = "data" | "config" | "full";
 
 export interface RestoreSnapshotOptions {
-  targetMachineId: string;
+  targetDeviceId: string;
   /**
    * Restore modes are escalating-approval, gated by the approval object
    * for HUMAN-initiated restores. `null` here means a
@@ -53,7 +53,7 @@ export interface RestoreSnapshotOptions {
 
 export interface RestoreSnapshotResult {
   snapshotId: string;
-  targetMachineId: string;
+  targetDeviceId: string;
   mode: RestoreMode;
   restoredAt: Date;
 }
@@ -77,7 +77,7 @@ export const restoreSnapshot = (
     }
 
     // Nothing here reattaches anything. A real restore would hand the snapshotted
-    // volume back to `options.targetMachineId` via `ProvisioningService` and emit
+    // volume back to `options.targetDeviceId` via `ProvisioningService` and emit
     // `snapshot.restored`; no `ProvisioningService` in this build has a restore
     // operation at all, and unit 15's own `restoreSnapshot` documents the same gap.
     //

@@ -75,7 +75,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "offboarding",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "leaving the company",
         });
       }),
@@ -108,7 +108,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: deviceId,
+          targetDeviceId: deviceId,
           reason: "org policy is admin_access_policy: always",
         });
       }),
@@ -141,7 +141,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "need to recover files",
         });
       }),
@@ -181,7 +181,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "break_glass",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "production incident",
         });
       }),
@@ -225,7 +225,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "snapshot_restore",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "full restore under a none-mode org policy",
           requiredModeFloor: "dual",
         });
@@ -251,7 +251,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "snapshot_restore",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "config restore under an already-dual org policy",
           requiredModeFloor: "single",
         });
@@ -274,7 +274,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "snapshot_restore",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "data restore, no floor",
         });
       }),
@@ -296,7 +296,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "snapshot_restore",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "restore prod snapshot",
         });
       }),
@@ -359,7 +359,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "recovering a departed colleague's file",
         });
       }),
@@ -400,7 +400,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "changed my mind",
         });
       }),
@@ -428,7 +428,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "recovering a departed colleague's file",
         });
       }),
@@ -457,7 +457,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "break_glass",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "incident",
         });
       }),
@@ -491,7 +491,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "offboarding",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "leaving",
         });
       }),
@@ -543,7 +543,7 @@ describe("ApprovalService", () => {
           orgId,
           actionType: "admin_access",
           requestedByPersonId: personId,
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "need to recover files",
         });
       }),
@@ -584,7 +584,7 @@ describe("ApprovalService", () => {
           orgId: crypto.randomUUID(),
           actionType: "admin_access",
           requestedByPersonId: crypto.randomUUID(),
-          targetMachineId: null,
+          targetDeviceId: null,
           reason: "   ",
         });
       }),
@@ -605,7 +605,7 @@ describe("ApprovalService", () => {
             orgId,
             actionType: "admin_access",
             requestedByPersonId: personId,
-            targetMachineId: null,
+            targetDeviceId: null,
             reason: `request ${i}`,
           });
         }),
@@ -657,7 +657,7 @@ describe("ApprovalService", () => {
         mode: "single",
         status: "pending",
         requestedByPersonId: personId,
-        targetMachineId: null,
+        targetDeviceId: null,
         reason: "expiring soon",
         requiredApprovals: 1,
         expiresAt: past,

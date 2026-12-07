@@ -31,7 +31,7 @@ export type SnapshotEvent =
         mode: "data" | "config" | "full";
         /** The device that ended up with the data — for a new-device restore, the
          * device that was just created for it, never the one the snapshot came from. */
-        targetMachineId: string;
+        targetDeviceId: string;
         approvalId: string;
         /** Whether this restore provisioned a device or overwrote one that existed.
          * "Put back onto their device" and "built them a new one" are different events

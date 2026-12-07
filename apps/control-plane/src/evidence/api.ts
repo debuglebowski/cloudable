@@ -6,7 +6,7 @@ import { CurrentUserAuthentication } from "../http/middleware/auth";
  * Wire schema for the normalised evidence projection. Kept in
  * lockstep with `./projection.ts`'s `EvidenceRecord`/
  * `EvidenceExtensions` TypeScript shapes by hand — there's exactly one of
- * each in this unit, so a codegen step would be more devicery than the
+ * each in this unit, so a codegen step would be more machinery than the
  * duplication it removes.
  */
 const ActorSchema = Schema.Struct({

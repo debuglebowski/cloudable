@@ -222,8 +222,8 @@ export function ProfileDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Archive "{profile.name}"?</AlertDialogTitle>
             <AlertDialogDescription>
-              No new device can use it. The {profile.deviceCount} device(s) on it keep its
-              settings. A profile cannot be unarchived.
+              No new device can use it. The {profile.deviceCount} device(s) on it keep its settings.
+              A profile cannot be unarchived.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

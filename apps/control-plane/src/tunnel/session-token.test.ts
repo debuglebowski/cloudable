@@ -11,7 +11,7 @@ import {
 
 const baseInput = {
   idpIdentity: "kalle@normain.com",
-  targetMachineId: "device-1",
+  targetDeviceId: "device-1",
   targetOsUser: "ubuntu",
   method: "terminal" as const,
 };
@@ -26,7 +26,7 @@ describe("session-token", () => {
 
     const { minted, claims } = await Effect.runPromise(Effect.provide(program, LocalSignerLive));
     expect(claims.idpIdentity).toBe(baseInput.idpIdentity);
-    expect(claims.targetMachineId).toBe(baseInput.targetMachineId);
+    expect(claims.targetMachineId).toBe(baseInput.targetDeviceId);
     expect(claims.targetOsUser).toBe(baseInput.targetOsUser);
     expect(claims.method).toBe(baseInput.method);
     expect(claims.expiresAt.getTime()).toBe(minted.expiresAt.getTime());
@@ -74,7 +74,7 @@ describe("session-token", () => {
       const signer = yield* SignerTag;
       const claims = {
         idpIdentity: baseInput.idpIdentity,
-        targetMachineId: baseInput.targetMachineId,
+        targetMachineId: baseInput.targetDeviceId,
         targetOsUser: baseInput.targetOsUser,
         method: baseInput.method,
         issuedAt: new Date(Date.now() - 60_000).toISOString(),

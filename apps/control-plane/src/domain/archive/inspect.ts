@@ -28,8 +28,8 @@ import { DISK_MOUNT_PATH, type SnapshotFilesystem } from "../../snapshot-fs/ext4
 import { resolveAccessMethodsEnabled } from "../device/settings";
 import {
   ArchiveDbError,
-  InspectionSessionNotFoundError,
   type DeviceNotFoundError,
+  InspectionSessionNotFoundError,
   SnapshotDiskNotReadableError,
   SnapshotEmptyError,
   SnapshotExpiredError,

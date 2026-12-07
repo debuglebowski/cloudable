@@ -45,7 +45,7 @@ export function BrowseFilesDialog({ device, open, onOpenChange }: BrowseFilesDia
 
   function handleBrowse() {
     mutation.mutate(
-      { targetMachineId: device.id, method: "files" },
+      { targetDeviceId: device.id, method: "files" },
       {
         onSuccess: (session) => {
           handleOpenChange(false);

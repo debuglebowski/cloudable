@@ -17,6 +17,18 @@ describe("AgentSessionToken", () => {
     expect(identity).toEqual({ orgId: "org-1", deviceId: "device-1" });
   });
 
+  test("the token body keeps the wire key machineId, so tokens minted before the rename still verify", async () => {
+    const token = await run(
+      Effect.map(
+        AgentSessionToken,
+        (sessions) => sessions.mint({ orgId: "org-1", deviceId: "device-1" }).token,
+      ),
+    );
+    const body = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"));
+    expect(body.machineId).toBe("device-1");
+    expect(body.deviceId).toBeUndefined();
+  });
+
   test("mint sets expiresAt in the future by the configured TTL", async () => {
     const before = Date.now();
     const expiresAt = await run(

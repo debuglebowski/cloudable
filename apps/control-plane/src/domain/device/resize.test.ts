@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
 import {
   events,
-  integrations,
   devices,
+  integrations,
   orgs,
   people,
   profiles,

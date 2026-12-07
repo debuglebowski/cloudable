@@ -127,9 +127,7 @@ export const requestPackageAction = (input: {
     const view = yield* deviceService
       .packagesView(input.deviceId, input.orgId)
       // The caller already checked the device is there and theirs to ask about.
-      .pipe(
-        Effect.catchTags({ DeviceServiceError: Effect.die, DeviceNotFoundError: Effect.die }),
-      );
+      .pipe(Effect.catchTags({ DeviceServiceError: Effect.die, DeviceNotFoundError: Effect.die }));
     const row = view.items.find((item) => item.packageName === input.packageName);
     const payload: PackageInstallPayload = {
       packageName: input.packageName,
@@ -174,7 +172,7 @@ export const requestPackageAction = (input: {
         orgId: input.orgId,
         actionType: "package_install",
         requestedByPersonId: input.personId,
-        targetMachineId: input.deviceId,
+        targetDeviceId: input.deviceId,
         reason,
         payload,
       })

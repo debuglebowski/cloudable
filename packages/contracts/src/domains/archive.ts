@@ -68,7 +68,7 @@ export interface RestoreSnapshotResponse {
   snapshotId: string;
   /** Null only while a new-device restore is pending approval: the device is not created
    * until the restore that creates it has been approved. */
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   mode: RestoreMode;
   approvalId: string;
   approvalStatus: ApprovalStatus;

@@ -11,7 +11,7 @@ import {
   type RestoreTarget,
   useRestoreSnapshot,
 } from "@/api/archive";
-import { listDevices, devicesKeys } from "@/api/devices";
+import { devicesKeys, listDevices } from "@/api/devices";
 import { listPeople, peopleKeys } from "@/api/people";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

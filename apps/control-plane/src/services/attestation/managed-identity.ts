@@ -7,11 +7,7 @@ import { Effect } from "effect";
 import { type JWTPayload, createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { config } from "../../config";
 import { Db } from "../../db/layer";
-import {
-  AttestationError,
-  type AttestationMethod,
-  type DeviceIdentity,
-} from "./AttestationMethod";
+import { AttestationError, type AttestationMethod, type DeviceIdentity } from "./AttestationMethod";
 
 /**
  * Azure claim carrying the managed identity's ARM resource id (`xms_mirid`)
@@ -237,7 +233,7 @@ export const makeManagedIdentityAttestation = (
  * A plain `eq()` here is exact-string, so it silently never matches whichever
  * devices had their `externalResourceId` recorded via a differently-cased
  * ARM response than the one IMDS happens to issue at attestation time — this
- * masqueraded as `unknown_device` in production.
+ * masqueraded as an unknown device in production.
  */
 export const resolveDeviceByResourceId = (
   db: PostgresJsDatabase<typeof schema>,

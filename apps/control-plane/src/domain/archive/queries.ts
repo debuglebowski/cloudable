@@ -180,7 +180,7 @@ export interface RestoreRequestInput {
   targetKind: "new_device" | "existing_device";
   /** Null for a pending new-device restore — the device is not created until the
    * restore that creates it has been approved. Filled in on resume. */
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   ownerPersonId: string | null;
   newDeviceName: string | null;
   confirmDestroysData: boolean;
@@ -239,7 +239,7 @@ export const markRestoreRequestCompleted = (
           .update(restoreRequests)
           .set({
             completedAt: new Date(),
-            ...(restoredDeviceId === undefined ? {} : { targetMachineId: restoredDeviceId }),
+            ...(restoredDeviceId === undefined ? {} : { targetDeviceId: restoredDeviceId }),
           })
           .where(eq(restoreRequests.approvalId, approvalId)),
       "mark_restore_request_completed",

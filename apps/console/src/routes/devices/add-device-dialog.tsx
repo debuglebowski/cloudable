@@ -16,9 +16,9 @@ import {
 import type { ComponentType, FormEvent, ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
+import { createDevice, devicesKeys, listDevices } from "@/api/devices";
 import type { CloudProvider } from "@/api/integrations";
 import { useIntegrations } from "@/api/integrations";
-import { createDevice, listDevices, devicesKeys } from "@/api/devices";
 import { listPeople } from "@/api/people-directory";
 import { useProfiles } from "@/api/profiles";
 import type { CatalogItem } from "@/api/provider-catalog";

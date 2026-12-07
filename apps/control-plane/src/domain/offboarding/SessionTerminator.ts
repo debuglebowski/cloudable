@@ -9,7 +9,7 @@ import type { TunnelError } from "../../tunnel/server";
  * session on it, not merely blocks new ones from starting. Narrow port,
  * same reasoning as `DeviceArchiver`/`CertificateRevoker`: lets
  * `offboardPerson` be unit-tested against a mock without needing
- * `TunnelServer`'s Db/EventBus/Signer devicery pulled into every test.
+ * `TunnelServer`'s Db/EventBus/Signer machinery pulled into every test.
  */
 export interface SessionTerminator {
   terminateForDevice: (

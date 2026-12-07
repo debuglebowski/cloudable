@@ -236,9 +236,7 @@ export const upgradeDevice = (
     });
     const device = deviceRows[0];
     if (!device) {
-      return yield* Effect.fail(
-        new UpgradeError({ reason: "device_not_found", cause: deviceId }),
-      );
+      return yield* Effect.fail(new UpgradeError({ reason: "device_not_found", cause: deviceId }));
     }
     if (device.state === "stopped") {
       return yield* Effect.fail(new UpgradeError({ reason: "device_stopped", cause: deviceId }));
@@ -386,7 +384,7 @@ export const upgradeDevice = (
     // --- 4. roll back --------------------------------------------------------
     const restoreOutcome = yield* Effect.either(
       restoreSnapshot(snapshot.id, "full", {
-        targetMachineId: deviceId,
+        targetDeviceId: deviceId,
         approvalId: null,
         reason: `automatic rollback of failed upgrade to ${targetImage}: ${failureReason}`,
       }),

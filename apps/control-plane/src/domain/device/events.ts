@@ -1,4 +1,4 @@
-import type { DomainEvent, DeviceEvent } from "@cloudable/events";
+import type { DeviceEvent, DomainEvent } from "@cloudable/events";
 import type { DeviceLastKnownState, DeviceReportedState } from "./types";
 
 export interface DeriveEventsContext {
@@ -292,9 +292,7 @@ export interface DeviceProvisioningFailedInput extends ActorContext {
  * row itself, so it survives in the append-only event log even after a
  * later successful attempt clears the row's own `lastError`.
  */
-export function deviceProvisioningFailedEvent(
-  input: DeviceProvisioningFailedInput,
-): DeviceEvent {
+export function deviceProvisioningFailedEvent(input: DeviceProvisioningFailedInput): DeviceEvent {
   return {
     id: PLACEHOLDER_ID,
     type: "device.provisioning_failed",

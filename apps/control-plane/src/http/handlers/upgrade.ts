@@ -61,9 +61,7 @@ export const UpgradeLive = HttpApiBuilder.group(Api, "upgrade", (handlers) =>
           yield* deviceService.getById(path.deviceId, currentUser.orgId).pipe(
             Effect.catchTags({
               DeviceNotFoundError: () =>
-                Effect.fail(
-                  new UpgradeError({ reason: "device_not_found", cause: path.deviceId }),
-                ),
+                Effect.fail(new UpgradeError({ reason: "device_not_found", cause: path.deviceId })),
               DeviceServiceError: (cause) =>
                 Effect.fail(new UpgradeError({ reason: "db_error", cause })),
             }),

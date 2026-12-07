@@ -11,7 +11,8 @@ import { actorTypeEnum } from "../shared";
 //
 // `type` values are a public interface: additive only, never
 // renamed or removed. See `packages/events` for the catalogue and its
-// snapshot test.
+// snapshot test. The one exception, made once: migration 0038 renamed
+// `machine.*` to `device.*` in place and recorded `org.events_rewritten`.
 // ---------------------------------------------------------------------------
 export const events = pgTable(
   "events",

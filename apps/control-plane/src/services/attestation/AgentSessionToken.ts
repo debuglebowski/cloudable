@@ -32,7 +32,8 @@ const sign = (data: string): string =>
 interface SessionPayload {
   readonly purpose: typeof PURPOSE;
   readonly orgId: string;
-  readonly deviceId: string;
+  // Wire value, kept: tokens minted before the rename are still in agents' hands.
+  readonly machineId: string;
   readonly exp: number; // epoch ms
 }
 
@@ -42,7 +43,7 @@ const isSessionPayload = (value: unknown): value is SessionPayload => {
   return (
     record.purpose === PURPOSE &&
     typeof record.orgId === "string" &&
-    typeof record.deviceId === "string" &&
+    typeof record.machineId === "string" &&
     typeof record.exp === "number"
   );
 };
@@ -59,7 +60,7 @@ export class AgentSessionToken extends Effect.Service<AgentSessionToken>()("Agen
       const payload: SessionPayload = {
         purpose: PURPOSE,
         orgId: identity.orgId,
-        deviceId: identity.deviceId,
+        machineId: identity.deviceId,
         exp,
       };
       const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -95,7 +96,7 @@ export class AgentSessionToken extends Effect.Service<AgentSessionToken>()("Agen
         if (decoded.exp < Date.now()) {
           return yield* Effect.fail(new AgentSessionError({ reason: "expired" }));
         }
-        return { orgId: decoded.orgId, deviceId: decoded.deviceId };
+        return { orgId: decoded.orgId, deviceId: decoded.machineId };
       });
 
     return { mint, verify } as const;

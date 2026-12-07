@@ -41,13 +41,32 @@ Violating any of these breaks a stated customer promise. They are not preference
 11. **Event type names are a public interface.** Additive changes only. No renaming.
 12. **The agent never submits audit events.** It reports observed state; the control plane diffs and emits. A user with root could otherwise write their own audit history.
 
+One documented exception to 2 and 11: the 2026-12 rename rewrote stored events, `machine.*` types to `device.*`. See §1, "Machine becomes device".
+
 ---
 
 ## 1. Terminology
 
-`device` — in the API, CLI, database and UI. One word, no synonyms. "Workspace" is rejected.
+`device` — in the API, CLI, database and UI. One word, no synonyms. "Machine" and "Workspace" are rejected. "VM" is fine where it means the Azure resource behind a device.
 
 Compliance evaluations are **compliance checks**, never "tests".
+
+### Machine becomes device (2026-12)
+
+Until 2026-12 the word was `machine`. Cloudable now governs devices in general: Mac laptops first, cloud machines at the edge. So every governed computer is a device, a cloud VM included, and "device" is the word in code, API, CLI, console, database and docs.
+
+It was done once, now, as a hard cut: `/devices`, `cloudable devices`, a `devices` table, no aliases for the old names. Very few people run Cloudable yet. A clean break costs little now and only gets dearer.
+
+Event types moved too: `machine.*` became `device.*`. That breaks invariants #2 and #11, once, on purpose. One migration (0038) rewrote the stored events: their types, and any payload key or value that named a machine. It recorded one `org.events_rewritten` event per org it touched, so the audit trail shows it. This is the only exception. Nothing else rewrites stored events or renames a type.
+
+The old name stays wherever something outside this repo depends on it:
+
+- Wire names deployed agents and tunnel daemons send or read: `machineId` in the attest response and the join token, the session token claim `targetMachineId`, and wire values such as the reason code `wrong_machine`.
+- `MACHINE_TOKEN`, the env var on the device.
+- Control-plane env vars the deploy repo sets: `AZURE_MACHINES_LOCATION`, `AZURE_MACHINES_RESOURCE_GROUP`, `AZURE_MACHINES_SUBNET_ID`.
+- The Azure tag `cloudable-machine-id`. Local Docker names and labels `cloudable-machine-*`, and the image `cloudable-local-machine`.
+- Everything in `infra/` and `.github/`: Terraform resource and variable names, the "Cloudable Machine Operator" role, workflow names, `MACHINE_SHELL_CHECK_REQUIRED`. Renaming a Terraform resource destroys the live one.
+- Old migration files. They never change.
 
 ---
 
@@ -564,7 +583,7 @@ Indexed on `(org_id, type, occurred_at)`.
 
 `domain.thing_happened` — lowercase, dotted, verb in past tense. Events are facts that already happened; nothing is named as a command or an intention.
 
-**Never renamed.** Adding a field is additive and permitted. Changing a field's meaning requires a new event type and deprecation of the old one with notice.
+**Never renamed.** The one exception is the 2026-12 `machine.*` to `device.*` rename, see §1. Adding a field is additive and permitted. Changing a field's meaning requires a new event type and deprecation of the old one with notice.
 
 ### Tiers
 

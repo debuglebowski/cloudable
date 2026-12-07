@@ -102,7 +102,7 @@ export type SessionMethod = "terminal" | "ssh" | "files";
 export type SessionRowMethod = SessionMethod | "snapshot_files";
 
 export interface MintSessionTokenRequest {
-  targetMachineId: string;
+  targetDeviceId: string;
   method: SessionMethod;
 }
 

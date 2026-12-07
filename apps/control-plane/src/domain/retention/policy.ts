@@ -17,7 +17,7 @@ import {
  *
  * Pure on purpose, with no database or Effect dependencies: `applySettingChange`
  * validates writes against it and the sweep reads through it, and neither should have to
- * import the other's devicery.
+ * import the other's machinery.
  */
 
 export const EVENTS_RETENTION_DAYS_KEY = EVENTS_RETENTION_SETTING_KEY;

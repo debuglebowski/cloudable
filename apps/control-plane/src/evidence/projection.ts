@@ -160,6 +160,8 @@ function summarize(row: RawEventRow): string {
       return `A ${event.payload.kind} integration ("${event.payload.identifier}") was removed.`;
     case "org.events_expired":
       return `${event.payload.deletedCount} event(s) older than ${event.payload.cutoff} were deleted under the org's ${event.payload.retentionDays}-day event retention window.`;
+    case "org.events_rewritten":
+      return `Migration ${event.payload.migration} rewrote ${event.payload.rewrittenCount} stored event(s): ${event.payload.typeRenames.map((r) => `${r.from} -> ${r.to} (${r.count})`).join(", ") || "no type renames"}.`;
 
     case "person.added":
       return `${event.payload.email} was added to the org (${event.payload.source}).`;
@@ -266,7 +268,7 @@ function summarize(row: RawEventRow): string {
     case "snapshot.created":
       return `Snapshot created (${event.payload.trigger}) in ${event.payload.region}, ${event.payload.sizeBytes} bytes.`;
     case "snapshot.restored":
-      return `Snapshot restored (${event.payload.mode}) to device ${event.payload.targetMachineId} under approval ${event.payload.approvalId}.`;
+      return `Snapshot restored (${event.payload.mode}) to device ${event.payload.targetDeviceId} under approval ${event.payload.approvalId}.`;
     case "snapshot.data_missing":
       return `${event.payload.missingDiskExternalIds.length} of ${event.payload.recordedDiskCount} disk(s) this snapshot recorded were missing at the provider, with retention open until ${event.payload.expiresAt}. The data is gone early; the record is not.`;
     case "snapshot.expired":
@@ -412,6 +414,7 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "org.integration_connected":
     case "org.integration_removed":
     case "org.events_expired":
+    case "org.events_rewritten":
     case "person.added":
     case "person.activated":
     case "person.deactivated":

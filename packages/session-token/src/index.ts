@@ -38,6 +38,7 @@ export type SessionMethod = "terminal" | "ssh" | "files";
 
 export interface SessionClaims {
   idpIdentity: string;
+  /** The target device's id. Named after the wire claim in `RawClaims`. */
   targetMachineId: string;
   targetOsUser: string;
   /** `string`, not `SessionMethod` — see `RawClaims.method` for why. A consumer must match
@@ -49,6 +50,7 @@ export interface SessionClaims {
 
 interface RawClaims {
   idpIdentity: string;
+  // Wire value, kept for deployed agents: tunnel daemons on devices read this claim name.
   targetMachineId: string;
   targetOsUser: string;
   /**

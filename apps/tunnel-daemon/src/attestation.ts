@@ -89,7 +89,8 @@ export async function attest(): Promise<CachedSession> {
     bearerToken: response.bearerToken,
     expiresAt: new Date(response.expiresAt),
     orgId: response.orgId,
-    deviceId: response.deviceId,
+    // Wire value, kept for deployed agents.
+    deviceId: response.machineId,
   };
   return cached;
 }

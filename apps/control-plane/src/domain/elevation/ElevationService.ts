@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import { ApprovalService } from "../../services/ApprovalService";
 import { EventBus, toEventRows } from "../../services/EventBus";
-import { ElevationRepoTag, type DeviceRecord } from "./ElevationRepo";
+import { type DeviceRecord, ElevationRepoTag } from "./ElevationRepo";
 import {
   type EventContext,
   buildAutoApprovalGrantedEvent,
@@ -27,6 +27,7 @@ import {
 } from "./policy";
 import {
   ApprovalServiceCallError,
+  DeviceNotFoundError,
   type Elevation,
   ElevationInfraError,
   ElevationNotFoundError,
@@ -34,7 +35,6 @@ import {
   ElevationStateError,
   type ElevationStatus,
   ElevationValidationError,
-  DeviceNotFoundError,
   PersonNotFoundError,
   type RequestElevationInput,
   SelfOwnedDeviceError,
@@ -296,7 +296,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
               orgId: device.orgId,
               actionType: "admin_access",
               requestedByPersonId: input.personId,
-              targetMachineId: device.id,
+              targetDeviceId: device.id,
               reason,
             })
             .pipe(Effect.mapError(toApprovalServiceCallError));
@@ -359,7 +359,7 @@ export class ElevationService extends Effect.Service<ElevationService>()("Elevat
             orgId: device.orgId,
             actionType: "admin_access",
             requestedByPersonId: input.personId,
-            targetMachineId: device.id,
+            targetDeviceId: device.id,
             reason,
           })
           .pipe(Effect.mapError(toApprovalServiceCallError));

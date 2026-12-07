@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   type ManifestHistoryEntry,
   type ManifestHistoryState,
-  getDeviceManifestHistory,
   devicesKeys,
+  getDeviceManifestHistory,
 } from "@/api/devices";
 import { listPeople as listPeopleDirectory } from "@/api/people-directory";
 import { ActorCell } from "@/components/actor-cell";
@@ -122,9 +122,8 @@ function ManifestHistoryCard({
       <CardHeader>
         <CardTitle>Manifest history</CardTitle>
         <CardDescription>
-          Every recorded change to what this device is declared to run, newest first. Changes to
-          the org and to the device's profile are included: they change what this device resolves
-          to.
+          Every recorded change to what this device is declared to run, newest first. Changes to the
+          org and to the device's profile are included: they change what this device resolves to.
         </CardDescription>
       </CardHeader>
       {/* Capped rather than stretched: the card ends where its content does, and a long

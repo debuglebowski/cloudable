@@ -256,7 +256,7 @@ treated as meaningfully more dangerous than the data/config it captures alongsid
 
 ## Restore modes — escalating approval
 
-`restoreSnapshot(snapshotId, mode, requestedByPersonId, targetMachineId, reason,
+`restoreSnapshot(snapshotId, mode, requestedByPersonId, targetDeviceId, reason,
 confirmSecretBindings?)` (`domain/archive/restore.ts`) is gated by `ApprovalService`
 (unit 5) before anything happens: it always calls `ApprovalService.request({actionType:
 "snapshot_restore", ...})` and only performs the restore — i.e. writes
@@ -310,7 +310,7 @@ a caller reused a request shape.
 `ApprovalService.request()` returns:
 
 - `"approved"` — the restore happens and `snapshot.restored` is written, with
-  `{mode, targetMachineId, approvalId}`.
+  `{mode, targetDeviceId, approvalId}`.
 - `"rejected"` or `"expired"` — `restoreSnapshot()` fails with `RestoreNotApprovedError`
   (`403`). Nothing is written to `snapshot.restored` (unit 5's `ApprovalService` is
   responsible for its own `approval.denied`/`approval.expired` events).
@@ -397,7 +397,7 @@ A device's size is chosen when it is created, and can be changed later (`domain/
 `cloudable devices compute`) returns a week of hourly CPU use from Azure Monitor and, on a
 burstable B-series size, its CPU credits: the balance now and how many hours it had none and ran
 at its base rate. It reads them with the control plane's own identity, which needs
-`Microsoft.Insights/metrics/read` on the devices' resource group ("Cloudable Device Operator",
+`Microsoft.Insights/metrics/read` on the devices' resource group ("Cloudable Machine Operator",
 applied by hand as Owner). Without it, the card says so instead of showing numbers.
 
 ## Stopping and starting a device
@@ -696,7 +696,7 @@ of an expensive handle, never a record of anything.
 
 Azure authorizes `grantAccess` against `Microsoft.Compute/snapshots/beginGetAccess/action`,
 which is **not** the `disks/beginGetAccess` the archive path already has. Both are on
-`azurerm_role_definition.device_operator`; a missing one surfaces as an authorization
+`azurerm_role_definition.machine_operator`; a missing one surfaces as an authorization
 failure that the Activity Log does not record.
 
 ### Audit

@@ -25,7 +25,7 @@ export interface SessionForAttach {
  * attach and replay the stored token to the daemon: `sessions.orgId === currentUser.orgId &&
  * sessions.personId === currentUser.personId && endedAt IS NULL` (the plan's own stated
  * authorization rule — deliberately not "any admin can attach to anyone's session", that's
- * the elevation-approval devicery's job, not a bypass added here). Returns `undefined` for a
+ * the elevation-approval machinery's job, not a bypass added here). Returns `undefined` for a
  * nonexistent id rather than failing — "not found" and "found but not authorized" are handled
  * identically by the caller (a 404, not a 403, leaking nothing about whether the id exists).
  */

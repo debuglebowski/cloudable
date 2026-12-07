@@ -77,7 +77,7 @@ import {
  *
  * `useDeviceActivityState` is what joins them. A hook plus two components,
  * rather than a context provider, because there is exactly one consumer —
- * threading one object through two props is less devicery than a provider.
+ * threading one object through two props is less machinery than a provider.
  */
 export function useDeviceActivityState(
   deviceId: string,

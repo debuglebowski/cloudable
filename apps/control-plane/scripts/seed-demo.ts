@@ -293,7 +293,7 @@ async function main() {
     "/api/v1/approvals",
     {
       actionType: "break_glass",
-      targetMachineId: dbProd.id,
+      targetDeviceId: dbProd.id,
       reason: "Customer P1 — production database locked, need shell to unblock a stuck migration.",
     },
     priyaCookie,
@@ -310,7 +310,7 @@ async function main() {
     "/api/v1/approvals",
     {
       actionType: "snapshot_restore",
-      targetMachineId: buildRunner.id,
+      targetDeviceId: buildRunner.id,
       reason: "Restore last night's snapshot after a bad config push wiped local state.",
     },
     marcusCookie,
@@ -321,7 +321,7 @@ async function main() {
     "/api/v1/approvals",
     {
       actionType: "snapshot_restore",
-      targetMachineId: staging.id,
+      targetDeviceId: staging.id,
       reason: "Restore full config and secret bindings to a two-week-old snapshot.",
     },
     jordanCookie,
@@ -341,7 +341,7 @@ async function main() {
     "/api/v1/approvals",
     {
       actionType: "admin_access",
-      targetMachineId: analytics.id,
+      targetDeviceId: analytics.id,
       reason: "Owner is on leave; need to pull a log file for the SOC2 auditor's sample request.",
     },
     elenaCookie,
@@ -370,7 +370,7 @@ async function main() {
   await api(
     "POST",
     "/api/v1/access/sessions",
-    { targetMachineId: buildRunner.id, targetOsUser: "marcus", method: "terminal" },
+    { targetDeviceId: buildRunner.id, targetOsUser: "marcus", method: "terminal" },
     marcusCookie,
   );
   console.log("sessions: 1 minted (active)");

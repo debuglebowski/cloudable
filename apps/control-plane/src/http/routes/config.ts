@@ -1,10 +1,10 @@
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
 import {
+  DeviceNotFoundError,
   InvalidScopeError,
   InvalidSettingValueError,
   LockedSettingError,
-  DeviceNotFoundError,
   SettingWriteError,
 } from "../../domain/config/errors";
 import { AdminRoleRequiredError } from "../../domain/people/authorization";

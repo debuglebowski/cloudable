@@ -15,15 +15,10 @@ import type {
 // setting is approved.
 // ---------------------------------------------------------------------------
 import { oneOf, parseArgs, positiveInt, readSpec } from "./args";
+import { PACKAGE_EDIT_FLAGS, describeEnsureApprovals, packageEdits, settingLabel } from "./devices";
 import { UsageError } from "./errors";
 import { authenticatedApiRequest, patchJson, postJson } from "./http-client";
 import { type OrgWire, fetchOrg } from "./identity";
-import {
-  PACKAGE_EDIT_FLAGS,
-  describeEnsureApprovals,
-  packageEdits,
-  settingLabel,
-} from "./devices";
 import { dash, printEmpty, printFields, printJson, printTable } from "./output";
 import { usageFor } from "./program";
 import {

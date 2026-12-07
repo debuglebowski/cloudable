@@ -20,7 +20,7 @@ import { toast } from "sonner";
 
 import { type ArchivedSnapshot, useDeviceSnapshots } from "@/api/archive";
 import { SEVERITY_VARIANT, daysOpen, useComplianceChecks } from "@/api/audit";
-import { getDevice, isDeviceStale, devicesKeys, setDevicePower } from "@/api/devices";
+import { devicesKeys, getDevice, isDeviceStale, setDevicePower } from "@/api/devices";
 import { listPeople as listPeopleDirectory } from "@/api/people-directory";
 import { useProfile } from "@/api/profiles";
 import { ControlStatus } from "@/components/control-status";
@@ -517,9 +517,7 @@ export function DeviceDetailPage() {
               </dl>
             </CardContent>
           </Card>
-          {can("restart") && (
-            <DeviceComputeCard deviceId={device.id} sizeSku={device.sizeSku} />
-          )}
+          {can("restart") && <DeviceComputeCard deviceId={device.id} sizeSku={device.sizeSku} />}
         </TabsContent>
 
         <TabsContent value="manifest">

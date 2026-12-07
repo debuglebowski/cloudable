@@ -32,10 +32,10 @@
 import * as childProcess from "node:child_process";
 import * as http from "node:http";
 import {
-  type IssueCertificateRequest,
-  type IssueCertificateResponse,
   DEVICE_OS_USER,
   type DeviceScope,
+  type IssueCertificateRequest,
+  type IssueCertificateResponse,
 } from "@cloudable/contracts";
 import { config } from "./config";
 import { generateRawEd25519KeyPair } from "./ed25519-keys";
@@ -209,7 +209,7 @@ export async function login(options: LoginOptions): Promise<LoginResult> {
   //
   // Both writes land before the ssh-agent step, which is the part that can
   // fail on a box with no agent. Being signed in to the API should not depend
-  // on whether this device happens to run one.
+  // on whether this computer happens to run one.
   saveSession({ token: response.token, email: "" });
   const identity = await currentIdentity();
   saveSession({ token: response.token, email: identity.email });

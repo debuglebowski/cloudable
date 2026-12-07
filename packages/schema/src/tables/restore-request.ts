@@ -6,7 +6,7 @@ import { approvals } from "./approval";
  * approval mode) — persisted so `resumeRestore` can pick up exactly where
  * `restoreSnapshot` left off once the approval is later decided. Unlike
  * offboarding, a restore's approval alone can't identify what to
- * do: `approvals.targetMachineId` and `.reason` survive, but `snapshotId`,
+ * do: `approvals.targetDeviceId` and `.reason` survive, but `snapshotId`,
  * `mode`, and `confirmSecretBindings` (safety-critical — never inferred,
  * see `restore.ts`'s own doc comment) have no home on the generic approval
  * row. Keyed 1:1 by `approvalId` rather than its own surrogate id — there is
@@ -27,7 +27,7 @@ export const restoreRequests = pgTable("restore_requests", {
   // Nullable since `target_kind: "new_device"`: the device does not exist yet and must
   // not be created for a restore nobody has approved. Filled in by `resumeRestore` once
   // the device is real, so the row still records what the restore actually landed on.
-  targetMachineId: uuid("target_device_id"),
+  targetDeviceId: uuid("target_device_id"),
   // Only for `target_kind: "new_device"`. The owner is never inferred from the snapshot's
   // original device — a common restore is recovering an offboarded person's data, and
   // that owner is exactly the one who should not get the new device (invariant 3: exactly

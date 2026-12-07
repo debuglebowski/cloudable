@@ -12,7 +12,7 @@ name: Docker provisioning check
 # Dockerfile. A package mirror inside the build started stalling, and one run
 # hit the test's timeout and read as a code regression.
 #
-# The backend it covers is dev/demo only (see `apps/agent/docker/local-machine/
+# The backend it covers is dev/demo only (see `apps/agent/docker/local-device/
 # Dockerfile`), so the main job should not pay minutes for it on a console or
 # SSO commit. Here it runs only on the paths that can actually break it, and
 # `ci.yml` sets `SKIP_DOCKER_PROVISIONING_CHECK` to leave it to this workflow.
@@ -89,11 +89,11 @@ jobs:
       # test's `docker image inspect` finds it and skips building entirely.
       # Nothing is pushed; this image is dev/demo only and not a release
       # artifact.
-      - name: Build local-machine image (cached)
+      - name: Build local-device image (cached)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: apps/agent
-          file: apps/agent/docker/local-machine/Dockerfile
+          file: apps/agent/docker/local-device/Dockerfile
           push: false
           load: true
           tags: ${{ steps.image-tag.outputs.tag }}
@@ -103,8 +103,8 @@ jobs:
           # index — each workflow missing whenever the other ran last, which
           # would have quietly defeated the caching this step exists for.
           # That one keeps the default; this one moves out of its way.
-          cache-from: type=gha,scope=local-machine
-          cache-to: type=gha,mode=max,scope=local-machine
+          cache-from: type=gha,scope=local-device
+          cache-to: type=gha,mode=max,scope=local-device
           build-args: |
             BASE_IMAGE=ubuntu:22.04
             AGENT_BINARY=dist/cloudable-agent-linux-x64

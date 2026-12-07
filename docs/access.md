@@ -828,7 +828,7 @@ paths and internals into a browser and the control plane's logs — the same rul
 ## 4c. Snapshot inspection (`method: "snapshot_files"`) — a session with no device
 
 `docs/lifecycle.md` owns this; what belongs here is why it is a `sessions` row at all when
-nothing in this document's devicery touches it.
+nothing in this document's machinery touches it.
 
 It never reaches a tunnel daemon. The control plane reads the archived device's disk
 snapshot itself, so there is no PTY, no `su`, no privilege drop, no attach websocket and

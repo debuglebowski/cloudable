@@ -195,7 +195,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
 
     if (result.claims.targetMachineId !== deps.deviceId) {
-      return { ok: false, reason: "wrong_device" };
+      // Wire value, kept for deployed agents.
+      return { ok: false, reason: "wrong_machine" };
     }
 
     // WHICH KIND OF SESSION THIS IS COMES FROM THE VERIFIED TOKEN, NEVER FROM THE FRAME.

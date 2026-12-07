@@ -49,9 +49,10 @@ admin generates and gives to a device at boot; the agent reads it from the
 A join token is a self-contained, HMAC-signed opaque string —
 `jt.<base64url payload>.<base64url signature>` — verified with a server
 secret (`JOIN_TOKEN_SECRET`, defaulting to a dev-only value like the rest of
-this build's config). It carries `{orgId, deviceId}` directly, so
-verification never needs a database round trip and this unit didn't need to
-add a token-storage migration to `packages/schema` (owned elsewhere).
+this build's config). It carries `{orgId, machineId}` directly, so verification
+never needs a database round trip and this unit didn't need to add a
+token-storage migration to `packages/schema` (owned elsewhere). `machineId` is
+the old wire key, kept so tokens held by deployed devices still verify.
 **Tradeoff:** an individual leaked token can't be revoked — only rotating
 `JOIN_TOKEN_SECRET` invalidates every outstanding token for every org at
 once. Worth a real `join_tokens` table (hash + `revoked_at`) once per-token
@@ -112,6 +113,11 @@ One `HttpApiGroup` (`agent-protocol`, `/api/v1/agent/*`):
 | Poll | `GET /poll` | Desired state. `If-None-Match` / `ETag`; `304` when unchanged. |
 | Report | `POST /report` | Observed state, plus the outcome of any actions it performed. |
 | Wake | `GET /wake` (websocket) | Optional fast path, CP → agent. See below. |
+
+A few wire names still say machine. Deployed agents and tunnel daemons send or
+read them, so the device rename kept them: `machineId` in the attest response and
+the join token, the session token claim `targetMachineId`, and the `MACHINE_TOKEN`
+env var on the device. See `docs/spec.md`, "Machine becomes device".
 
 **Poll** returns `{version, packages, settings, pendingActions}`. `version` is
 the device's `desiredStateVersion`, so an unchanged poll costs a `304` with no

@@ -14,11 +14,8 @@ export const DefaultSessionTerminatorLive = Layer.effect(
   Effect.gen(function* () {
     const relay = yield* TunnelRelay;
 
-    const terminateForDevice: SessionTerminator["terminateForDevice"] = (
-      orgId,
-      deviceId,
-      reason,
-    ) => relay.terminateSessionsForDevice({ orgId, deviceId, reason }).pipe(Effect.asVoid);
+    const terminateForDevice: SessionTerminator["terminateForDevice"] = (orgId, deviceId, reason) =>
+      relay.terminateSessionsForDevice({ orgId, deviceId, reason }).pipe(Effect.asVoid);
 
     return { terminateForDevice } satisfies SessionTerminator;
   }),

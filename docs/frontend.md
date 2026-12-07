@@ -275,7 +275,7 @@ be implicit and tied to whether someone happened to navigate away.
 | `/devices/$deviceId/sessions/$sessionId/files` | `components/files/file-browser.tsx` | device page "Files" (fresh mint), Access page row or the device's Sessions tab (rejoin) |
 | `/inspections/$sessionId` | `routes/archive/snapshot-files-page.tsx` | A device's Snapshots tab, "Browse files" |
 
-The device page mints via `useMintSession({ targetMachineId, method })` and navigates.
+The device page mints via `useMintSession({ targetDeviceId, method })` and navigates.
 No button checks the access-method policy locally — the server's own `method_disabled`
 denial is the single authority, and a button predicting policy from a stale cached read would
 sometimes be wrong in the permissive direction. That matters most for the snapshot route,

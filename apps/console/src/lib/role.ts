@@ -40,9 +40,7 @@ export function useCanActOnDevice(
   action: DeviceAction,
 ): boolean {
   const subject = useRoleSubject();
-  return (
-    subject !== undefined && device !== undefined && canActOnDevice(subject, device, action)
-  );
+  return subject !== undefined && device !== undefined && canActOnDevice(subject, device, action);
 }
 
 export function useIsAdmin(): boolean {

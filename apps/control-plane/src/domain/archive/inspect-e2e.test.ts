@@ -6,7 +6,7 @@ import { gunzipSync } from "node:zlib";
 // The whole stack in one place: gate, session row, provider grant, ext4 reader.
 //
 // The fake provider is pointed at the real checked-in ext4 image, so this reads an
-// actual filesystem through the actual session devicery. Nothing here is stubbed except
+// actual filesystem through the actual session machinery. Nothing here is stubbed except
 // the cloud: no invented directory listings, which would only prove the plumbing agrees
 // with itself.
 import * as schema from "@cloudable/schema";

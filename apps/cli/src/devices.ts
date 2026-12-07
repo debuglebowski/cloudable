@@ -23,7 +23,7 @@ import { UsageError } from "./errors";
 import { authenticatedApiRequest, patchJson, postJson } from "./http-client";
 import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
-import { listDevices, deviceId, personId } from "./resolve";
+import { deviceId, listDevices, personId } from "./resolve";
 
 /** The runtime response carries two fields the contracts copy has not caught up with. */
 type DeviceSummaryWire = DeviceSummary & { lastError: string | null };
@@ -261,10 +261,10 @@ export async function runDevicesSetProfileCommand(argv: ReadonlyArray<string>): 
   const target = required(args, 1, "a profile, or none", usage);
   const { profileId } = await import("./profiles");
   const profile = target === "none" ? null : await profileId(target);
-  const device = await authenticatedApiRequest<DeviceSummaryWire>(
-    `/api/v1/devices/${id}/profile`,
-    { method: "PUT", body: JSON.stringify({ profileId: profile }) },
-  );
+  const device = await authenticatedApiRequest<DeviceSummaryWire>(`/api/v1/devices/${id}/profile`, {
+    method: "PUT",
+    body: JSON.stringify({ profileId: profile }),
+  });
   if (args.booleans.has("json")) {
     printJson(device);
     return;
@@ -282,9 +282,7 @@ export async function runDevicesSetProfileCommand(argv: ReadonlyArray<string>): 
 
 export async function runDevicesRestartCommand(argv: ReadonlyArray<string>): Promise<void> {
   const args = parseArgs(argv, readSpec());
-  const id = await deviceId(
-    required(args, 0, "a device", usageFor("devices restart <device>")),
-  );
+  const id = await deviceId(required(args, 0, "a device", usageFor("devices restart <device>")));
   const result = await authenticatedApiRequest<RestartResponse>(
     `/api/v1/devices/${id}/restart`,
     postJson({}),
@@ -305,9 +303,7 @@ async function runDevicesPowerCommand(
   action: "stop" | "start",
 ): Promise<void> {
   const args = parseArgs(argv, readSpec());
-  const id = await deviceId(
-    required(args, 0, "a device", usageFor(`devices ${action} <device>`)),
-  );
+  const id = await deviceId(required(args, 0, "a device", usageFor(`devices ${action} <device>`)));
   const result = await authenticatedApiRequest<DevicePowerResponse>(
     `/api/v1/devices/${id}/${action}`,
     postJson({}),
@@ -536,9 +532,7 @@ export async function runDevicesComputeCommand(argv: ReadonlyArray<string>): Pro
   const args = parseArgs(argv, readSpec({ values: ["hours"] }));
   const id = await deviceId(required(args, 0, "a device", usage));
   const hours = args.flags.hours ? `?hours=${encodeURIComponent(args.flags.hours)}` : "";
-  const res = await authenticatedApiRequest<DeviceCompute>(
-    `/api/v1/devices/${id}/compute${hours}`,
-  );
+  const res = await authenticatedApiRequest<DeviceCompute>(`/api/v1/devices/${id}/compute${hours}`);
   if (args.booleans.has("json")) {
     printJson(res);
     return;

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import { getDevice, devicesKeys } from "@/api/devices";
+import { devicesKeys, getDevice } from "@/api/devices";
 
 /**
  * `Devices / <name> / Terminal` above a session page.

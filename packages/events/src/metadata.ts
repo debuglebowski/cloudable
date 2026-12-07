@@ -34,6 +34,11 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
     description:
       "The retention sweep deleted events older than the org's retention window. Carries the cutoff and a count, nothing else.",
   },
+  "org.events_rewritten": {
+    tier: 1,
+    description:
+      "A one-time database migration rewrote this org's stored events: `machine.*` types became `device.*`, and payload keys and values that named a machine now name a device. Carries each old and new type name with its count, and the total rows changed.",
+  },
 
   // --- person --- (tier 1: identity and access lifecycle is always audited)
   "person.added": {

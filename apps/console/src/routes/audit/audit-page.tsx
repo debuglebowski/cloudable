@@ -262,7 +262,7 @@ function EvidenceExportView() {
         </p>
         {/* Buttons, not `<a download>` links: these endpoints are session-gated, and a
           cross-origin anchor is not a credentialed request (see `apiGetText`). Disabled
-          together while either is in flight — both hit the same export devicery, and a
+          together while either is in flight — both hit the same export machinery, and a
           second click before the first returns just queues a duplicate fetch. */}
         <div className="flex shrink-0 gap-2">
           <Button

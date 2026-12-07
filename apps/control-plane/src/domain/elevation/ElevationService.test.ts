@@ -14,21 +14,21 @@ import {
   useAdminAccessPolicy,
 } from "../../test-support/admin-access-policy";
 import {
+  type DeviceRecord,
   type ElevationRepo,
   ElevationRepoTag,
   type InsertElevationValues,
   type InsertNotificationArgs,
-  type DeviceRecord,
   type PersonRecord,
 } from "./ElevationRepo";
 import { ElevationService } from "./ElevationService";
 import { ADMIN_ACCESS_APPROVAL_MODE_SETTING_KEY } from "./policy";
 import type { Elevation } from "./types";
 import {
+  DeviceNotFoundError,
   ElevationNotFoundError,
   ElevationPolicyDeniedError,
   ElevationStateError,
-  DeviceNotFoundError,
   PersonNotFoundError,
   SelfOwnedDeviceError,
 } from "./types";
@@ -175,7 +175,7 @@ function makeFakeApprovalService() {
     payload: null,
     status,
     requestedByPersonId: "fake-requester",
-    targetMachineId: null,
+    targetDeviceId: null,
     targetPersonId: null,
     reason: "fake",
     requiredApprovals: 1,

@@ -29,10 +29,10 @@ import {
   events,
   approvals,
   certificates,
-  elevations,
-  integrations,
   devicePackageActions,
   devices,
+  elevations,
+  integrations,
   orgs,
   people,
   sessions,
@@ -218,7 +218,7 @@ const CASES: readonly Case[] = [
     endpoint: "access.mintSession",
     method: "POST",
     path: () => "/api/v1/access/sessions",
-    body: (f) => ({ targetMachineId: f.deviceA, method: "terminal" }),
+    body: (f) => ({ targetDeviceId: f.deviceA, method: "terminal" }),
     // Not even an admin: no live access to someone else's device.
     allow: OWNER,
   },
@@ -282,7 +282,7 @@ const CASES: readonly Case[] = [
     endpoint: "approvals.create",
     method: "POST",
     path: () => "/api/v1/approvals",
-    body: (f) => ({ actionType: "snapshot_restore", targetMachineId: f.deviceA, reason: "test" }),
+    body: (f) => ({ actionType: "snapshot_restore", targetDeviceId: f.deviceA, reason: "test" }),
     allow: ADMIN,
   },
   {
@@ -769,7 +769,7 @@ describe.skipIf(!postgresReachable)(
           actionType: "package_install",
           mode: "single",
           requestedByPersonId: ids.owner,
-          targetMachineId: deviceA,
+          targetDeviceId: deviceA,
           reason: "need htop",
           payload: {
             packageName: "htop",
@@ -905,9 +905,7 @@ describe.skipIf(!postgresReachable)(
           if (allowed) {
             expect([401, 403], detail).not.toContain(res.status);
             // A role-check 404 names the device it hid; a domain 404 is the endpoint's own.
-            expect((res.body as { _tag?: string })?._tag, detail).not.toBe(
-              "DeviceNotVisibleError",
-            );
+            expect((res.body as { _tag?: string })?._tag, detail).not.toBe("DeviceNotVisibleError");
           } else {
             expect([403, 404], detail).toContain(res.status);
           }
@@ -1068,14 +1066,14 @@ describe.skipIf(!postgresReachable)(
           });
           expect([403, 404], role).toContain(elevation.status);
           const shell = await call(f.tokens[role], "POST", "/api/v1/access/sessions", {
-            targetMachineId: f.deviceA,
+            targetDeviceId: f.deviceA,
             method: "terminal",
           });
           expect(shell.status, role).toBe(403);
         }
         // The admin's elevation from before the pin opens nothing either.
         const files = await call(f.tokens.admin, "POST", "/api/v1/access/sessions", {
-          targetMachineId: f.deviceA,
+          targetDeviceId: f.deviceA,
           method: "files",
         });
         expect(files.status).toBe(403);
@@ -1086,7 +1084,7 @@ describe.skipIf(!postgresReachable)(
         await db.update(devices).set({ ownerPersonId: null }).where(eq(devices.id, f.deviceA));
         for (const role of ROLES) {
           const res = await call(f.tokens[role], "POST", "/api/v1/access/sessions", {
-            targetMachineId: f.deviceA,
+            targetDeviceId: f.deviceA,
             method: "terminal",
           });
           expect([403, 404], role).toContain(res.status);
@@ -1398,26 +1396,20 @@ describe.skipIf(!postgresReachable)(
         };
 
         const connect = await call(f.tokens.owner, "POST", "/api/v1/access/sessions", {
-          targetMachineId: f.deviceA,
+          targetDeviceId: f.deviceA,
           method: "terminal",
         });
         expect(connect.status).toBe(403);
         expect(message(connect)).toBe("The device is stopped. Start it first.");
 
-        const restart = await call(
-          f.tokens.owner,
-          "POST",
-          `/api/v1/devices/${f.deviceA}/restart`,
-        );
+        const restart = await call(f.tokens.owner, "POST", `/api/v1/devices/${f.deviceA}/restart`);
         expect(restart.status).toBe(409);
         expect(message(restart)).toBe("The device is stopped. Start it instead.");
 
-        const upgrade = await call(
-          f.tokens.owner,
-          "POST",
-          `/api/v1/devices/${f.deviceA}/upgrade`,
-          { targetImage: "ubuntu-24.04", snapshotScope: "shallow" },
-        );
+        const upgrade = await call(f.tokens.owner, "POST", `/api/v1/devices/${f.deviceA}/upgrade`, {
+          targetImage: "ubuntu-24.04",
+          snapshotScope: "shallow",
+        });
         expect(upgrade.status).toBe(409);
         expect(message(upgrade)).toBe("The device is stopped. Start it first.");
 

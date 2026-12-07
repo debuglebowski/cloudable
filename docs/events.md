@@ -13,6 +13,7 @@ Generated from `packages/events`. Do not hand-edit — run `bun run gen-docs` in
 | `org.apt_repository_added` | 1 | An apt repository outside Ubuntu's own was added after its `apt_repository` approval. Carries URL, suite, components, the signing key's fingerprint and `approvalId`. It installs nothing by itself. |
 | `org.apt_repository_removed` | 1 | An approved apt repository was removed after its approval. Packages installed from it stay installed. |
 | `org.events_expired` | 1 | The retention sweep deleted events older than the org's retention window. Carries the cutoff and a count, nothing else. |
+| `org.events_rewritten` | 1 | A one-time database migration rewrote this org's stored events: `machine.*` types became `device.*`, and payload keys and values that named a machine now name a device. Carries each old and new type name with its count, and the total rows changed. |
 
 ## Person
 
@@ -52,6 +53,10 @@ A profile is a named set of settings devices link to (org → profile → device
 | `profile.base_changed` | 1 | An admin set, changed or cleared the base profile a profile extends. `previousBaseProfileId` and `baseProfileId`, null for none. Devices on the profile resolve through the new base from then on. |
 
 ## Device
+
+Until 2026-12 these were `machine.*`. Migration 0038 renamed the stored events to `device.*` and
+recorded `org.events_rewritten` for each org. It is the only time a type was renamed. See
+`docs/spec.md`, "Machine becomes device".
 
 | Type | Tier | Description |
 | :--- | :--- | :--- |

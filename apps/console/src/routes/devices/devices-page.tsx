@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Activity, Archive, Clock, Plus, Server, Type, User } from "lucide-react";
 import { useState } from "react";
 
-import { isDeviceStale, listDevices, devicesKeys } from "@/api/devices";
+import { devicesKeys, isDeviceStale, listDevices } from "@/api/devices";
 import { listPeople as listPeopleDirectory } from "@/api/people-directory";
 import { Freshness } from "@/components/freshness";
 import { OsIcon } from "@/components/os-icon";

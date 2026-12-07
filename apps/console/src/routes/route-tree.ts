@@ -5,15 +5,15 @@ import { approvalsRoute } from "./approvals/route";
 import { archiveInspectionRoute, archiveRoute } from "./archive/route";
 import { auditRoute } from "./audit/route";
 import { cliAuthRoute } from "./cli-auth/route";
-import { IndexPage } from "./index";
-import { integrationsRoute } from "./integrations/route";
-import { loginRoute } from "./login/route";
 import {
   deviceSessionFilesRoute,
   deviceSessionTerminalRoute,
   devicesDetailRoute,
   devicesListRoute,
 } from "./devices/route";
+import { IndexPage } from "./index";
+import { integrationsRoute } from "./integrations/route";
+import { loginRoute } from "./login/route";
 import { organisationRoute } from "./organisation/route";
 import { peopleRoute } from "./people/route";
 import { profileDetailRoute, profilesListRoute } from "./profiles/route";

@@ -36,7 +36,7 @@ interface SnapshotView {
 
 interface RestoreResult {
   snapshotId: string;
-  targetMachineId: string | null;
+  targetDeviceId: string | null;
   mode: "data" | "config" | "full";
   approvalId: string;
   approvalStatus: "pending" | "approved" | "rejected" | "expired";
@@ -228,7 +228,7 @@ export async function runSnapshotsRestoreCommand(argv: ReadonlyArray<string>): P
   }
   printFields([
     ["snapshot", result.snapshotId],
-    ["target", result.targetMachineId ?? "(new device, once approved)"],
+    ["target", result.targetDeviceId ?? "(new device, once approved)"],
     ["mode", result.mode],
     ["approval", result.approvalId],
     ["approval status", result.approvalStatus],
@@ -259,7 +259,7 @@ export async function runSnapshotsRestoreSyncCommand(argv: ReadonlyArray<string>
   }
   console.log(
     result.restored
-      ? `Restored ${result.snapshotId} onto ${result.targetMachineId} (${result.mode}).`
+      ? `Restored ${result.snapshotId} onto ${result.targetDeviceId} (${result.mode}).`
       : `Still ${result.approvalStatus}. Nothing was restored.`,
   );
 }

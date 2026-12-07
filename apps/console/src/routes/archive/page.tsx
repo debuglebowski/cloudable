@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Archive, Calendar, Clock, Lock, LockOpen, Scale, Server } from "lucide-react";
 
 import { type ArchivedSnapshot, useArchivedSnapshots } from "@/api/archive";
-import { type Device, listDevices, devicesKeys } from "@/api/devices";
+import { type Device, devicesKeys, listDevices } from "@/api/devices";
 import { PageLoader } from "@/components/page-loader";
 import { TableHeaderIcon } from "@/components/table-header-icon";
 import { Badge } from "@/components/ui/badge";

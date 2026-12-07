@@ -1,9 +1,9 @@
 import { Layer } from "effect";
 import { AppConfigLive } from "./config";
 import { DbLive } from "./db/layer";
+import { DeviceService } from "./domain/device/DeviceService";
 import { ElevationRepoLive } from "./domain/elevation/ElevationRepo.live";
 import { ElevationService } from "./domain/elevation/ElevationService";
-import { DeviceService } from "./domain/device/DeviceService";
 import { OffboardingLive } from "./domain/offboarding";
 import { CurrentUserAuthenticationLive } from "./http/middleware/auth";
 import { ApprovalService } from "./services/ApprovalService";

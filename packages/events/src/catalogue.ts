@@ -2,8 +2,8 @@ import type { AccessEvent } from "./domains/access";
 import type { AgentEvent } from "./domains/agent";
 import type { ApprovalEvent } from "./domains/approval";
 import type { CloudEvent } from "./domains/cloud";
-import type { IdpRolesEvent } from "./domains/idp-roles";
 import type { DeviceEvent } from "./domains/device";
+import type { IdpRolesEvent } from "./domains/idp-roles";
 import type { OrgEvent } from "./domains/org";
 import type { PersonEvent } from "./domains/person";
 import type { ProfileEvent } from "./domains/profile";
@@ -27,6 +27,10 @@ export type DomainEvent =
  * This is a public interface: additive only, never renamed
  * or removed. `__tests__/catalogue.snapshot.test.ts` snapshots this array
  * so that any rename/removal fails CI.
+ *
+ * One exception, made once: `machine.*` became `device.*` when the product
+ * renamed machine to device. Migration 0038 rewrote the stored events and
+ * recorded `org.events_rewritten` for each org it touched. Do not repeat it.
  */
 export const EVENT_TYPES = [
   // --- org ---
@@ -133,4 +137,7 @@ export const EVENT_TYPES = [
   // --- device stop and start (a person's explicit action, never automatic) ---
   "device.stop_failed",
   "device.start_failed",
+
+  // --- the one-time machine -> device rename of stored events (migration 0038) ---
+  "org.events_rewritten",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

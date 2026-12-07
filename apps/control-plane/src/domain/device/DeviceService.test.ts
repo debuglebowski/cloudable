@@ -3,8 +3,8 @@ import net from "node:net";
 import type * as schema from "@cloudable/schema";
 import {
   events,
-  integrations,
   devices,
+  integrations,
   orgs,
   people,
   providerCatalogEntries,

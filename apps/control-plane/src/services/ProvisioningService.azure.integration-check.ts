@@ -26,8 +26,7 @@ import { AzureProvisioningServiceLive } from "./ProvisioningService.azure";
  */
 const REGION = config.azureDevicesLocation ?? "eastus";
 
-const azureConfigured =
-  config.azureSubscriptionId !== null && config.azureDevicesSubnetId !== null;
+const azureConfigured = config.azureSubscriptionId !== null && config.azureDevicesSubnetId !== null;
 
 describe.skipIf(!azureConfigured)(
   "AzureProvisioningService (requires a real Azure subscription)",

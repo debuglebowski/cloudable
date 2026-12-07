@@ -68,9 +68,7 @@ export const archiveDevice = (deviceId: string, approvalId?: string) =>
 
     const device = yield* fetchDevice(deviceId);
     if (device.state === "archived_restorable" || device.state === "archived_expired") {
-      return yield* Effect.fail(
-        new DeviceAlreadyArchivedError({ deviceId, state: device.state }),
-      );
+      return yield* Effect.fail(new DeviceAlreadyArchivedError({ deviceId, state: device.state }));
     }
 
     const correlationId = ulid();

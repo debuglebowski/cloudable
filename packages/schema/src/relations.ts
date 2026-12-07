@@ -2,10 +2,10 @@ import { relations } from "drizzle-orm";
 import { approvalDecisions, approvals } from "./tables/approval";
 import { certificates } from "./tables/certificate";
 import { complianceFindingState } from "./tables/compliance-finding-state";
+import { devices } from "./tables/device";
 import { elevations } from "./tables/elevation";
 import { events } from "./tables/events";
 import { integrations } from "./tables/integration";
-import { devices } from "./tables/device";
 import { notifications } from "./tables/notification";
 import { orgs } from "./tables/org";
 import { people } from "./tables/person";
@@ -87,7 +87,7 @@ export const approvalsRelations = relations(approvals, ({ one, many }) => ({
     references: [people.id],
   }),
   targetDevice: one(devices, {
-    fields: [approvals.targetMachineId],
+    fields: [approvals.targetDeviceId],
     references: [devices.id],
   }),
   decisions: many(approvalDecisions),

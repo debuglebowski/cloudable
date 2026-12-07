@@ -211,7 +211,7 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
  * Authorization is deliberately narrow — `sessions.orgId === currentUser.orgId &&
  * sessions.personId === currentUser.personId && endedAt IS NULL` — not "any admin can attach
  * to anyone's session". Admin access to someone else's device is the elevation-approval
- * devicery's job (`domain/elevation/`), not a bypass added here.
+ * machinery's job (`domain/elevation/`), not a bypass added here.
  */
 export const AccessAttachRouteLive = HttpApiBuilder.Router.use((router) =>
   Effect.gen(function* () {

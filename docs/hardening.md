@@ -99,7 +99,7 @@ Off by default. An organisation turns it on with the org setting
   it should be switched off, with the Defender for Servers plan left on if the organisation
   uses it. That is subscription configuration and lives in the deploy repository's Terraform,
   not here.
-- **Azure permission.** The control plane's device role needs
+- **Azure permission.** The control plane's Azure role ("Cloudable Machine Operator") needs
   `Microsoft.Compute/virtualMachines/extensions/read` and `.../write`. They are in
   `infra/terraform/control-plane/main.tf`, but CI cannot write role definitions: apply the change
   by hand as an Owner, then allow about 30 minutes for it to propagate. Without it the install

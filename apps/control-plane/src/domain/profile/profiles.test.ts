@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, integrations, devices, orgs, people, settingValues } from "@cloudable/schema";
+import { events, devices, integrations, orgs, people, settingValues } from "@cloudable/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";

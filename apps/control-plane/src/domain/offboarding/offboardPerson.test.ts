@@ -137,7 +137,7 @@ function buildTestLayers(opts: {
     payload: null,
     status: approvalStatus,
     requestedByPersonId: "requester-1",
-    targetMachineId: null,
+    targetDeviceId: null,
     targetPersonId: PERSON_ID,
     reason: "test",
     requiredApprovals: 0,

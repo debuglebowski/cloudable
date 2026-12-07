@@ -165,9 +165,7 @@ describe("org-scope package manifest write path", () => {
     const deviceRows = await db
       .select()
       .from(devicePackages)
-      .where(
-        and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)),
-      );
+      .where(and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)));
     expect(deviceRows).toEqual([]);
   });
 
@@ -211,9 +209,7 @@ describe("org-scope package manifest write path", () => {
     const deviceRows = await db
       .select()
       .from(devicePackages)
-      .where(
-        and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)),
-      );
+      .where(and(eq(devicePackages.scopeType, "device"), eq(devicePackages.scopeId, device.id)));
     expect(deviceRows).toEqual([]);
   });
 

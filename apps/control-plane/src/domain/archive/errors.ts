@@ -97,7 +97,7 @@ export class RestoreModeUnsupportedError extends Schema.TaggedError<RestoreModeU
  * not silently escalate into destroying a running device's /home. */
 export class RestoreTargetNotConfirmedError extends Schema.TaggedError<RestoreTargetNotConfirmedError>()(
   "RestoreTargetNotConfirmedError",
-  { snapshotId: Schema.String, targetMachineId: Schema.String, state: Schema.String },
+  { snapshotId: Schema.String, targetDeviceId: Schema.String, state: Schema.String },
 ) {}
 
 /** The snapshot cannot serve this restore, or the target cannot receive it: no captured
@@ -118,7 +118,7 @@ export class RestoreSourceIncompatibleError extends Schema.TaggedError<RestoreSo
  */
 export class RestoreFailedError extends Schema.TaggedError<RestoreFailedError>()(
   "RestoreFailedError",
-  { snapshotId: Schema.String, targetMachineId: Schema.NullOr(Schema.String) },
+  { snapshotId: Schema.String, targetDeviceId: Schema.NullOr(Schema.String) },
 ) {}
 
 /** The approval gating this restore was denied or expired before a decision. */

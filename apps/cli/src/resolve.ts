@@ -5,7 +5,7 @@
 // `<device>` accepts either, resolving a name through the list the caller can
 // already see. An ambiguous name is refused rather than guessed at.
 // ---------------------------------------------------------------------------
-import type { ListDevicesResponse, DeviceSummary } from "@cloudable/contracts";
+import type { DeviceSummary, ListDevicesResponse } from "@cloudable/contracts";
 import { CliError, EXIT } from "./errors";
 import { authenticatedApiRequest, query } from "./http-client";
 import { listPeople } from "./identity";
@@ -20,9 +20,7 @@ export function looksLikeId(value: string): boolean {
 const LOOKUP_LIMIT = 200;
 
 export async function listDevices(limit?: number, cursor?: string): Promise<ListDevicesResponse> {
-  return authenticatedApiRequest<ListDevicesResponse>(
-    `/api/v1/devices${query({ limit, cursor })}`,
-  );
+  return authenticatedApiRequest<ListDevicesResponse>(`/api/v1/devices${query({ limit, cursor })}`);
 }
 
 export async function resolveDevice(nameOrId: string): Promise<DeviceSummary | undefined> {
