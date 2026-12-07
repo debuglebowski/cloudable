@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import * as net from "node:net";
-import { devices, idpRoleMode, orgs, people, sessions } from "@cloudable/schema";
+import { idpRoleMode, orgs, people, sessions } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
 import { BunHttpServer } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
@@ -15,6 +15,7 @@ import { FakeProvisioningServiceLive } from "../services/ProvisioningService.fak
 import { FakeSecretsProviderLive } from "../services/SecretsProvider.fake";
 import { LocalSignerLive } from "../services/Signer.local";
 import { AgentSessionToken } from "../services/attestation/AgentSessionToken";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { type IsolatedDb, createIsolatedDb } from "../test-support/isolated-db";
 import { isDbReachable } from "../testing/db-reachable";
 import { TunnelRegistry } from "../tunnel/registry";
@@ -135,19 +136,16 @@ describe.skipIf(!reachable)(
         })
         .returning();
       if (!person) throw new Error("person");
-      const [device] = await iso.db
-        .insert(devices)
-        .values({
-          orgId: org.id,
-          ownerPersonId: person.id,
-          name: "live",
-          provider: "fake",
-          region: null,
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: "running",
-        })
-        .returning();
+      const [device] = await insertCloudDevices(iso.db, {
+        orgId: org.id,
+        ownerPersonId: person.id,
+        name: "live",
+        provider: "fake",
+        region: null,
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: "running",
+      });
       if (!device) throw new Error("device");
       const token = issueCliToken({ personId: person.id });
 

@@ -389,7 +389,7 @@ A device's size is chosen when it is created, and can be changed later (`domain/
   are untouched. It takes a few minutes. If setting the size fails, the VM is started again on its
   old size.
 - Recorded as `device.resized` or `device.resize_failed` (with Azure's reason, also on the
-  device's `lastError`).
+  device's `cloud_devices.lastError`).
 
 ### Seeing why a device is slow
 
@@ -419,7 +419,7 @@ A device can be stopped to save money and started again later (`domain/device/po
   The in-progress marker lives in the control plane's memory: if the control plane restarts
   mid-way, the status refresh pass reads the real power state from Azure a minute later.
 - Recorded as `device.stopped` (`initiator: "user"`) or `device.started`, with the person as
-  the actor. If the provider refuses, the state stays, the reason goes on `lastError`, and
+  the actor. If the provider refuses, the state stays, the reason goes on `cloud_devices.lastError`, and
   `device.stop_failed` or `device.start_failed` is recorded.
 - Refused, with a sentence that says what to do: stopping a device that is not running,
   starting one that is not stopped, either while one is already under way, and either on an

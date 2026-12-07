@@ -1,4 +1,10 @@
-import { deviceVulnerabilities, devices, people, upgradeAttempts } from "@cloudable/schema";
+import {
+  cloudDevices,
+  deviceVulnerabilities,
+  devices,
+  people,
+  upgradeAttempts,
+} from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../db/layer";
@@ -121,7 +127,7 @@ export const openFindingsCsv = (rows: readonly ControlFindingRow[]): string =>
  * CSV (owner, encryption, drift, patch status)"). Drift status comes from
  * the "no undeclared software" check (unit 8) when it's registered, else
  * reports "unknown" rather than guessing. Encryption and patch status are
- * derived from real, already-tracked facts — `devices.provider` and
+ * derived from real, already-tracked facts — `cloud_devices.provider` and
  * `upgrade_attempts` — see the inline comments on those two columns below
  * for exactly what each does and does not claim to know.
  */
@@ -135,11 +141,13 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
           id: devices.id,
           name: devices.name,
           state: devices.state,
-          provider: devices.provider,
+          // Null for a device that is not a cloud VM.
+          provider: cloudDevices.provider,
           hardeningBaseline: devices.hardeningBaseline,
           ownerEmail: people.email,
         })
         .from(devices)
+        .leftJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
         .leftJoin(people, eq(devices.ownerPersonId, people.id))
         .where(eq(devices.orgId, orgId)),
     );

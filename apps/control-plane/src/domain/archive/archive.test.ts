@@ -10,6 +10,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import type { ProvisioningService } from "../../services/ProvisioningService";
 import { ProvisioningError, ProvisioningServiceTag } from "../../services/ProvisioningService";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { archiveDevice } from "./archive";
 import { createSnapshot } from "./snapshot";
 
@@ -54,19 +55,16 @@ describe("archiveDevice — threads externalResourceId to the provisioning port 
     if (!org) throw new Error("seed failed");
     createdOrgIds.push(org.id);
 
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "m1",
-        provider: "azure",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "running",
-        externalResourceId,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "m1",
+      provider: "azure",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "running",
+      externalResourceId,
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

@@ -107,7 +107,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                         column (and this group's People sibling, via PersonAvatar) —
                         a device result shouldn't be the one place in this list
                         that lost its icon. */}
-                    <OsIcon image={device.image} className="size-4 shrink-0" />
+                    <OsIcon image={device.cloud?.image ?? ""} className="size-4 shrink-0" />
                     <span>{device.name}</span>
                     <span className="ml-auto text-xs text-muted-foreground">
                       {DEVICE_STATE_LABEL[device.state]}

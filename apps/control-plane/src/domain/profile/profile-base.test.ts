@@ -298,7 +298,9 @@ describe.skipIf(!reachable)("base profiles (requires Postgres at DATABASE_URL)",
         }),
       ),
     );
-    expect(device).toMatchObject({ provider: "fake", sizeSku: "small", image: "ubuntu-24.04" });
+    expect(device).toMatchObject({
+      cloud: { provider: "fake", sizeSku: "small", image: "ubuntu-24.04" },
+    });
 
     // The base cannot lock the image now: the child's device has its own.
     const lockImage = await fail(

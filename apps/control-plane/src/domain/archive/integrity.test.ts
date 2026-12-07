@@ -16,6 +16,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { makeFakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { createSnapshot, detectMissingSnapshotData } from "./snapshot";
 import { getSnapshotSubState, restoreUnavailableReason } from "./sub-state";
@@ -63,19 +64,16 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
       .values({ orgId: org.id, email: `i-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "m",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        ownerPersonId: owner.id,
-        state: "archived_restorable",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "m",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      ownerPersonId: owner.id,
+      state: "archived_restorable",
+    });
     if (!device) throw new Error("seed failed");
     const [snapshot] = await db
       .insert(snapshots)
@@ -205,19 +203,16 @@ describe.skipIf(!dbReachable)("snapshot integrity sweep (requires Postgres)", ()
       .values({ orgId: org.id, email: `m-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "still-running",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        ownerPersonId: owner.id,
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "still-running",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      ownerPersonId: owner.id,
+      state: "running",
+    });
     if (!device) throw new Error("seed failed");
 
     // The fake adapter answers `not_found` for a device it never created, so this

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, devices, integrations, orgs, people } from "@cloudable/schema";
+import { events, cloudDevices, devices, integrations, orgs, people } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Deferred, Effect, Layer, ManagedRuntime } from "effect";
@@ -18,9 +18,11 @@ import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.
 import { toLastKnownStatus } from "../../status-refresh/list-devices";
 import { persistRefreshResult } from "../../status-refresh/persist-result";
 import { refreshDeviceStatus } from "../../status-refresh/refresh-device";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { upgradeDevice } from "../upgrade/UpgradeService";
 import { DeviceService } from "./DeviceService";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 import { powerTransitionFor, requestDevicePower } from "./power";
 import { restartDevice } from "./restart";
 
@@ -88,18 +90,15 @@ describe.skipIf(!reachable)("stop and start (requires Postgres)", () => {
   /** A row the fake provider has never heard of: every provider call on it fails. */
   async function unknownDevice(state: "running" | "stopped" | "archived_restorable") {
     const { org, person } = await seed();
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: person.id,
-        name: "m",
-        provider: "fake",
-        sizeSku: "small",
-        image: "ubuntu-24.04",
-        state,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      ownerPersonId: person.id,
+      name: "m",
+      provider: "fake",
+      sizeSku: "small",
+      image: "ubuntu-24.04",
+      state,
+    });
     if (!device) throw new Error("device");
     return { org, person, device };
   }
@@ -120,7 +119,13 @@ describe.skipIf(!reachable)("stop and start (requires Postgres)", () => {
   };
 
   const rowOf = async (deviceId: string) =>
-    (await db.select().from(devices).where(eq(devices.id, deviceId)))[0];
+    (
+      await db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, deviceId))
+    )[0];
 
   test("stop deallocates and start brings it back; both are recorded with who asked", async () => {
     const { org, person, device } = await liveDevice();
@@ -333,20 +338,17 @@ describe.skipIf(!reachable)("stop and start (requires Postgres)", () => {
     const { org, person } = await seed();
     const longAgo = new Date(Date.now() - 24 * 3_600_000);
     const insert = async (state: "running" | "stopped") => {
-      const [row] = await db
-        .insert(devices)
-        .values({
-          orgId: org.id,
-          ownerPersonId: person.id,
-          name: `m-${state}`,
-          provider: "fake",
-          sizeSku: "small",
-          image: "ubuntu-24.04",
-          state,
-          createdAt: longAgo,
-          lastVerifiedAt: longAgo,
-        })
-        .returning();
+      const [row] = await insertCloudDevices(db, {
+        orgId: org.id,
+        ownerPersonId: person.id,
+        name: `m-${state}`,
+        provider: "fake",
+        sizeSku: "small",
+        image: "ubuntu-24.04",
+        state,
+        createdAt: longAgo,
+        lastVerifiedAt: longAgo,
+      });
       if (!row) throw new Error("device");
       return row;
     };

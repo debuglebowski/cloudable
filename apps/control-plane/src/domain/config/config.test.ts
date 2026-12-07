@@ -11,6 +11,7 @@ import { Db } from "../../db/layer";
 import { handleImportConfig, handlePatchSetting } from "../../http/handlers/config";
 import { EventBus } from "../../services/EventBus";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectAndMigrate } from "../../test-support/db";
 import { TunnelServer } from "../../tunnel/server";
 import { TunnelSignal } from "../../tunnel/signal";
@@ -148,18 +149,15 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
   }
 
   async function seedDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
     if (!device) throw new Error("seed failed");
     createdDeviceIds.push(device.id);
     return device;
@@ -1083,18 +1081,15 @@ describe.skipIf(!postgresReachable)("config (requires Postgres at DATABASE_URL)"
       const org = await seedOrg();
       const other = await seedOrg();
       const live = await seedDevice(org.id);
-      const [archived] = await db
-        .insert(devices)
-        .values({
-          orgId: org.id,
-          name: "gone",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: "archived_restorable",
-        })
-        .returning();
+      const [archived] = await insertCloudDevices(db, {
+        orgId: org.id,
+        name: "gone",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: "archived_restorable",
+      });
       if (!archived) throw new Error("seed failed");
       createdDeviceIds.push(archived.id);
       const elsewhere = await seedDevice(other.id);

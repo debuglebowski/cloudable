@@ -93,16 +93,20 @@ test.beforeAll(async () => {
         .values({
           orgId,
           name,
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
+          kind: "cloud",
           ownerPersonId,
           state: live ? "running" : "archived_restorable",
           archivedAt: live ? null : new Date(),
         })
         .returning();
       if (!row) throw new Error("seed failed");
+      await db.insert(schema.cloudDevices).values({
+        deviceId: row.id,
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+      });
       return row;
     };
     const snapshot = async (

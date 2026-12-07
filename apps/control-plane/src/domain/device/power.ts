@@ -11,7 +11,7 @@
 // background, like a resize. The outcome is recorded as `device.stopped` /
 // `device.started`, or `device.stop_failed` / `device.start_failed`.
 // ---------------------------------------------------------------------------
-import { devices } from "@cloudable/schema";
+import { cloudDevices, devices } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { ulid } from "ulid";
@@ -19,6 +19,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { buildEvent } from "../build-event";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 import { DeviceNotFoundError, DevicePowerConflictError } from "./errors";
 
 export type PowerAction = "stop" | "start";
@@ -59,7 +60,12 @@ export const requestDevicePower = (input: {
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* dbTry("reading device", () =>
-      db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1),
+      db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, input.deviceId))
+        .limit(1),
     ).pipe(Effect.orDie);
     const device = rows[0];
     if (!device || device.orgId !== input.orgId) {
@@ -156,9 +162,9 @@ const runPower = (input: {
       const reason = String(outcome.left.cause ?? outcome.left.reason).slice(0, 500);
       yield* dbTry("recording failure", () =>
         db
-          .update(devices)
+          .update(cloudDevices)
           .set({ lastError: `${input.action} failed: ${reason}` })
-          .where(eq(devices.id, input.deviceId)),
+          .where(eq(cloudDevices.deviceId, input.deviceId)),
       );
       yield* eventBus.publish([
         input.action === "stop"
@@ -169,10 +175,16 @@ const runPower = (input: {
     }
 
     yield* dbTry("recording new state", () =>
-      db
-        .update(devices)
-        .set({ state: input.action === "stop" ? "stopped" : "running", lastError: null })
-        .where(eq(devices.id, input.deviceId)),
+      db.transaction(async (tx) => {
+        await tx
+          .update(devices)
+          .set({ state: input.action === "stop" ? "stopped" : "running" })
+          .where(eq(devices.id, input.deviceId));
+        await tx
+          .update(cloudDevices)
+          .set({ lastError: null })
+          .where(eq(cloudDevices.deviceId, input.deviceId));
+      }),
     );
     yield* eventBus.publish([
       input.action === "stop"

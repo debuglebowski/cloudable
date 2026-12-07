@@ -17,10 +17,10 @@ export class UpgradeError extends Data.TaggedError("UpgradeError")<{
 }> {}
 
 /**
- * - "success" — snapshot, apply, and verify all succeeded. `devices.image`
+ * - "success" — snapshot, apply, and verify all succeeded. `cloud_devices.image`
  *   was updated and `device.reimaged` was emitted.
  * - "rolled_back" — apply and/or verify failed; the pre-upgrade snapshot was
- *   restored. `devices.image` is unchanged. **Currently unreachable**: no
+ *   restored. `cloud_devices.image` is unchanged. **Currently unreachable**: no
  *   `ProvisioningService` has a restore operation, so `domain/upgrade/snapshot-port.ts`
  *   fails rather than fabricating a restore, and every failed apply lands on
  *   "rollback_failed" instead. Kept in the union because it becomes reachable the
@@ -30,7 +30,7 @@ export class UpgradeError extends Data.TaggedError("UpgradeError")<{
  *   and verify were never attempted, so nothing on the device changed and
  *   there is nothing to roll back.
  * - "rollback_failed" — apply and/or verify failed and the device was NOT put back.
- *   The device's real state is now unknown relative to `devices.image` (which is
+ *   The device's real state is now unknown relative to `cloud_devices.image` (which is
  *   left unchanged, and on this path is therefore NOT where the device actually is —
  *   the reimage already happened and the old OS disk is gone). Needs manual
  *   attention; this is what the drift link is for. Until a real restore exists this

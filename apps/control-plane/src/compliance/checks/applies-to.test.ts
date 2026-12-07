@@ -6,13 +6,14 @@
 // `Effect.succeed(true)` that never actually queried anything.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { certificates, devices, orgs, snapshots } from "@cloudable/schema";
+import { certificates, orgs, snapshots } from "@cloudable/schema";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
 import { ulid } from "ulid";
 import { config } from "../../config";
 import { Db } from "../../db/layer";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { accessRevokedOnOffboardingCheck } from "./access-revoked";
 import { activeOwnerCheck } from "./active-owner";
@@ -53,18 +54,15 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
   }
 
   async function seedLiveDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }
@@ -95,7 +93,7 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
 
   test("active-owner: an org with only archived devices is still not applicable", async () => {
     const org = await seedOrg();
-    await db.insert(devices).values({
+    await insertCloudDevices(db, {
       orgId: org.id,
       name: "archived-m1",
       provider: "fake",

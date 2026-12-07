@@ -1,9 +1,10 @@
 import type { DeviceCompute } from "@cloudable/contracts";
-import { devices } from "@cloudable/schema";
+import { cloudDevices, devices } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import { type ComputeMetrics, ProvisioningServiceTag } from "../../services/ProvisioningService";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 
 /** A week: long enough to see a working week's pattern, short enough to read hourly. */
 export const DEFAULT_COMPUTE_HOURS = 168;
@@ -33,7 +34,12 @@ export const deviceCompute = (deviceId: string, orgId: string, hours = DEFAULT_C
     const db = yield* Db;
     const provisioning = yield* ProvisioningServiceTag;
     const rows = yield* Effect.tryPromise(() =>
-      db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, deviceId))
+        .limit(1),
     ).pipe(Effect.orDie);
     const device = rows[0];
     if (!device || device.orgId !== orgId) return null;

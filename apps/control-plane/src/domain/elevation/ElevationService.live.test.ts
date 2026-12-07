@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { devices, notifications, orgs, people } from "@cloudable/schema";
+import { notifications, orgs, people } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -13,6 +13,7 @@ import {
   pinAdminAccessPolicyForTest,
   useAdminAccessPolicy,
 } from "../../test-support/admin-access-policy";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { ElevationRepoLive } from "./ElevationRepo.live";
 import { ElevationService } from "./ElevationService";
 
@@ -73,18 +74,15 @@ describe("ElevationService (live DB) — owner notification", () => {
       .returning();
     if (!owner || !admin) throw new Error("failed to insert people");
 
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: owner.id,
-        name: "owned-device",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-22.04",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      ownerPersonId: owner.id,
+      name: "owned-device",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-22.04",
+    });
     if (!device) throw new Error("failed to insert device");
 
     return { org, owner, admin, device };

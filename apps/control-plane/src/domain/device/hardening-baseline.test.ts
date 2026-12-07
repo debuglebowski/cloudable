@@ -4,6 +4,7 @@ import { devices, orgs } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectTestDb } from "../../test-support/db";
 import { recordHardeningBaseline } from "./hardening-baseline";
 
@@ -35,19 +36,16 @@ async function freshDevice(): Promise<string> {
   const [org] = await db.insert(orgs).values({ name: "Acme" }).returning();
   if (!org) throw new Error("org insert returned nothing");
   testOrgIds.push(org.id);
-  const [device] = await db
-    .insert(devices)
-    .values({
-      orgId: org.id,
-      ownerPersonId: null,
-      name: "baseline-test",
-      provider: "fake",
-      region: "eastus",
-      sizeSku: "Standard_B2s",
-      image: "ubuntu-24.04",
-      state: "running",
-    })
-    .returning();
+  const [device] = await insertCloudDevices(db, {
+    orgId: org.id,
+    ownerPersonId: null,
+    name: "baseline-test",
+    provider: "fake",
+    region: "eastus",
+    sizeSku: "Standard_B2s",
+    image: "ubuntu-24.04",
+    state: "running",
+  });
   if (!device) throw new Error("device insert returned nothing");
   return device.id;
 }

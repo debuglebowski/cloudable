@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { ulid } from "ulid";
 import { config } from "../../config";
 import { Db } from "../../db/layer";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { EVENTS_RETENTION_DAYS_KEY } from "./policy";
 import { expireEventsPastRetention, expireOrgEvents } from "./sweep";
@@ -60,17 +61,14 @@ describe.skipIf(!dbReachable)("event retention sweep (requires Postgres)", () =>
   }
 
   async function seedDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, devices, orgs, snapshots } from "@cloudable/schema";
+import { events, orgs, snapshots } from "@cloudable/schema";
 import { and, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -13,6 +13,7 @@ import {
   type ProvisioningService,
   ProvisioningServiceTag,
 } from "../../services/ProvisioningService";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { computeExpirySweepCandidates, expireOverdueSnapshots } from "./snapshot";
 
@@ -98,17 +99,14 @@ describe.skipIf(!dbReachable)("expireOverdueSnapshots (requires Postgres)", () =
   }
 
   async function seedDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

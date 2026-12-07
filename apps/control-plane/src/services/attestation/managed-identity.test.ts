@@ -5,6 +5,7 @@ import { inArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectAndMigrate } from "../../test-support/db";
 import { AttestationError, type DeviceIdentity } from "./AttestationMethod";
 import { makeManagedIdentityAttestation, resolveDeviceByResourceId } from "./managed-identity";
@@ -267,17 +268,14 @@ describe("resolveDeviceByResourceId (requires Postgres)", () => {
     if (!org) throw new Error("seed failed");
     createdOrgIds.push(org.id);
 
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "m1",
-        provider: "azure",
-        sizeSku: "Standard_D2s_v5",
-        image: "ubuntu-24.04",
-        externalResourceId,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "m1",
+      provider: "azure",
+      sizeSku: "Standard_D2s_v5",
+      image: "ubuntu-24.04",
+      externalResourceId,
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

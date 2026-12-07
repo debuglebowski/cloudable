@@ -3,7 +3,11 @@ import { orgs } from "./org";
 import { people } from "./person";
 import { profiles } from "./profile";
 
-/** A persistent, governed cloud device. Exactly one owner, always a person, or none during offboarding. */
+/**
+ * A governed device: a cloud VM or a laptop. Exactly one owner, always a person, or none
+ * during offboarding. Holds what every kind shares. Facts only one kind has live in
+ * `cloud_devices` or `physical_devices`, picked by `kind`.
+ */
 export const devices = pgTable("devices", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id")
@@ -17,16 +21,9 @@ export const devices = pgTable("devices", {
   // a device's history must survive its owner leaving.
   ownerPersonId: uuid("owner_person_id").references(() => people.id),
   name: text("name").notNull(),
-  // Which ProvisioningService backend this device was created on — a
-  // physical fact fixed at creation, same as region/image below, never
-  // edited afterward (a device's underlying provisioning backend isn't
-  // something you switch a live device between).
-  provider: text("provider", { enum: ["azure", "docker", "fake"] }).notNull(),
-  // Nullable: only azure-provisioned devices have a region — see
-  // packages/contracts/src/domains/providers.ts's PROVIDER_CAPABILITIES.
-  region: text("region"),
-  sizeSku: text("size_sku").notNull(),
-  image: text("image").notNull(),
+  // Which kind of device this is, fixed at creation. A `cloud` device has one
+  // `cloud_devices` row, a `physical` one has one `physical_devices` row.
+  kind: text("kind", { enum: ["cloud", "physical"] }).notNull(),
   state: text("state", {
     enum: [
       "provisioning",
@@ -39,13 +36,6 @@ export const devices = pgTable("devices", {
   })
     .notNull()
     .default("provisioning"),
-  // The most recent provisioning/reconcile failure message, if any — the
-  // detail behind a "error" `state` that the console surfaces directly
-  // rather than making a user dig through the event log for it. Cleared
-  // (set back to null) whenever a provisioning attempt succeeds.
-  lastError: text("last_error"),
-  // The cloud provider's resource id for this device, once provisioned.
-  externalResourceId: text("external_resource_id"),
   // Last time the control agent successfully checked in — feeds the
   // "devices are reporting" compliance check.
   lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
@@ -65,21 +55,6 @@ export const devices = pgTable("devices", {
     releaseId: string | null;
     status: string;
   }>(),
-  /**
-   * The device's own measurement of its filesystems, from its last report:
-   * `{ persistent: {usedBytes,totalBytes}, root: {usedBytes,totalBytes}, at: ISO }`.
-   *
-   * Here rather than derived from the cloud because no provider reports it. A snapshot
-   * resource carries the PROVISIONED size of its source disk and nothing else, which is
-   * why every snapshot in the fleet recorded an identical 64 GiB whatever was on it.
-   * Only the device can see its own filesystems.
-   *
-   * One jsonb rather than a column per number: it is a single observation written and
-   * read as a unit, and it grows by a field rather than a migration. `at` is kept so a
-   * stale measurement is recognisable — a snapshot sized from a week-old reading should
-   * not look like a fresh one.
-   */
-  volumeUsage: jsonb("volume_usage"),
   /**
    * The security baseline label the device's agent last reported from its own stamp file
    * (see `HARDENING_STAMP_PATH` in contracts). Null means no baseline: the device predates

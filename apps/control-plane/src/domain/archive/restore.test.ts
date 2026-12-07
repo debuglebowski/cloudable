@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
 import {
   events,
+  cloudDevices,
   devices,
   integrations,
   orgs,
@@ -23,7 +24,9 @@ import {
   ProvisioningServiceTag,
 } from "../../services/ProvisioningService";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { DeviceService } from "../device/DeviceService";
+import { cloudDeviceColumns, cloudDeviceJoin } from "../device/cloud-device";
 import { restoreSnapshot } from "./restore";
 import { createSnapshot } from "./snapshot";
 
@@ -118,20 +121,17 @@ describe("restoreSnapshot — approval escalation floor (requires Postgres)", ()
     orgId: string,
     state: "running" | "archived_restorable" = "archived_restorable",
   ) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        // `azure` because a restore refuses any other provider: only azure captures
-        // disks. The provisioning port itself is the fake, so nothing reaches a cloud.
-        provider: "azure",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      // `azure` because a restore refuses any other provider: only azure captures
+      // disks. The provisioning port itself is the fake, so nothing reaches a cloud.
+      provider: "azure",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state,
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }
@@ -312,7 +312,11 @@ describe("restoreSnapshot — approval escalation floor (requires Postgres)", ()
     // `restored: true` now means the provider was actually asked to put the disk back —
     // it used to mean only that an approval resolved. The device leaves
     // `archived_restorable`, which nothing else in the system will ever do for it.
-    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    const [row] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, device.id));
     expect(row?.state).toBe("provisioning");
     expect(row?.archivedAt).toBeNull();
   });
@@ -397,8 +401,9 @@ describe("restoreSnapshot — approval escalation floor (requires Postgres)", ()
     expect(result.targetDeviceId).not.toBe(source.id);
 
     const [created] = await db
-      .select()
+      .select(cloudDeviceColumns)
       .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
       .where(eq(devices.id, result.targetDeviceId as string));
     expect(created?.ownerPersonId).toBe(owner);
     expect(created?.name).toBe("restored-one");
@@ -408,7 +413,11 @@ describe("restoreSnapshot — approval escalation floor (requires Postgres)", ()
     expect(created?.image).toBe(source.image);
 
     // The source is untouched. This is what makes restoring a LIVE device safe.
-    const [untouched] = await db.select().from(devices).where(eq(devices.id, source.id));
+    const [untouched] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, source.id));
     expect(untouched?.state).toBe("archived_restorable");
   });
 });

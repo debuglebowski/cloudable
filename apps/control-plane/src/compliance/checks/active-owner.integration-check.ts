@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
 import { Db } from "../../db/layer";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { activeOwnerCheck } from "./active-owner";
 
 /** `.returning()` always yields exactly one row for a single-row insert. */
@@ -53,19 +54,16 @@ describe("activeOwnerCheck", () => {
     state?: (typeof devices.$inferInsert)["state"];
   }) {
     return mustFirst(
-      await db
-        .insert(devices)
-        .values({
-          orgId,
-          ownerPersonId: opts.ownerPersonId,
-          name: "m",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: opts.state ?? "running",
-        })
-        .returning(),
+      await insertCloudDevices(db, {
+        orgId,
+        ownerPersonId: opts.ownerPersonId,
+        name: "m",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: opts.state ?? "running",
+      }),
     );
   }
 

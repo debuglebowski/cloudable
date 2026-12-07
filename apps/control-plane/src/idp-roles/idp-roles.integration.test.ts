@@ -5,7 +5,6 @@ import {
   authSession,
   authUser,
   certificates,
-  devices,
   idpRoleMode,
   orgs,
   people,
@@ -31,6 +30,7 @@ import { FakeProvisioningServiceLive } from "../services/ProvisioningService.fak
 import { FakeSecretsProviderLive } from "../services/SecretsProvider.fake";
 import { LocalSignerLive } from "../services/Signer.local";
 import { AgentSessionToken } from "../services/attestation/AgentSessionToken";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { type IsolatedDb, createIsolatedDb } from "../test-support/isolated-db";
 import { isDbReachable } from "../testing/db-reachable";
 import { TunnelRegistry } from "../tunnel/registry";
@@ -213,19 +213,16 @@ describe.skipIf(!reachable)("roles from the identity provider (isolated Postgres
       createdAt: now,
       updatedAt: now,
     });
-    const [device] = await iso.db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: person.id,
-        name: "m",
-        provider: "fake",
-        region: null,
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(iso.db, {
+      orgId: org.id,
+      ownerPersonId: person.id,
+      name: "m",
+      provider: "fake",
+      region: null,
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
     if (!device) throw new Error("device");
     await tick();
     return { orgId: org.id, personId: person.id, email, authUserId, deviceId: device.id };

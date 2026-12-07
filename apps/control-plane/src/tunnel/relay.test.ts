@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import type { TunnelFrame } from "@cloudable/contracts";
-import { events, devices, elevations, orgs, people, sessions } from "@cloudable/schema";
+import { events, elevations, orgs, people, sessions } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../db/layer";
@@ -13,6 +13,7 @@ import { EventBus } from "../services/EventBus";
 import type { SignerTag } from "../services/Signer";
 import { LocalSignerLive } from "../services/Signer.local";
 import { useAdminAccessPolicy } from "../test-support/admin-access-policy";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { TunnelRegistry, type TunnelSocket } from "./registry";
 import { TunnelRelay, closeSessionsWithLapsedAuthorization } from "./relay";
 import { TunnelServer } from "./server";
@@ -75,19 +76,16 @@ async function withOrgAndDevice<T>(
     );
     if (!owner) throw new Error("failed to insert owner");
     const [device] = yield* Effect.tryPromise(() =>
-      db
-        .insert(devices)
-        .values({
-          orgId: org.id,
-          name: "m-1",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: "running",
-          ownerPersonId: owner.id,
-        })
-        .returning({ id: devices.id }),
+      insertCloudDevices(db, {
+        orgId: org.id,
+        name: "m-1",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: "running",
+        ownerPersonId: owner.id,
+      }),
     );
     if (!device) throw new Error("failed to insert device");
     return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };
@@ -305,19 +303,16 @@ describe("TunnelRelay (against local dev Postgres)", () => {
           );
           if (!stranger) throw new Error("failed to insert stranger");
           const [device] = yield* Effect.tryPromise(() =>
-            db
-              .insert(devices)
-              .values({
-                orgId: org.id,
-                name: "m-1",
-                provider: "fake",
-                region: "eastus",
-                sizeSku: "Standard_B2s",
-                image: "ubuntu-24.04",
-                state: "running",
-                ownerPersonId: owner.id,
-              })
-              .returning({ id: devices.id }),
+            insertCloudDevices(db, {
+              orgId: org.id,
+              name: "m-1",
+              provider: "fake",
+              region: "eastus",
+              sizeSku: "Standard_B2s",
+              image: "ubuntu-24.04",
+              state: "running",
+              ownerPersonId: owner.id,
+            }),
           );
           if (!device) throw new Error("failed to insert device");
           return {

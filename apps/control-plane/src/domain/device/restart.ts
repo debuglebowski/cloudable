@@ -1,4 +1,4 @@
-import { devices } from "@cloudable/schema";
+import { cloudDevices, devices } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { ulid } from "ulid";
@@ -6,6 +6,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { buildEvent } from "../build-event";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 import { DeviceNotFoundError, DeviceNotRunningError } from "./errors";
 import { powerTransitionFor } from "./power";
 
@@ -52,7 +53,13 @@ export const restartDevice = (deviceId: string, orgId: string, actorPersonId: st
     const eventBus = yield* EventBus;
 
     const rows = yield* Effect.tryPromise({
-      try: () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      try: () =>
+        db
+          .select(cloudDeviceColumns)
+          .from(devices)
+          .innerJoin(cloudDevices, cloudDeviceJoin)
+          .where(eq(devices.id, deviceId))
+          .limit(1),
       catch: (cause) => new DeviceRestartDbError({ reason: `fetch_device: ${String(cause)}` }),
     });
     const device = rows[0];

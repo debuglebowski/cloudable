@@ -259,7 +259,7 @@ export function DeviceDetailPage() {
       </div>
       <div className="flex items-center gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <OsIcon image={device.image} className="size-4" />
+          <OsIcon image={device.cloud?.image ?? ""} className="size-4" />
         </span>
         <h1 className="text-xl font-semibold">{device.name}</h1>
         <Badge
@@ -343,7 +343,7 @@ export function DeviceDetailPage() {
               Restart
             </Button>
           )}
-          {can("resize") && (
+          {can("resize") && device.cloud && (
             <Button
               variant="outline"
               size="sm"
@@ -398,9 +398,9 @@ export function DeviceDetailPage() {
             ))}
         </div>
       </div>
-      {device.state === "error" && device.lastError && (
+      {device.state === "error" && device.cloud?.lastError && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {device.lastError}
+          {device.cloud?.lastError}
         </div>
       )}
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as DetailTab)}>
@@ -479,21 +479,25 @@ export function DeviceDetailPage() {
                     </span>
                   }
                 />
-                <PropertyRow icon={Cloud} label="Provider" value={device.provider} />
-                {device.region && (
-                  <PropertyRow icon={MapPin} label="Region" value={device.region} />
+                {device.cloud && (
+                  <>
+                    <PropertyRow icon={Cloud} label="Provider" value={device.cloud.provider} />
+                    {device.cloud.region && (
+                      <PropertyRow icon={MapPin} label="Region" value={device.cloud.region} />
+                    )}
+                    <PropertyRow icon={Cpu} label="Size" value={device.cloud.sizeSku} />
+                    <PropertyRow
+                      icon={Disc}
+                      label="Image"
+                      value={
+                        <span className="flex items-center gap-1.5">
+                          <OsIcon image={device.cloud.image} className="size-3.5 shrink-0" />
+                          {device.cloud.image}
+                        </span>
+                      }
+                    />
+                  </>
                 )}
-                <PropertyRow icon={Cpu} label="Size" value={device.sizeSku} />
-                <PropertyRow
-                  icon={Disc}
-                  label="Image"
-                  value={
-                    <span className="flex items-center gap-1.5">
-                      <OsIcon image={device.image} className="size-3.5 shrink-0" />
-                      {device.image}
-                    </span>
-                  }
-                />
                 <PropertyRow
                   icon={Clock}
                   label="Last verified"
@@ -517,7 +521,9 @@ export function DeviceDetailPage() {
               </dl>
             </CardContent>
           </Card>
-          {can("restart") && <DeviceComputeCard deviceId={device.id} sizeSku={device.sizeSku} />}
+          {can("restart") && device.cloud && (
+            <DeviceComputeCard deviceId={device.id} sizeSku={device.cloud.sizeSku} />
+          )}
         </TabsContent>
 
         <TabsContent value="manifest">
@@ -728,8 +734,12 @@ export function DeviceDetailPage() {
         <StopDeviceDialog device={device} open={stopOpen} onOpenChange={setStopOpen} />
       )}
       <ArchiveDeviceDialog device={device} open={archiveOpen} onOpenChange={setArchiveOpen} />
-      {can("resize") && (
-        <ResizeDeviceDialog open={resizeOpen} onOpenChange={setResizeOpen} device={device} />
+      {can("resize") && device.cloud && (
+        <ResizeDeviceDialog
+          open={resizeOpen}
+          onOpenChange={setResizeOpen}
+          device={{ id: device.id, sizeSku: device.cloud.sizeSku, image: device.cloud.image }}
+        />
       )}
       <DeviceProfileDialog
         open={profileOpen}

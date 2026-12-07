@@ -28,13 +28,17 @@ const [device] = await db
   .values({
     orgId: org.id,
     name: "dev-seed-device",
-    provider: "fake",
-    region: null,
-    sizeSku: "dev",
-    image: "dev",
+    kind: "cloud",
   })
   .returning();
 if (!device) throw new Error("failed to insert seed device");
+await db.insert(schema.cloudDevices).values({
+  deviceId: device.id,
+  provider: "fake",
+  region: null,
+  sizeSku: "dev",
+  image: "dev",
+});
 
 const token = await Effect.runPromise(
   Effect.gen(function* () {

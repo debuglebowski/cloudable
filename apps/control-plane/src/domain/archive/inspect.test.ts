@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 // These are the tests that matter most in this feature. Everything else is plumbing:
 // this decides who can read a departed colleague's home directory.
 import * as schema from "@cloudable/schema";
-import { devices, elevations, orgs, people, settingValues, snapshots } from "@cloudable/schema";
+import { elevations, orgs, people, settingValues, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -15,6 +15,7 @@ import { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
 import { useAdminAccessPolicy } from "../../test-support/admin-access-policy";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { ACCESS_METHODS_ENABLED_KEY } from "../device/settings";
 import { closeInspection, openInspection } from "./inspect";
@@ -68,19 +69,16 @@ describe.skipIf(!dbReachable)("snapshot inspection — the gate (requires Postgr
   };
 
   const seedDevice = async (orgId: string, ownerPersonId: string | null) => {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        ownerPersonId,
-        state: "archived_restorable",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      ownerPersonId,
+      state: "archived_restorable",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   };

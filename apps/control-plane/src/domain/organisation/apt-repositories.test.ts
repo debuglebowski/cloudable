@@ -12,6 +12,7 @@ import { config } from "../../config";
 import { Db } from "../../db/layer";
 import { ApprovalService, settingKeyFor } from "../../services/ApprovalService";
 import { EventBus } from "../../services/EventBus";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { pollSettingsFor } from "../vulnerability-scan/poll-settings";
 import {
@@ -134,17 +135,14 @@ describe.skipIf(!reachable)("apt repositories (requires Postgres)", () => {
   }
 
   async function seedDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        sizeSku: "s",
-        image: "ubuntu-24.04",
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      sizeSku: "s",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

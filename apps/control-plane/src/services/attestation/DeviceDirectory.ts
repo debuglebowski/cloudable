@@ -1,5 +1,5 @@
-import { devices } from "@cloudable/schema";
-import { eq, sql } from "drizzle-orm";
+import { cloudDevices, devices } from "@cloudable/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 
@@ -62,19 +62,41 @@ export class DeviceDirectory extends Effect.Service<DeviceDirectory>()("DeviceDi
     const markVerified = (deviceId: string, at: Date): Effect.Effect<void> =>
       Effect.tryPromise({
         try: () =>
-          db
-            .update(devices)
-            .set({
-              lastVerifiedAt: at,
-              state: sql`CASE WHEN ${devices.state} IN ('provisioning', 'error') THEN 'running' ELSE ${devices.state} END`,
-              lastError: sql`CASE WHEN ${devices.state} IN ('provisioning', 'error') THEN NULL ELSE ${devices.lastError} END`,
-            })
-            .where(eq(devices.id, deviceId)),
+          db.transaction(async (tx) => {
+            // The error the state is about to stop showing goes with it. First, while
+            // `state` still says which case this is. A device that is not a cloud VM has
+            // no row here, and this does nothing.
+            await tx
+              .update(cloudDevices)
+              .set({ lastError: null })
+              .where(
+                inArray(
+                  cloudDevices.deviceId,
+                  tx
+                    .select({ id: devices.id })
+                    .from(devices)
+                    .where(
+                      and(
+                        eq(devices.id, deviceId),
+                        inArray(devices.state, ["provisioning", "error"]),
+                      ),
+                    ),
+                ),
+              );
+            await tx
+              .update(devices)
+              .set({
+                lastVerifiedAt: at,
+                state: sql`CASE WHEN ${devices.state} IN ('provisioning', 'error') THEN 'running' ELSE ${devices.state} END`,
+              })
+              .where(eq(devices.id, deviceId));
+          }),
         catch: (cause) => new Error(`device update failed: ${String(cause)}`),
       }).pipe(Effect.asVoid, Effect.orDie);
 
     /**
-     * Stores the device's own measurement of its persistent volume.
+     * Stores the device's own measurement of its persistent volume. Cloud only: the
+     * measurement lives in `cloud_devices`, and a device without a row there drops it.
      *
      * Separate from `markVerified` so that one keeps doing the single thing it does.
      * Deliberately unconditional on device state, unlike `markVerified`: a measurement
@@ -94,9 +116,9 @@ export class DeviceDirectory extends Effect.Service<DeviceDirectory>()("DeviceDi
       Effect.tryPromise({
         try: () =>
           db
-            .update(devices)
+            .update(cloudDevices)
             .set({ volumeUsage: { ...usage, at: at.toISOString() } })
-            .where(eq(devices.id, deviceId)),
+            .where(eq(cloudDevices.deviceId, deviceId)),
         catch: (cause) => new Error(`volume usage update failed: ${String(cause)}`),
       }).pipe(Effect.asVoid, Effect.orDie);
 

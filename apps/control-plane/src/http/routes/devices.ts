@@ -89,12 +89,18 @@ const deviceSummaryFields = {
   profileId: Schema.NullOr(Schema.UUID),
   ownerPersonId: Schema.NullOr(Schema.UUID),
   name: Schema.String,
-  provider: deviceProviderSchema,
-  region: Schema.NullOr(Schema.String),
-  sizeSku: Schema.String,
-  image: Schema.String,
+  kind: Schema.Literal("cloud", "physical"),
+  // Set for a cloud device, null for any other kind.
+  cloud: Schema.NullOr(
+    Schema.Struct({
+      provider: deviceProviderSchema,
+      region: Schema.NullOr(Schema.String),
+      sizeSku: Schema.String,
+      image: Schema.String,
+      lastError: Schema.NullOr(Schema.String),
+    }),
+  ),
   state: deviceStateSchema,
-  lastError: Schema.NullOr(Schema.String),
   lastVerifiedAt: Schema.NullOr(Schema.DateFromString),
   createdAt: Schema.DateFromString,
 };

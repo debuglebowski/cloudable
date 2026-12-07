@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
 import { Db } from "../../db/layer";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { noUndeclaredSoftwareCheck } from "./no-undeclared-software";
 
 /** `.returning()` always yields exactly one row for a single-row insert. */
@@ -43,18 +44,15 @@ describe("noUndeclaredSoftwareCheck", () => {
 
   async function makeDevice(opts: { state?: (typeof devices.$inferInsert)["state"] } = {}) {
     return mustFirst(
-      await db
-        .insert(devices)
-        .values({
-          orgId,
-          name: "m",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          ...(opts.state ? { state: opts.state } : {}),
-        })
-        .returning(),
+      await insertCloudDevices(db, {
+        orgId,
+        name: "m",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        ...(opts.state ? { state: opts.state } : {}),
+      }),
     );
   }
 

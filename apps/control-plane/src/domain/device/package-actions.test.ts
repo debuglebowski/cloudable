@@ -6,6 +6,7 @@ import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import postgres from "postgres";
 import { config } from "../../config";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import {
   ACTION_EXPIRY_MS,
   applyActionResults,
@@ -40,17 +41,14 @@ describe("package actions", () => {
       .insert(people)
       .values({ orgId: org.id, email: `p-${crypto.randomUUID()}@test.local` })
       .returning();
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: `m-${crypto.randomUUID()}`,
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: `m-${crypto.randomUUID()}`,
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+    });
     if (!person || !device) throw new Error("seed failed");
     return { org, person, device };
   }

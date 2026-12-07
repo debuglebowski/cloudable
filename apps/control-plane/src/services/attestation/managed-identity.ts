@@ -1,7 +1,7 @@
 import { DefaultAzureCredential } from "@azure/identity";
 import type * as schema from "@cloudable/schema";
-import { devices } from "@cloudable/schema";
-import { sql } from "drizzle-orm";
+import { cloudDevices, devices } from "@cloudable/schema";
+import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import { type JWTPayload, createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
@@ -13,7 +13,7 @@ import { AttestationError, type AttestationMethod, type DeviceIdentity } from ".
  * Azure claim carrying the managed identity's ARM resource id (`xms_mirid`)
  * on an IMDS-issued access token for a VM's system-assigned identity — e.g.
  * `/subscriptions/.../resourceGroups/.../providers/Microsoft.Compute/
- * virtualMachines/<name>`. This is what `devices.externalResourceId` is
+ * virtualMachines/<name>`. This is what `cloud_devices.externalResourceId` is
  * populated with at provisioning time (see `ProvisioningService.azure.ts`),
  * so it's the natural join key back to a device row.
  */
@@ -243,9 +243,10 @@ export const resolveDeviceByResourceId = (
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
-          .select()
+          .select({ id: devices.id, orgId: devices.orgId })
           .from(devices)
-          .where(sql`lower(${devices.externalResourceId}) = lower(${resourceId})`)
+          .innerJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
+          .where(sql`lower(${cloudDevices.externalResourceId}) = lower(${resourceId})`)
           .limit(1),
       catch: (cause) => new AttestationError({ reason: "lookup_failed", cause }),
     });

@@ -1,4 +1,4 @@
-import { devices, snapshots } from "@cloudable/schema";
+import { cloudDevices, snapshots } from "@cloudable/schema";
 import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { type Context, Effect } from "effect";
 import { ulid } from "ulid";
@@ -34,7 +34,7 @@ const publishOrDie = <A>(
 
 /**
  * What the snapshot will actually store, from the device's own last measurement of its
- * filesystems (`devices.volumeUsage`, written by the agent's report).
+ * filesystems (`cloud_devices.volumeUsage`, written by the agent's report).
  *
  * This is the number a person means by "how big is the snapshot", and the number the
  * provider bills: a full snapshot is charged on used data, not on the size of the disk
@@ -474,9 +474,9 @@ export const expireOverdueSnapshots = (
     const providerRows = yield* dbTry(
       () =>
         db
-          .select({ id: devices.id, provider: devices.provider })
-          .from(devices)
-          .where(inArray(devices.id, deviceIds)),
+          .select({ id: cloudDevices.deviceId, provider: cloudDevices.provider })
+          .from(cloudDevices)
+          .where(inArray(cloudDevices.deviceId, deviceIds)),
       "select_expiry_sweep_providers",
     );
     const providerFor = new Map(providerRows.map((row) => [row.id, row.provider]));
@@ -585,10 +585,10 @@ export const detectMissingSnapshotData = (
             deviceId: snapshots.deviceId,
             capturedDisks: snapshots.capturedDisks,
             expiresAt: snapshots.expiresAt,
-            provider: devices.provider,
+            provider: cloudDevices.provider,
           })
           .from(snapshots)
-          .innerJoin(devices, eq(snapshots.deviceId, devices.id))
+          .innerJoin(cloudDevices, eq(snapshots.deviceId, cloudDevices.deviceId))
           .where(and(isNull(snapshots.expiredAt), isNull(snapshots.dataMissingAt))),
       "select_snapshot_integrity_candidates",
     );

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { events, devices, orgs, upgradeAttempts } from "@cloudable/schema";
+import { events, cloudDevices, devices, orgs, upgradeAttempts } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { startTestDb } from "../../../test/testcontainers";
@@ -10,6 +10,8 @@ import {
   FAKE_VERIFICATION_FAILURE_IMAGE,
   FakeProvisioningServiceLive,
 } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
+import { cloudDeviceColumns, cloudDeviceJoin } from "../device/cloud-device";
 import { isEligibleForUpgrade, upgradeDevice } from "./UpgradeService";
 import { UpgradeError } from "./types";
 
@@ -54,18 +56,15 @@ describe("UpgradeService", () => {
       .values({ name: `org-${crypto.randomUUID()}` })
       .returning();
     if (!org) throw new Error("failed to insert test org");
-    const [device] = await testDb.db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "test-device",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: initialImage,
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(testDb.db, {
+      orgId: org.id,
+      name: "test-device",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: initialImage,
+      state: "running",
+    });
     if (!device) throw new Error("failed to insert test device");
 
     const DbTestLive = Layer.succeed(Db, testDb.db);
@@ -94,7 +93,7 @@ describe("UpgradeService", () => {
     return { org, device, runtime };
   };
 
-  test("success: updates devices.image, emits device.reimaged, and advances nextEligibleAt", async () => {
+  test("success: updates cloud_devices.image, emits device.reimaged, and advances nextEligibleAt", async () => {
     const { device, runtime } = await setUpDevice();
 
     const result = await runtime.runPromise(upgradeDevice(device.id, "ubuntu-24.04"));
@@ -106,8 +105,9 @@ describe("UpgradeService", () => {
     expect(result.driftUrl).toBeUndefined();
 
     const [updated] = await testDb.db
-      .select()
+      .select(cloudDeviceColumns)
       .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
       .where(eq(devices.id, device.id))
       .limit(1);
     expect(updated?.image).toBe("ubuntu-24.04");
@@ -143,8 +143,9 @@ describe("UpgradeService", () => {
     expect(result.driftUrl).toBe(`/devices/${device.id}#drift`);
 
     const [updated] = await testDb.db
-      .select()
+      .select(cloudDeviceColumns)
       .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
       .where(eq(devices.id, device.id))
       .limit(1);
     expect(updated?.image).toBe("ubuntu-22.04");

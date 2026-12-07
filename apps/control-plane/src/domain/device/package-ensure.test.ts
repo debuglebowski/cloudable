@@ -4,7 +4,6 @@ import {
   events,
   devicePackageActions,
   devicePackages,
-  devices,
   orgs,
   settingValues,
 } from "@cloudable/schema";
@@ -17,6 +16,7 @@ import { Db } from "../../db/layer";
 import { ApprovalService, settingKeyFor } from "../../services/ApprovalService";
 import { EventBus } from "../../services/EventBus";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { listOrgPackages } from "../organisation/packages";
 import { DeviceService } from "./DeviceService";
 import {
@@ -79,19 +79,16 @@ describe("ensure settings", () => {
   }
 
   async function seedDevice(orgId: string, installedPackages: string[] = []) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        installedPackages,
-        baselinePackages: [],
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      installedPackages,
+      baselinePackages: [],
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

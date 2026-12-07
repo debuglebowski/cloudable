@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
 import {
   events,
+  cloudDevices,
   devices,
   integrations,
   orgs,
@@ -20,8 +21,10 @@ import { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { computeMetricsFrom } from "../../services/ProvisioningService.azure";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { DeviceService } from "./DeviceService";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 import { summarizeCompute } from "./compute";
 import { applyApprovedResize, requestDeviceResize } from "./resize";
 
@@ -187,7 +190,11 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
     expect(recorded.map((e) => [e.type, e.payload])).toEqual([
       ["device.resized", { fromSize: "small", toSize: "large", approvalId: asked.approvalId }],
     ]);
-    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    const [row] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, device.id));
     expect(row?.sizeSku).toBe("large");
   });
 
@@ -212,7 +219,7 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
         }),
       ),
     );
-    expect(device.sizeSku).toBe("small");
+    expect(device.cloud?.sizeSku).toBe("small");
     const asked = await run(
       requestDeviceResize({
         deviceId: device.id,
@@ -242,19 +249,16 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
       .insert(profiles)
       .values({ orgId: org.id, name: `child-${crypto.randomUUID()}`, baseProfileId: base?.id })
       .returning();
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: person.id,
-        name: "m",
-        provider: "fake",
-        sizeSku: "small",
-        image: "ubuntu-24.04",
-        state: "running",
-        profileId: child?.id ?? null,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      ownerPersonId: person.id,
+      name: "m",
+      provider: "fake",
+      sizeSku: "small",
+      image: "ubuntu-24.04",
+      state: "running",
+      profileId: child?.id ?? null,
+    });
     if (!device) throw new Error("device");
     const refused = await fail(
       requestDeviceResize({
@@ -272,18 +276,15 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
   test("it waits for its approval, and a provider failure keeps the old size", async () => {
     const { org, person } = await seed("single");
     // Inserted directly, so the fake provider does not know it: the resize fails there.
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: person.id,
-        name: "m",
-        provider: "fake",
-        sizeSku: "small",
-        image: "ubuntu-24.04",
-        state: "running",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      ownerPersonId: person.id,
+      name: "m",
+      provider: "fake",
+      sizeSku: "small",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
     if (!device) throw new Error("device");
     const asked = await run(
       requestDeviceResize({
@@ -312,7 +313,11 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
     );
     const recorded = await outcome(device.id);
     expect(recorded.map((e) => e.type)).toEqual(["device.resize_failed"]);
-    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    const [row] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, device.id));
     expect(row?.sizeSku).toBe("small");
     expect(row?.lastError).toContain("resize to large failed");
   });
@@ -329,19 +334,16 @@ describe.skipIf(!reachable)("resize (requires Postgres)", () => {
         sizeLocked: true,
       })
       .returning();
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        ownerPersonId: person.id,
-        name: "m",
-        provider: "fake",
-        sizeSku: "small",
-        image: "ubuntu-24.04",
-        state: "running",
-        profileId: profile?.id ?? null,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      ownerPersonId: person.id,
+      name: "m",
+      provider: "fake",
+      sizeSku: "small",
+      image: "ubuntu-24.04",
+      state: "running",
+      profileId: profile?.id ?? null,
+    });
     if (!device) throw new Error("device");
     const ask = (sizeSku: string, reason = "x") =>
       fail(

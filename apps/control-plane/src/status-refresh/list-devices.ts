@@ -1,7 +1,11 @@
-import { devices } from "@cloudable/schema";
+import { cloudDevices, devices } from "@cloudable/schema";
 import { Effect } from "effect";
 import { Db } from "../db/layer";
-import { DeviceService } from "../domain/device/DeviceService";
+import {
+  type CloudDeviceRow,
+  cloudDeviceColumns,
+  cloudDeviceJoin,
+} from "../domain/device/cloud-device";
 import type { DeviceStatus } from "../services/ProvisioningService";
 import type { RefreshInput } from "./loop";
 
@@ -30,9 +34,7 @@ export function toLastKnownStatus(row: {
 }
 
 /**
- * Real `StatusRefreshLoopConfig["listDevices"]` — `./loop.ts`'s own doc
- * comment left this deliberately unimplemented ("wire a real implementation
- * once that repository exists"); it does now (`DeviceService`).
+ * Real `StatusRefreshLoopConfig["listDevices"]`: every cloud device, read in one query.
  *
  * `E = never`: a transient failure reading the fleet must not end the whole
  * daemon loop (`runStatusRefreshLoop` only stops on a `listDevices` failure,
@@ -43,51 +45,33 @@ export function toLastKnownStatus(row: {
 export const listRefreshableDevices: Effect.Effect<
   ReadonlyArray<RefreshInput>,
   never,
-  Db | DeviceService
+  Db
 > = Effect.gen(function* () {
   const db = yield* Db;
-  const deviceService = yield* DeviceService;
 
+  // Cloud devices only: this pass asks the cloud provider about each one.
   const rows = yield* Effect.tryPromise({
-    try: () => db.select().from(devices),
+    try: () => db.select(cloudDeviceColumns).from(devices).innerJoin(cloudDevices, cloudDeviceJoin),
     catch: (cause) => cause,
   }).pipe(
     Effect.catchAll((cause) =>
       Effect.logError(`status-refresh: failed to list devices: ${String(cause)}`).pipe(
-        Effect.as([] as (typeof devices.$inferSelect)[]),
+        Effect.as([] as CloudDeviceRow[]),
       ),
     ),
   );
 
-  const inputs = yield* Effect.forEach(
-    rows,
-    (row) =>
-      deviceService.getById(row.id, row.orgId).pipe(
-        Effect.map(
-          (detail): RefreshInput => ({
-            desired: {
-              deviceId: detail.id,
-              orgId: detail.orgId,
-              provider: detail.provider,
-              region: detail.region,
-              sizeSku: detail.sizeSku,
-              lifecycle: ARCHIVED_DB_STATES.has(detail.state) ? "archived" : "live",
-            },
-            lastKnown: toLastKnownStatus(detail),
-          }),
-        ),
-        Effect.catchAll((cause) =>
-          Effect.logError(
-            `status-refresh: skipping device ${row.id} this pass: ${String(cause)}`,
-          ).pipe(Effect.as(null)),
-        ),
-      ),
-    // Sequential, not "unbounded": this loop's own concurrency budget is
-    // spent on devices in parallel already (`refreshAllOnce`) — no need
-    // to also fan out N simultaneous `getById` reads on top of that for a
-    // background pass with no latency deadline.
-    { concurrency: 4 },
+  return rows.map(
+    (row): RefreshInput => ({
+      desired: {
+        deviceId: row.id,
+        orgId: row.orgId,
+        provider: row.provider,
+        region: row.region,
+        sizeSku: row.sizeSku,
+        lifecycle: ARCHIVED_DB_STATES.has(row.state) ? "archived" : "live",
+      },
+      lastKnown: toLastKnownStatus(row),
+    }),
   );
-
-  return inputs.filter((input): input is RefreshInput => input !== null);
 });

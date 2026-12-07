@@ -6,6 +6,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import { LOGGING_TIER_KEY } from "../../logging/settings";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectTestDb } from "../../test-support/db";
 import { getOrgSettings } from "./settings";
 
@@ -52,17 +53,14 @@ async function seedOrg(): Promise<string> {
 }
 
 async function seedDevice(orgId: string): Promise<string> {
-  const [device] = await db
-    .insert(devices)
-    .values({
-      orgId,
-      name: "m1",
-      provider: "fake",
-      region: "eastus",
-      sizeSku: "Standard_B2s",
-      image: "ubuntu-24.04",
-    })
-    .returning();
+  const [device] = await insertCloudDevices(db, {
+    orgId,
+    name: "m1",
+    provider: "fake",
+    region: "eastus",
+    sizeSku: "Standard_B2s",
+    image: "ubuntu-24.04",
+  });
   if (!device) throw new Error("seed failed");
   return device.id;
 }

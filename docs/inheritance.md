@@ -51,6 +51,8 @@ copied. Edit a profile and every device on it follows, unless that device overri
   a profile installs that profile's Ensure packages with no new approval: they were approved when
   they were set.
 - **Creation fields.** A profile may set a provider, region, size and image. All are optional.
+  They are cloud facts (`cloud_devices`), so they apply to cloud devices only; a laptop on the
+  profile has none of them to clash with a lock.
   They are used only when a device is created. The create form asks for what the profile leaves
   blank. Each field the profile sets is either a starting value or locked
   (`providerLocked`, `regionLocked`, `sizeLocked`, `imageLocked` on `profiles`):

@@ -49,6 +49,7 @@ import { AttestationRegistryTag } from "../src/services/attestation/AttestationM
 import { DeviceDirectory } from "../src/services/attestation/DeviceDirectory";
 import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
 import { SshCaService } from "../src/services/ssh-ca/SshCaService";
+import { insertCloudDevices } from "../src/test-support/cloud-device";
 import { TunnelRegistry } from "../src/tunnel/registry";
 import { TunnelRelay } from "../src/tunnel/relay";
 import { TunnelServer } from "../src/tunnel/server";
@@ -98,10 +99,13 @@ describe("agent-protocol handlers (integration)", () => {
     if (!org) throw new Error("failed to insert test org");
     orgId = org.id;
 
-    const [device] = await testDb.db
-      .insert(schema.devices)
-      .values({ orgId, name: "test-device", provider: "fake", sizeSku: "dev", image: "dev" })
-      .returning();
+    const [device] = await insertCloudDevices(testDb.db, {
+      orgId,
+      name: "test-device",
+      provider: "fake",
+      sizeSku: "dev",
+      image: "dev",
+    });
     if (!device) throw new Error("failed to insert test device");
     deviceId = device.id;
 

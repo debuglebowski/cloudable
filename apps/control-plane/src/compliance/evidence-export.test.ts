@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import { Db } from "../db/layer";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { connectTestDb } from "../test-support/db";
 import {
   type ControlFindingRow,
@@ -115,7 +116,7 @@ describe("evidence-export (live DB)", () => {
 
     // Device A: no owner -> triggers `active-owner` (severity "medium").
     // lastVerifiedAt is fresh so it doesn't also trigger `devices-reporting`.
-    await db.insert(devices).values({
+    await insertCloudDevices(db, {
       orgId,
       ownerPersonId: null,
       name: "no-owner",
@@ -136,7 +137,7 @@ describe("evidence-export (live DB)", () => {
         .values({ orgId, email: `${crypto.randomUUID()}@acme.test`, active: true })
         .returning(),
     );
-    await db.insert(devices).values({
+    await insertCloudDevices(db, {
       orgId,
       ownerPersonId: owner.id,
       name: "stale",
@@ -168,39 +169,33 @@ describe("evidence-export (live DB)", () => {
     // Fake device, never upgraded: no platform encryption guarantee, and no
     // upgrade_attempts row at all.
     const neverUpgraded = mustFirst(
-      await db
-        .insert(devices)
-        .values({
-          orgId,
-          ownerPersonId: null,
-          name: "asset-fake",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: "running",
-          lastVerifiedAt: new Date(),
-        })
-        .returning(),
+      await insertCloudDevices(db, {
+        orgId,
+        ownerPersonId: null,
+        name: "asset-fake",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: "running",
+        lastVerifiedAt: new Date(),
+      }),
     );
 
     // Azure device, most recent upgrade attempt succeeded.
     const upToDate = mustFirst(
-      await db
-        .insert(devices)
-        .values({
-          orgId,
-          ownerPersonId: null,
-          name: "asset-azure",
-          provider: "azure",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: "running",
-          lastVerifiedAt: new Date(),
-          hardeningBaseline: "cis-ubuntu-l1-v1",
-        })
-        .returning(),
+      await insertCloudDevices(db, {
+        orgId,
+        ownerPersonId: null,
+        name: "asset-azure",
+        provider: "azure",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: "running",
+        lastVerifiedAt: new Date(),
+        hardeningBaseline: "cis-ubuntu-l1-v1",
+      }),
     );
     await db.insert(upgradeAttempts).values({
       orgId,
@@ -216,20 +211,17 @@ describe("evidence-export (live DB)", () => {
     // Fake device whose most recent upgrade attempt failed and rolled back —
     // still on its previous image.
     const upgradeFailed = mustFirst(
-      await db
-        .insert(devices)
-        .values({
-          orgId,
-          ownerPersonId: null,
-          name: "asset-failed",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-22.04",
-          state: "running",
-          lastVerifiedAt: new Date(),
-        })
-        .returning(),
+      await insertCloudDevices(db, {
+        orgId,
+        ownerPersonId: null,
+        name: "asset-failed",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-22.04",
+        state: "running",
+        lastVerifiedAt: new Date(),
+      }),
     );
     await db.insert(upgradeAttempts).values({
       orgId,

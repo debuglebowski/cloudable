@@ -3,15 +3,7 @@ import * as crypto from "node:crypto";
 // Runs against the local dev Postgres — see `../services/ssh-ca/SshCaService.test.ts` for why
 // (testcontainers timed out in this sandbox). Every row is scoped to a fresh random `orgId`.
 import { DEVICE_OS_USER } from "@cloudable/contracts";
-import {
-  events,
-  devices,
-  elevations,
-  orgs,
-  people,
-  sessions,
-  settingValues,
-} from "@cloudable/schema";
+import { events, elevations, orgs, people, sessions, settingValues } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db, DbLive } from "../db/layer";
@@ -19,6 +11,7 @@ import { ACCESS_METHODS_ENABLED_KEY } from "../domain/device/settings";
 import { EventBus } from "../services/EventBus";
 import { LocalSignerLive } from "../services/Signer.local";
 import { useAdminAccessPolicy } from "../test-support/admin-access-policy";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { TunnelServer } from "./server";
 import { TunnelSignal } from "./signal";
 
@@ -63,19 +56,16 @@ async function withOrgAndDevice<T>(
     );
     if (!owner) throw new Error("failed to insert owner");
     const [device] = yield* Effect.tryPromise(() =>
-      db
-        .insert(devices)
-        .values({
-          orgId: org.id,
-          name: "m-1",
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state,
-          ownerPersonId: owner.id,
-        })
-        .returning({ id: devices.id }),
+      insertCloudDevices(db, {
+        orgId: org.id,
+        name: "m-1",
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state,
+        ownerPersonId: owner.id,
+      }),
     );
     if (!device) throw new Error("failed to insert device");
     return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };
@@ -503,19 +493,16 @@ describe("TunnelServer (against local dev Postgres)", () => {
           );
           if (!owner) throw new Error("failed to insert owner");
           const [device] = yield* Effect.tryPromise(() =>
-            db
-              .insert(devices)
-              .values({
-                orgId: org.id,
-                name: "m-1",
-                provider: "fake",
-                region: "eastus",
-                sizeSku: "Standard_B2s",
-                image: "ubuntu-24.04",
-                state: "running",
-                ownerPersonId: owner.id,
-              })
-              .returning({ id: devices.id }),
+            insertCloudDevices(db, {
+              orgId: org.id,
+              name: "m-1",
+              provider: "fake",
+              region: "eastus",
+              sizeSku: "Standard_B2s",
+              image: "ubuntu-24.04",
+              state: "running",
+              ownerPersonId: owner.id,
+            }),
           );
           if (!device) throw new Error("failed to insert device");
           return { orgId: org.id, deviceId: device.id, ownerPersonId: owner.id };

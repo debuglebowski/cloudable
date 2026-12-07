@@ -9,7 +9,7 @@ import { gunzipSync } from "node:zlib";
 // the id the adapter mints contains the snapshot id, which is generated inside
 // `createSnapshot` and cannot be registered in advance.
 import * as schema from "@cloudable/schema";
-import { devices, orgs, people } from "@cloudable/schema";
+import { orgs, people } from "@cloudable/schema";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
@@ -18,6 +18,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { makeFakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { createSnapshot } from "./snapshot";
 
@@ -73,20 +74,17 @@ describe.skipIf(!dbReachable)("snapshot used-size measurement (requires Postgres
       .values({ orgId: org.id, email: `me-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "measured",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        ownerPersonId: owner.id,
-        state: "running",
-        volumeUsage: volumeUsage as never,
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "measured",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      ownerPersonId: owner.id,
+      state: "running",
+      volumeUsage: volumeUsage as never,
+    });
     if (!device) throw new Error("seed failed");
 
     return { device, orgId: org.id };

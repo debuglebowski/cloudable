@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { events, devices, integrations, orgs, people, settingValues } from "@cloudable/schema";
+import {
+  events,
+  cloudDevices,
+  devices,
+  integrations,
+  orgs,
+  people,
+  settingValues,
+} from "@cloudable/schema";
 import { and, desc, eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -14,6 +22,7 @@ import { TunnelServer } from "../../tunnel/server";
 import { TunnelSignal } from "../../tunnel/signal";
 import { applySettingChange } from "../config/apply-setting-change";
 import { DeviceService } from "../device/DeviceService";
+import { cloudDeviceColumns, cloudDeviceJoin } from "../device/cloud-device";
 import { queryManifestHistory } from "../device/manifest-history";
 import { updateOrgPackages } from "../organisation/packages";
 import { EVENTS_RETENTION_DAYS_KEY } from "../retention/policy";
@@ -143,9 +152,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     const device = await run(createDevice(org.id, owner.id, { profileId: profile.id }));
     expect(device).toMatchObject({
       profileId: profile.id,
-      provider: "fake",
-      sizeSku: "small",
-      image: "ubuntu-24.04",
+      cloud: { provider: "fake", sizeSku: "small", image: "ubuntu-24.04" },
     });
     const [created] = await db
       .select()
@@ -525,7 +532,11 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       .limit(1);
     expect(assigned?.payload).toEqual({ profileId: fits.id, previousProfileId: loose.id });
 
-    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    const [row] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, device.id));
     expect(row?.profileId).toBe(fits.id);
   });
   test("an unlocked creation field is a starting value: the device may differ", async () => {
@@ -546,7 +557,7 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
     const device = await run(
       createDevice(org.id, owner.id, { profileId: profile.id, sizeSku: "large" }),
     );
-    expect(device).toMatchObject({ sizeSku: "large", image: "ubuntu-24.04" });
+    expect(device).toMatchObject({ cloud: { sizeSku: "large", image: "ubuntu-24.04" } });
   });
 
   test("an unlocked creation field can change while devices use the profile, and they keep theirs", async () => {
@@ -563,7 +574,11 @@ describe.skipIf(!reachable)("profiles (requires Postgres at DATABASE_URL)", () =
       updateProfile({ orgId: org.id, profileId: profile.id, sizeSku: "large", actor }),
     );
     expect(updated.sizeSku).toBe("large");
-    const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+    const [row] = await db
+      .select(cloudDeviceColumns)
+      .from(devices)
+      .innerJoin(cloudDevices, cloudDeviceJoin)
+      .where(eq(devices.id, device.id));
     expect(row?.sizeSku).toBe("small");
 
     // Locking it now would leave the device different from a locked value.

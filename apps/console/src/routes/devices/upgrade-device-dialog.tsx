@@ -110,10 +110,10 @@ export function UpgradeDeviceDialog({ device, open, onOpenChange }: UpgradeDevic
         <DialogHeader>
           <DialogTitle>Upgrade {device.name}</DialogTitle>
           <DialogDescription>
-            Current image: <span className="font-mono">{device.image}</span>. Snapshots first,
-            applies the new image, and verifies it came up clean. There is no automatic rollback
-            yet: if the new image fails to verify, the device stays on it and is flagged for manual
-            attention.
+            Current image: <span className="font-mono">{device.cloud?.image}</span>. Snapshots
+            first, applies the new image, and verifies it came up clean. There is no automatic
+            rollback yet: if the new image fails to verify, the device stays on it and is flagged
+            for manual attention.
           </DialogDescription>
         </DialogHeader>
 

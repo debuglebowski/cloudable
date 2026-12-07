@@ -23,6 +23,7 @@ import { Effect, Layer } from "effect";
 import postgres from "postgres";
 import { Db } from "../db/layer";
 import type { DeviceReportedState } from "../domain/device/types";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { EventBus } from "./EventBus";
 import { ReconcileDiffError, runDiffAndPublish } from "./reconcile-diff";
 
@@ -54,19 +55,16 @@ describe("runDiffAndPublish (integration)", () => {
       runningAccessMethods: [] as string[],
     };
 
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "diff-test-device",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "provisioning",
-        lastReportedState: previousState,
-      })
-      .returning({ id: devices.id });
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "diff-test-device",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "provisioning",
+      lastReportedState: previousState,
+    });
     if (!device) throw new Error("device insert returned no row");
 
     try {

@@ -274,6 +274,13 @@
       "when": 1796683874083,
       "tag": "0038_device_rename",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796684758513,
+      "tag": "0039_device_kind_split",
+      "breakpoints": true
     }
   ]
 }

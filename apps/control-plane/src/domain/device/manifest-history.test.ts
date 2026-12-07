@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { devices, orgs } from "@cloudable/schema";
+import { orgs } from "@cloudable/schema";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
@@ -8,6 +8,7 @@ import { config } from "../../config";
 import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { updateOrgPackages } from "../organisation/packages";
 import { DeviceService } from "./DeviceService";
 import { queryManifestHistory } from "./manifest-history";
@@ -48,17 +49,14 @@ describe("manifest history", () => {
   }
 
   async function seedDevice(orgId: string, name: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name,
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name,
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 import { approvalDecisions, approvals } from "./tables/approval";
 import { certificates } from "./tables/certificate";
+import { cloudDevices } from "./tables/cloud-device";
 import { complianceFindingState } from "./tables/compliance-finding-state";
 import { devices } from "./tables/device";
 import { elevations } from "./tables/elevation";
@@ -9,6 +10,7 @@ import { integrations } from "./tables/integration";
 import { notifications } from "./tables/notification";
 import { orgs } from "./tables/org";
 import { people } from "./tables/person";
+import { physicalDevices } from "./tables/physical-device";
 import { profiles } from "./tables/profile";
 import { secretBindings } from "./tables/secret-binding";
 import { sessions } from "./tables/session";
@@ -70,11 +72,32 @@ export const devicesRelations = relations(devices, ({ one, many }) => ({
     fields: [devices.profileId],
     references: [profiles.id],
   }),
+  // The kind's own facts: set for a `cloud` device, else for a `physical` one.
+  cloud: one(cloudDevices),
+  physical: one(physicalDevices),
   sessions: many(sessions),
   snapshots: many(snapshots),
   elevations: many(elevations),
   events: many(events),
   upgradeAttempts: many(upgradeAttempts),
+}));
+
+export const cloudDevicesRelations = relations(cloudDevices, ({ one }) => ({
+  device: one(devices, {
+    fields: [cloudDevices.deviceId],
+    references: [devices.id],
+  }),
+}));
+
+export const physicalDevicesRelations = relations(physicalDevices, ({ one }) => ({
+  device: one(devices, {
+    fields: [physicalDevices.deviceId],
+    references: [devices.id],
+  }),
+  enrolledBy: one(people, {
+    fields: [physicalDevices.enrolledByPersonId],
+    references: [people.id],
+  }),
 }));
 
 export const approvalsRelations = relations(approvals, ({ one, many }) => ({

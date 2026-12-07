@@ -25,10 +25,8 @@ import { dash, printEmpty, printFields, printJson, printTable, shortTime } from 
 import { usageFor } from "./program";
 import { deviceId, listDevices, personId } from "./resolve";
 
-/** The runtime response carries two fields the contracts copy has not caught up with. */
-type DeviceSummaryWire = DeviceSummary & { lastError: string | null };
-type DeviceDetailWire = DeviceDetail &
-  DeviceSummaryWire & { loggingTier?: { tier: 1 | 2; source: string } };
+/** The runtime response carries a field the contracts copy has not caught up with. */
+type DeviceDetailWire = DeviceDetail & { loggingTier?: { tier: 1 | 2; source: string } };
 
 interface RestartResponse {
   deviceId: string;
@@ -82,8 +80,16 @@ export async function runDevicesListCommand(argv: ReadonlyArray<string>): Promis
     return;
   }
   printTable(
-    ["id", "name", "state", "region", "size", "image"],
-    page.items.map((m) => [m.id, m.name, STATE_LABEL[m.state], dash(m.region), m.sizeSku, m.image]),
+    ["id", "name", "kind", "state", "region", "size", "image"],
+    page.items.map((m) => [
+      m.id,
+      m.name,
+      m.kind,
+      STATE_LABEL[m.state],
+      dash(m.cloud?.region),
+      dash(m.cloud?.sizeSku),
+      dash(m.cloud?.image),
+    ]),
   );
   if (page.pageInfo.hasMore && page.pageInfo.nextCursor) {
     console.log(`\nMore. Continue with --cursor ${page.pageInfo.nextCursor}`);
@@ -174,10 +180,11 @@ export async function runDevicesGetCommand(argv: ReadonlyArray<string>): Promise
         ? `${STATE_LABEL[device.state]} (${device.powerTransition})`
         : STATE_LABEL[device.state],
     ],
-    ["provider", device.provider],
-    ["region", dash(device.region)],
-    ["size", device.sizeSku],
-    ["image", device.image],
+    ["kind", device.kind],
+    ["provider", dash(device.cloud?.provider)],
+    ["region", dash(device.cloud?.region)],
+    ["size", dash(device.cloud?.sizeSku)],
+    ["image", dash(device.cloud?.image)],
     ["owner", dash(device.ownerPersonId)],
     [
       "logging tier",
@@ -203,7 +210,7 @@ export async function runDevicesGetCommand(argv: ReadonlyArray<string>): Promise
     ],
     ["created", shortTime(device.createdAt)],
     ["last verified", shortTime(device.lastVerifiedAt)],
-    ["last error", dash(device.lastError)],
+    ["last error", dash(device.cloud?.lastError)],
   ]);
   printManifest(device.manifest);
 }
@@ -233,7 +240,7 @@ export async function runDevicesCreateCommand(argv: ReadonlyArray<string>): Prom
   const owner = await personId(requiredFlag(args, "owner", CREATE_USAGE));
   const { profileId } = await import("./profiles");
   const profile = args.flags.profile ? await profileId(args.flags.profile) : undefined;
-  const device = await authenticatedApiRequest<DeviceSummaryWire>(
+  const device = await authenticatedApiRequest<DeviceSummary>(
     "/api/v1/devices",
     postJson({
       ownerPersonId: owner,
@@ -261,7 +268,7 @@ export async function runDevicesSetProfileCommand(argv: ReadonlyArray<string>): 
   const target = required(args, 1, "a profile, or none", usage);
   const { profileId } = await import("./profiles");
   const profile = target === "none" ? null : await profileId(target);
-  const device = await authenticatedApiRequest<DeviceSummaryWire>(`/api/v1/devices/${id}/profile`, {
+  const device = await authenticatedApiRequest<DeviceSummary>(`/api/v1/devices/${id}/profile`, {
     method: "PUT",
     body: JSON.stringify({ profileId: profile }),
   });

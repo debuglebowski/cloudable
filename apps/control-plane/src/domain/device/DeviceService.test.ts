@@ -3,6 +3,7 @@ import net from "node:net";
 import type * as schema from "@cloudable/schema";
 import {
   events,
+  cloudDevices,
   devices,
   integrations,
   orgs,
@@ -179,8 +180,8 @@ describe.skipIf(!postgresReachable)("DeviceService (requires Postgres at DATABAS
       }),
     );
 
-    expect(device.provider).toBe("fake");
-    expect(device.region).toBeNull();
+    expect(device.cloud?.provider).toBe("fake");
+    expect(device.cloud?.region).toBeNull();
   });
 
   test("name omitted: generates a friendly, adjective-noun-hex4 default", async () => {
@@ -269,12 +270,12 @@ describe.skipIf(!postgresReachable)("DeviceService (requires Postgres at DATABAS
     );
 
     expect(device.state).toBe("error");
-    expect(device.lastError).toContain("simulated create failure");
+    expect(device.cloud?.lastError).toContain("simulated create failure");
 
     const deviceEvents = await db.select().from(events).where(eq(events.deviceId, device.id));
     const failureEvent = deviceEvents.find((e) => e.type === "device.provisioning_failed");
     expect(failureEvent).toBeDefined();
-    expect(failureEvent?.payload).toEqual({ stage: "create", error: device.lastError });
+    expect(failureEvent?.payload).toEqual({ stage: "create", error: device.cloud?.lastError });
   });
 
   test("provider fake/docker: a supplied region is rejected — the provider has none", async () => {
@@ -461,8 +462,8 @@ describe.skipIf(!postgresReachable)("DeviceService (requires Postgres at DATABAS
       }),
     );
 
-    expect(device.provider).toBe("azure");
-    expect(device.region).toBe("westeurope");
+    expect(device.cloud?.provider).toBe("azure");
+    expect(device.cloud?.region).toBe("westeurope");
   });
 
   // Regression: the real Azure adapter's create() legitimately returns
@@ -537,12 +538,16 @@ describe.skipIf(!postgresReachable)("DeviceService (requires Postgres at DATABAS
     );
 
     expect(device.state).toBe("provisioning");
-    expect(device.lastError).toBeNull();
+    expect(device.cloud?.lastError).toBeNull();
     // Regression: this used to be left null until a later reconcile pass backfilled
     // it — a pass that (until this same session's fix) could never succeed for a
     // named Azure device, and that managed-identity attestation also keys off
     // (see `services/attestation/managed-identity.ts`). Recorded immediately now.
-    expect(device.externalResourceId).toBe("azure-vm-in-progress");
+    const [cloud] = await db
+      .select()
+      .from(cloudDevices)
+      .where(eq(cloudDevices.deviceId, device.id));
+    expect(cloud?.externalResourceId).toBe("azure-vm-in-progress");
   });
 
   test("provider azure: AZURE_MACHINES_LOCATION forces the region, overriding client input entirely", async () => {
@@ -573,7 +578,7 @@ describe.skipIf(!postgresReachable)("DeviceService (requires Postgres at DATABAS
         }),
       );
 
-      expect(device.region).toBe("northeurope");
+      expect(device.cloud?.region).toBe("northeurope");
     } finally {
       (config as { azureDevicesLocation: string | null }).azureDevicesLocation = original;
     }

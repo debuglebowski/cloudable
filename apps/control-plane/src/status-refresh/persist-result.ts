@@ -1,5 +1,5 @@
-import { devices } from "@cloudable/schema";
-import { eq, sql } from "drizzle-orm";
+import { cloudDevices, devices } from "@cloudable/schema";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../db/layer";
 import type { DeviceStatus } from "../services/ProvisioningService";
@@ -66,11 +66,8 @@ function isWritableState(
  *   regression, not a no-op. Only `externalResourceId` is updated (cleared
  *   to whatever `archive()` returned, typically `null`).
  *
- * The grace-period check and the whole write happen in one statement (a SQL
- * `CASE` referencing the row's own current `state`/`created_at`, the same
- * conditional-update idiom `CloudCatalogService.ts`'s `upsertEntries` and
- * `DeviceDirectory.markVerified` already use) rather than a separate
- * read-then-write — no race between "check" and "act" to worry about.
+ * `state` lives on `devices` and `externalResourceId` on `cloud_devices`, so the
+ * write is two statements in one transaction.
  *
  * Never fails: a bad row or a transient DB error is logged and swallowed,
  * matching `onResult`'s own `Effect.Effect<void>` (no error channel)
@@ -86,9 +83,9 @@ export function persistRefreshResult(result: RefreshDeviceResult): Effect.Effect
       yield* Effect.tryPromise({
         try: () =>
           db
-            .update(devices)
+            .update(cloudDevices)
             .set({ externalResourceId: action.status.externalId })
-            .where(eq(devices.id, result.deviceId)),
+            .where(eq(cloudDevices.deviceId, result.deviceId)),
         catch: (cause) => cause,
       }).pipe(
         Effect.catchAll((cause) =>
@@ -112,13 +109,16 @@ export function persistRefreshResult(result: RefreshDeviceResult): Effect.Effect
 
     yield* Effect.tryPromise({
       try: () =>
-        db
-          .update(devices)
-          .set({
-            state: newState,
-            externalResourceId: action.status.externalId ?? sql`${devices.externalResourceId}`,
-          })
-          .where(eq(devices.id, result.deviceId)),
+        db.transaction(async (tx) => {
+          await tx.update(devices).set({ state: newState }).where(eq(devices.id, result.deviceId));
+          const externalId = action.status.externalId;
+          if (externalId) {
+            await tx
+              .update(cloudDevices)
+              .set({ externalResourceId: externalId })
+              .where(eq(cloudDevices.deviceId, result.deviceId));
+          }
+        }),
       catch: (cause) => cause,
     }).pipe(
       Effect.catchAll((cause) =>

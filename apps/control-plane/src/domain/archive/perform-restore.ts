@@ -1,4 +1,4 @@
-import { type CapturedDisk, devices } from "@cloudable/schema";
+import { type CapturedDisk, cloudDevices, devices } from "@cloudable/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -70,18 +70,27 @@ export const claimDeviceForRestore = (deviceId: string): Effect.Effect<string | 
 
     const claimed = yield* dbTry(
       () =>
-        db
-          .update(devices)
-          .set({ state: "provisioning", lastError: null, archivedAt: null })
-          .where(
-            and(
-              eq(devices.id, deviceId),
-              // Re-checked in the statement, not just read above: between the read and
-              // this write another restore, an archive or a create may have moved it.
-              inArray(devices.state, [...RESTORABLE_ONTO_STATES]),
-            ),
-          )
-          .returning({ id: devices.id }),
+        db.transaction(async (tx) => {
+          const rows = await tx
+            .update(devices)
+            .set({ state: "provisioning", archivedAt: null })
+            .where(
+              and(
+                eq(devices.id, deviceId),
+                // Re-checked in the statement, not just read above: between the read and
+                // this write another restore, an archive or a create may have moved it.
+                inArray(devices.state, [...RESTORABLE_ONTO_STATES]),
+              ),
+            )
+            .returning({ id: devices.id });
+          if (rows.length > 0) {
+            await tx
+              .update(cloudDevices)
+              .set({ lastError: null })
+              .where(eq(cloudDevices.deviceId, deviceId));
+          }
+          return rows;
+        }),
       "claim_device_for_restore",
     ).pipe(Effect.catchAll(() => Effect.succeed([])));
 
@@ -110,14 +119,17 @@ export const recordRestoreOutcome = (
     const db = yield* Db;
     yield* dbTry(
       () =>
-        db
-          .update(devices)
-          .set(
-            outcome.state === "error"
-              ? { state: "error", lastError: outcome.error, externalResourceId: null }
-              : { state: "provisioning", lastError: null, externalResourceId: outcome.externalId },
-          )
-          .where(eq(devices.id, deviceId)),
+        db.transaction(async (tx) => {
+          await tx.update(devices).set({ state: outcome.state }).where(eq(devices.id, deviceId));
+          await tx
+            .update(cloudDevices)
+            .set(
+              outcome.state === "error"
+                ? { lastError: outcome.error, externalResourceId: null }
+                : { lastError: null, externalResourceId: outcome.externalId },
+            )
+            .where(eq(cloudDevices.deviceId, deviceId));
+        }),
       "record_restore_outcome",
     ).pipe(Effect.catchAll(() => Effect.void));
   });

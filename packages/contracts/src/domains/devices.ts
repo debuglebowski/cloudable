@@ -63,17 +63,29 @@ export type ManifestScope = "org" | "profile" | "device";
  * `"azure"`'s image is a curated catalog rather than free text. */
 export type DeviceProvider = "azure" | "docker" | "fake";
 
+/** `cloud`: a VM Cloudable provisioned. `physical`: a laptop (not built yet). */
+export type DeviceKind = "cloud" | "physical";
+
+/** What only a cloud device has. */
+export interface CloudDeviceFacts {
+  provider: DeviceProvider;
+  /** `null` for providers with no region concept (docker/fake). */
+  region: string | null;
+  sizeSku: string;
+  image: string;
+  /** The last failed cloud operation's message (create, start, stop, resize, restore). */
+  lastError: string | null;
+}
+
 export interface DeviceSummary {
   id: string;
   orgId: string;
   profileId: string | null;
   ownerPersonId: string | null;
   name: string;
-  provider: DeviceProvider;
-  /** `null` for providers with no region concept (docker/fake). */
-  region: string | null;
-  sizeSku: string;
-  image: string;
+  kind: DeviceKind;
+  /** Set when `kind` is `cloud`, else null. */
+  cloud: CloudDeviceFacts | null;
   state: DeviceState;
   lastVerifiedAt: string | null; // ISO 8601, null until the agent's first check-in
   createdAt: string; // ISO 8601

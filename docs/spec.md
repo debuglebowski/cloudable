@@ -144,6 +144,13 @@ An entry names a package and **optionally** pins a version. `docker` and `nodejs
 
 Per device: package manifest, persistent paths, access methods enabled, logging tier, region, one owner.
 
+**Kinds.** A device is a `cloud` VM or a `physical` laptop (`devices.kind`, fixed at creation). The `devices` table holds what every kind shares: owner, org, profile, name, state, check-ins, agent state, installed software and the reported security facts. Shared rules (owner, archive, events, compliance checks) work on it. What only one kind has lives in its own table, one row per device, keyed by the device's id:
+
+- `cloud_devices`: provider, region, size, image, the cloud resource id, the last failed cloud operation's message, and the device's own measurement of its disks (used to size a snapshot).
+- `physical_devices`: serial number, model, OS version, who enrolled it, and when it was reported lost. Nothing writes it yet; it is there for Mac support.
+
+The API shows the same split: a device carries `kind` and a `cloud` section, null for a laptop. Code that only acts on a VM (provisioning, power, resize, snapshots, restore, reimage, status refresh, offboarding's stop and archive) reads cloud devices only.
+
 **Allowlist:** anything installed outside the manifest is detected on reconcile and surfaced. It is never removed for you.
 
 No Ansible — push models break against ephemeral or sleeping devices. Packer baking is optional and compatible.

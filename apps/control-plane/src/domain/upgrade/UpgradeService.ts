@@ -1,4 +1,4 @@
-import { devices, upgradeAttempts } from "@cloudable/schema";
+import { cloudDevices, devices, upgradeAttempts } from "@cloudable/schema";
 import { desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { ulid } from "ulid";
@@ -8,6 +8,7 @@ import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import type { ProvisioningError, SnapshotScope } from "../../services/ProvisioningService";
 import type { ArchiveDbError, DeviceNotFoundError } from "../archive/errors";
 import { createSnapshot } from "../archive/snapshot";
+import { cloudDeviceColumns, cloudDeviceJoin } from "../device/cloud-device";
 import { readMalwareProtection } from "../organisation/malware-protection";
 import { computeNextEligibleAt } from "./backoff";
 import { restoreSnapshot } from "./snapshot-port";
@@ -32,8 +33,8 @@ import { UpgradeError, type UpgradeOutcome, type UpgradeResult, driftViewUrl } f
  *                    against — documented here since it's a deliberate
  *                    reading of a constrained interface, not the only
  *                    possible one.
- *   4. on success — update `devices.image`, emit `device.reimaged`.
- *      on failure — restore the pre-upgrade snapshot; `devices.image` is
+ *   4. on success — update `cloud_devices.image`, emit `device.reimaged`.
+ *      on failure — restore the pre-upgrade snapshot; `cloud_devices.image` is
  *                    left untouched either way.
  *
  * Every attempt — success or any failure — records a row in
@@ -98,7 +99,7 @@ export const isEligibleForUpgrade = (deviceId: string): Effect.Effect<boolean, U
   });
 
 /**
- * `devices.image` and the `upgrade_attempts` row that records the success
+ * `cloud_devices.image` and the `upgrade_attempts` row that records the success
  * must land atomically — otherwise a crash between the two would leave the
  * image changed with no ledger entry, and `isEligibleForUpgrade` would
  * (wrongly) report the device as never having been attempted. The
@@ -129,8 +130,12 @@ const applySuccessAtomically = (params: {
       try: () =>
         db.transaction(async (tx) => {
           await tx
+            .update(cloudDevices)
+            .set({ image: params.targetImage })
+            .where(eq(cloudDevices.deviceId, params.deviceId));
+          await tx
             .update(devices)
-            .set({ image: params.targetImage, lastVerifiedAt: params.now })
+            .set({ lastVerifiedAt: params.now })
             .where(eq(devices.id, params.deviceId));
 
           const [inserted] = await tx
@@ -231,7 +236,13 @@ export const upgradeDevice = (
     const provisioning = yield* ProvisioningServiceTag;
 
     const deviceRows = yield* Effect.tryPromise({
-      try: () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      try: () =>
+        db
+          .select(cloudDeviceColumns)
+          .from(devices)
+          .innerJoin(cloudDevices, cloudDeviceJoin)
+          .where(eq(devices.id, deviceId))
+          .limit(1),
       catch: (cause) => new UpgradeError({ reason: "db_error", cause }),
     });
     const device = deviceRows[0];
@@ -336,7 +347,7 @@ export const upgradeDevice = (
 
     if (!failureReason) {
       // --- success ---------------------------------------------------------
-      // `devices.image` and the attempt ledger row commit atomically — see
+      // `cloud_devices.image` and the attempt ledger row commit atomically — see
       // `applySuccessAtomically`'s doc comment.
       const attempt = yield* applySuccessAtomically({
         orgId,

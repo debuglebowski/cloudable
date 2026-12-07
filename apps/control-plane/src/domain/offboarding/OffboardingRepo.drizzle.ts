@@ -1,4 +1,4 @@
-import { certificates, devices, people } from "@cloudable/schema";
+import { certificates, cloudDevices, devices, people } from "@cloudable/schema";
 import { and, eq, isNull, notInArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Db } from "../../db/layer";
@@ -26,10 +26,13 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
             .select({
               id: devices.id,
               name: devices.name,
-              provider: devices.provider,
-              externalResourceId: devices.externalResourceId,
+              provider: cloudDevices.provider,
+              externalResourceId: cloudDevices.externalResourceId,
             })
             .from(devices)
+            // Cloud devices only: offboarding stops and archives the VM. Laptops will need
+            // their own path when Mac support lands.
+            .innerJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
             .where(
               and(
                 eq(devices.ownerPersonId, personId),

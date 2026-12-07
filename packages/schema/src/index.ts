@@ -7,6 +7,8 @@ export * from "./tables/person";
 export * from "./tables/idp-role-mode";
 export * from "./tables/profile";
 export * from "./tables/device";
+export * from "./tables/cloud-device";
+export * from "./tables/physical-device";
 export * from "./tables/setting";
 export * from "./tables/device-package";
 export * from "./tables/apt-repository";

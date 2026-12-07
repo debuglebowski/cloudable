@@ -1,12 +1,14 @@
-import { devices, restoreRequests, snapshots } from "@cloudable/schema";
+import { cloudDevices, devices, restoreRequests, snapshots } from "@cloudable/schema";
 import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
+import { type CloudDeviceRow, cloudDeviceColumns, cloudDeviceJoin } from "../device/cloud-device";
 import type { RestoreMode } from "./approval-escalation";
 import { ArchiveDbError, DeviceNotFoundError, SnapshotNotFoundError } from "./errors";
 import type { SnapshotRow } from "./snapshot";
 
-export type DeviceRow = typeof devices.$inferSelect;
+/** Archive, snapshots and restore copy a VM's disks, so they act on cloud devices only. */
+export type DeviceRow = CloudDeviceRow;
 
 /** Wraps a raw Drizzle call, translating any thrown/rejected error into `ArchiveDbError`
  * rather than letting the driver's own error type leak into the domain's error channel. */
@@ -34,7 +36,13 @@ export const fetchDevice = (deviceId: string, orgId?: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* dbTry(
-      () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      () =>
+        db
+          .select(cloudDeviceColumns)
+          .from(devices)
+          .innerJoin(cloudDevices, cloudDeviceJoin)
+          .where(eq(devices.id, deviceId))
+          .limit(1),
       "fetch_device",
     );
     const device = rows[0];

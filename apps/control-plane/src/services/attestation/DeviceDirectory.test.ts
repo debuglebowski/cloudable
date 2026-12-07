@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import net from "node:net";
 import type * as schema from "@cloudable/schema";
-import { devices, orgs } from "@cloudable/schema";
+import { cloudDevices, devices, orgs } from "@cloudable/schema";
 import { eq, inArray } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import { Db } from "../../db/layer";
+import { cloudDeviceColumns, cloudDeviceJoin } from "../../domain/device/cloud-device";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectAndMigrate } from "../../test-support/db";
 import { DeviceDirectory } from "./DeviceDirectory";
 
@@ -77,18 +79,15 @@ describe.skipIf(!postgresReachable)(
       orgId: string,
       fields: { state: "provisioning" | "running" | "error"; lastError?: string },
     ) {
-      const [device] = await db
-        .insert(devices)
-        .values({
-          orgId,
-          name: `m-${crypto.randomUUID()}`,
-          provider: "azure",
-          sizeSku: "Standard_D2s_v5",
-          image: "ubuntu-24.04",
-          state: fields.state,
-          lastError: fields.lastError ?? null,
-        })
-        .returning();
+      const [device] = await insertCloudDevices(db, {
+        orgId,
+        name: `m-${crypto.randomUUID()}`,
+        provider: "azure",
+        sizeSku: "Standard_D2s_v5",
+        image: "ubuntu-24.04",
+        state: fields.state,
+        lastError: fields.lastError ?? null,
+      });
       if (!device) throw new Error("seed failed");
       return device;
     }
@@ -104,7 +103,11 @@ describe.skipIf(!postgresReachable)(
         }),
       );
 
-      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+      const [row] = await db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, device.id));
       expect(row?.state).toBe("running");
       expect(row?.lastVerifiedAt).not.toBeNull();
     });
@@ -127,7 +130,11 @@ describe.skipIf(!postgresReachable)(
         }),
       );
 
-      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+      const [row] = await db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, device.id));
       expect(row?.state).toBe("running");
       expect(row?.lastError).toBeNull();
     });
@@ -143,7 +150,11 @@ describe.skipIf(!postgresReachable)(
         }),
       );
 
-      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+      const [row] = await db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, device.id));
       expect(row?.state).toBe("running");
     });
 
@@ -165,7 +176,11 @@ describe.skipIf(!postgresReachable)(
         }),
       );
 
-      const [row] = await db.select().from(devices).where(eq(devices.id, device.id));
+      const [row] = await db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, device.id));
       expect(row?.state).toBe("archived_restorable");
     });
   },

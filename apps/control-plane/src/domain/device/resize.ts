@@ -12,7 +12,7 @@
 // person who approved does not wait on it.
 // ---------------------------------------------------------------------------
 import type { DeviceEvent } from "@cloudable/events";
-import { devices, profiles } from "@cloudable/schema";
+import { cloudDevices, devices, profiles } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { ulid } from "ulid";
@@ -23,6 +23,7 @@ import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { UBUNTU_IMAGES } from "../../services/ProvisioningService.azure";
 import { resolveCreationFields } from "../profile/creation-fields";
+import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 
 export class ResizeRefusedError extends Schema.TaggedError<ResizeRefusedError>()(
   "ResizeRefusedError",
@@ -65,7 +66,12 @@ export const requestDeviceResize = (input: {
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* dbTry("reading device", () =>
-      db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1),
+      db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, input.deviceId))
+        .limit(1),
     ).pipe(Effect.orDie);
     const device = rows[0];
     if (!device || device.orgId !== input.orgId) {
@@ -168,7 +174,12 @@ const runResize = (approval: ApprovalResult, deviceId: string, fromSize: string,
       schemaVersion: 1,
     };
     const rows = yield* dbTry("reading device", () =>
-      db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+      db
+        .select(cloudDeviceColumns)
+        .from(devices)
+        .innerJoin(cloudDevices, cloudDeviceJoin)
+        .where(eq(devices.id, deviceId))
+        .limit(1),
     );
     const device = rows[0];
     if (!device) return;
@@ -186,9 +197,9 @@ const runResize = (approval: ApprovalResult, deviceId: string, fromSize: string,
       const reason = String(outcome.left.cause ?? outcome.left.reason).slice(0, 500);
       yield* dbTry("recording resize failure", () =>
         db
-          .update(devices)
+          .update(cloudDevices)
           .set({ lastError: `resize to ${toSize} failed: ${reason}` })
-          .where(eq(devices.id, deviceId)),
+          .where(eq(cloudDevices.deviceId, deviceId)),
       );
       yield* eventBus.publish([
         {
@@ -201,10 +212,13 @@ const runResize = (approval: ApprovalResult, deviceId: string, fromSize: string,
     }
     const state = outcome.right.state === "running" ? "running" : "stopped";
     yield* dbTry("recording new size", () =>
-      db
-        .update(devices)
-        .set({ sizeSku: toSize, state, lastError: null })
-        .where(eq(devices.id, deviceId)),
+      db.transaction(async (tx) => {
+        await tx
+          .update(cloudDevices)
+          .set({ sizeSku: toSize, lastError: null })
+          .where(eq(cloudDevices.deviceId, deviceId));
+        await tx.update(devices).set({ state }).where(eq(devices.id, deviceId));
+      }),
     );
     yield* eventBus.publish([
       {

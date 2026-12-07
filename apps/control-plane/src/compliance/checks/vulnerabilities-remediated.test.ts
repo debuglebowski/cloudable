@@ -19,6 +19,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import { Db } from "../../db/layer";
 import { recordVulnerabilityScan } from "../../domain/vulnerability-scan/ingest";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectAndMigrate } from "../../test-support/db";
 import { isDbReachable } from "../../testing/db-reachable";
 import { CHECK_ID, vulnerabilitiesRemediatedCheck } from "./vulnerabilities-remediated";
@@ -99,19 +100,16 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       orgId: string,
       options: { state?: "running" | "stopped" | "archived_restorable"; createdAt?: Date } = {},
     ) {
-      const [device] = await db
-        .insert(devices)
-        .values({
-          orgId,
-          name: `m-${crypto.randomUUID().slice(0, 8)}`,
-          provider: "fake",
-          region: "eastus",
-          sizeSku: "Standard_B2s",
-          image: "ubuntu-24.04",
-          state: options.state ?? "running",
-          createdAt: options.createdAt ?? ago(60 * DAY),
-        })
-        .returning();
+      const [device] = await insertCloudDevices(db, {
+        orgId,
+        name: `m-${crypto.randomUUID().slice(0, 8)}`,
+        provider: "fake",
+        region: "eastus",
+        sizeSku: "Standard_B2s",
+        image: "ubuntu-24.04",
+        state: options.state ?? "running",
+        createdAt: options.createdAt ?? ago(60 * DAY),
+      });
       if (!device) throw new Error("seed failed");
       return device.id;
     }

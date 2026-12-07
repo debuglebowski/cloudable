@@ -165,7 +165,7 @@ export function DevicesPage() {
                         params={{ deviceId: device.id }}
                         className="flex items-center gap-1.5 font-medium text-primary hover:underline"
                       >
-                        <OsIcon image={device.image} className="size-3.5 shrink-0" />
+                        <OsIcon image={device.cloud?.image ?? ""} className="size-3.5 shrink-0" />
                         {device.name}
                       </Link>
                     </TableCell>
@@ -184,8 +184,8 @@ export function DevicesPage() {
                         variant={DEVICE_STATE_BADGE_VARIANT[device.state]}
                         dot={device.state === "stopped"}
                         title={
-                          device.state === "error" && device.lastError
-                            ? device.lastError
+                          device.state === "error" && device.cloud?.lastError
+                            ? device.cloud?.lastError
                             : undefined
                         }
                       >

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
-import { devices, orgs, settingValues, snapshots } from "@cloudable/schema";
+import { orgs, settingValues, snapshots } from "@cloudable/schema";
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
@@ -11,6 +11,7 @@ import { ApprovalService, settingKeyFor } from "../../services/ApprovalService";
 import { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { FakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { DeviceService } from "../device/DeviceService";
 import { DeviceNotFoundError, InvalidRestoreApprovalError, SnapshotNotFoundError } from "./errors";
@@ -108,20 +109,17 @@ describe.skipIf(!dbReachable)("archive — tenant isolation (requires Postgres)"
    * `DeviceService.create` requires one, but this domain doesn't) — a bare insert
    * is enough for archive/snapshot tests, which never read ownership. */
   async function seedDevice(orgId: string) {
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId,
-        name: "m1",
-        // `azure` and archived: a restore refuses any other provider, and an archived
-        // target needs no destroy-acknowledgement. The port is still the fake.
-        provider: "azure",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        state: "archived_restorable",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId,
+      name: "m1",
+      // `azure` and archived: a restore refuses any other provider, and an archived
+      // target needs no destroy-acknowledgement. The port is still the fake.
+      provider: "azure",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      state: "archived_restorable",
+    });
     if (!device) throw new Error("seed failed");
     return device;
   }

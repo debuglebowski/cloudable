@@ -1,5 +1,5 @@
 import type { PackageSetting } from "@cloudable/contracts";
-import { chainProfileIds, devicePackages, devices, people } from "@cloudable/schema";
+import { chainProfileIds, cloudDevices, devicePackages, devices, people } from "@cloudable/schema";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { ulid } from "ulid";
@@ -15,6 +15,7 @@ import { readEnsureRetryHours } from "../organisation/ensure-retry";
 import { readMalwareProtectionWith } from "../organisation/malware-protection";
 import { profileFieldConflict, requireUsableProfile } from "../profile/ProfileService";
 import { withBaseProfile } from "../profile/chain";
+import { type DeviceView, cloudDeviceJoin, deviceViewColumns } from "./cloud-device";
 import { generateDefaultDeviceName } from "./default-name";
 import { decideEnsureActions, nextEnsureAttemptAt } from "./ensure";
 import {
@@ -124,12 +125,12 @@ export interface ListDevicesInput {
 }
 
 export interface ListDevicesResult {
-  items: DeviceRow[];
+  items: DeviceView[];
   hasMore: boolean;
   nextCursor: string | null;
 }
 
-export interface DeviceDetail extends DeviceRow {
+export interface DeviceDetail extends DeviceView {
   manifest: ResolvedManifestEntry[];
   persistentPaths: ResolvedDeviceSetting<PersistentPaths>;
   accessMethodsEnabled: ResolvedDeviceSetting<AccessMethodsEnabled>;
@@ -277,10 +278,13 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
     // that doesn't exist at all. That's deliberate: distinguishing "not
     // yours" from "doesn't exist" across tenants is itself an information
     // leak (confirms another org's device id is real).
+    const selectDeviceViews = () =>
+      db.select(deviceViewColumns).from(devices).leftJoin(cloudDevices, cloudDeviceJoin);
+
     const fetchDevice = (deviceId: string, orgId: string) =>
       Effect.gen(function* () {
         const rows = yield* Effect.tryPromise({
-          try: () => db.select().from(devices).where(eq(devices.id, deviceId)).limit(1),
+          try: () => selectDeviceViews().where(eq(devices.id, deviceId)).limit(1),
           catch: (cause) => new DeviceServiceError({ reason: "get_failed", cause }),
         });
         const device = rows[0];
@@ -327,7 +331,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
 
     const create = (
       rawInput: CreateDeviceInput,
-    ): Effect.Effect<DeviceRow, DeviceServiceError | InvalidDeviceRequestError> =>
+    ): Effect.Effect<DeviceView, DeviceServiceError | InvalidDeviceRequestError> =>
       Effect.gen(function* () {
         const invalid = (message: string) =>
           Effect.fail(
@@ -495,25 +499,35 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
         const name =
           trimmedName.length > 0 ? trimmedName : yield* generateUniqueDefaultName(input.orgId);
 
+        const cloud = {
+          provider: input.provider,
+          region,
+          sizeSku: input.sizeSku,
+          image: input.image,
+        };
         const rows = yield* Effect.tryPromise({
           try: () =>
-            db
-              .insert(devices)
-              .values({
-                orgId: input.orgId,
-                profileId: input.profileId ?? null,
-                ownerPersonId: input.ownerPersonId,
-                name,
-                provider: input.provider,
-                region,
-                sizeSku: input.sizeSku,
-                image: input.image,
-              })
-              .returning(),
+            db.transaction(async (tx) => {
+              const inserted = await tx
+                .insert(devices)
+                .values({
+                  orgId: input.orgId,
+                  profileId: input.profileId ?? null,
+                  ownerPersonId: input.ownerPersonId,
+                  name,
+                  kind: "cloud",
+                })
+                .returning();
+              const row = inserted[0];
+              if (row) await tx.insert(cloudDevices).values({ deviceId: row.id, ...cloud });
+              return inserted;
+            }),
           catch: (cause) => new DeviceServiceError({ reason: "create_failed", cause }),
         });
-        const device = rows[0];
-        if (!device) return yield* Effect.fail(new DeviceServiceError({ reason: "create_failed" }));
+        const created = rows[0];
+        if (!created)
+          return yield* Effect.fail(new DeviceServiceError({ reason: "create_failed" }));
+        const device = { ...created, ...cloud };
 
         const correlationId = ulid();
         const actorType = input.actorPersonId ? "person" : "system";
@@ -639,29 +653,46 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
 
         const settledRows = yield* Effect.tryPromise({
           try: () =>
-            db
-              .update(devices)
-              .set({
-                state: provisioningOutcome.state,
-                lastError: provisioningOutcome.error,
-                lastVerifiedAt: provisioningOutcome.state === "running" ? new Date() : null,
-                // Recorded immediately, not left for a later reconcile pass to backfill —
-                // this is the exact id Azure just returned, and both the reconcile loop's
-                // lookup and managed-identity attestation's device lookup
-                // (`services/attestation/managed-identity.ts`) key off this column. Leaving
-                // it null until reconcile ran was itself the root cause of a real incident:
-                // every fresh Azure device's agent/tunnel-daemon attestation failed with
-                // "unknown_device" (that lookup found nothing), and the reconcile loop
-                // separately couldn't find the VM either — both read this same column.
-                externalResourceId: provisioningOutcome.externalId,
-              })
-              .where(eq(devices.id, device.id))
-              .returning(),
+            db.transaction(async (tx) => {
+              await tx
+                .update(cloudDevices)
+                .set({
+                  lastError: provisioningOutcome.error,
+                  // Recorded immediately, not left for a later reconcile pass to backfill —
+                  // this is the exact id Azure just returned, and both the reconcile loop's
+                  // lookup and managed-identity attestation's device lookup
+                  // (`services/attestation/managed-identity.ts`) key off this column. Leaving
+                  // it null until reconcile ran was itself the root cause of a real incident:
+                  // every fresh Azure device's agent/tunnel-daemon attestation failed with
+                  // "unknown_device" (that lookup found nothing), and the reconcile loop
+                  // separately couldn't find the VM either — both read this same column.
+                  externalResourceId: provisioningOutcome.externalId,
+                })
+                .where(eq(cloudDevices.deviceId, device.id));
+              await tx
+                .update(devices)
+                .set({
+                  state: provisioningOutcome.state,
+                  lastVerifiedAt: provisioningOutcome.state === "running" ? new Date() : null,
+                })
+                .where(eq(devices.id, device.id));
+              return tx
+                .select(deviceViewColumns)
+                .from(devices)
+                .leftJoin(cloudDevices, cloudDeviceJoin)
+                .where(eq(devices.id, device.id));
+            }),
           catch: (cause) =>
             new DeviceServiceError({ reason: "provisioning_state_update_failed", cause }),
         });
 
-        return settledRows[0] ?? device;
+        const settled = settledRows[0];
+        if (!settled) {
+          return yield* Effect.fail(
+            new DeviceServiceError({ reason: "provisioning_state_update_failed" }),
+          );
+        }
+        return settled;
       });
 
     const list = (
@@ -688,9 +719,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
 
         const rows = yield* Effect.tryPromise({
           try: () =>
-            db
-              .select()
-              .from(devices)
+            selectDeviceViews()
               .where(
                 and(
                   eq(devices.orgId, input.orgId),
@@ -1198,7 +1227,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
       profileId: string | null;
       actorPersonId: string;
     }): Effect.Effect<
-      DeviceRow,
+      DeviceView,
       DeviceServiceError | DeviceNotFoundError | InvalidDeviceRequestError
     > =>
       Effect.gen(function* () {
@@ -1222,7 +1251,8 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
                 Effect.fail(new DeviceServiceError({ reason: "profile_read_failed", cause })),
             }),
           );
-          const conflict = profileFieldConflict(profile, device);
+          // A profile's creation fields are cloud facts; a device without them has none to clash.
+          const conflict = device.cloud ? profileFieldConflict(profile, device.cloud) : null;
           if (conflict) {
             return yield* invalid(
               `${conflict}. A device's provider, region, size and image are fixed when it is created.`,
@@ -1242,6 +1272,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
               .returning(),
           catch: (cause) => new DeviceServiceError({ reason: "profile_write_failed", cause }),
         });
+        const updatedRow = updated[0];
         yield* publishOrFail([
           deviceProfileAssignedEvent({
             deviceId: device.id,
@@ -1253,7 +1284,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
             previousProfileId: device.profileId,
           }),
         ]);
-        return updated[0] ?? device;
+        return updatedRow ? { ...updatedRow, cloud: device.cloud } : device;
       });
 
     return {

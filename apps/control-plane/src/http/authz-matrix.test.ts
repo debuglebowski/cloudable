@@ -50,6 +50,7 @@ import { issueCliToken } from "../services/CliToken";
 import { FakeProvisioningServiceLive } from "../services/ProvisioningService.fake";
 import { FakeSecretsProviderLive } from "../services/SecretsProvider.fake";
 import { LocalSignerLive } from "../services/Signer.local";
+import { insertCloudDevices } from "../test-support/cloud-device";
 import { isDbReachable } from "../testing/db-reachable";
 import { Api } from "./api";
 import { ApiLive } from "./api-live";
@@ -711,19 +712,16 @@ describe.skipIf(!postgresReachable)(
         deactivated: await person("member", { active: false }),
       };
       const device = async (ownerPersonId: string, name: string) => {
-        const [row] = await db
-          .insert(devices)
-          .values({
-            orgId: org.id,
-            ownerPersonId,
-            name,
-            provider: "fake",
-            region: null,
-            sizeSku: "Standard_B2s",
-            image: "ubuntu-24.04",
-            state: "running",
-          })
-          .returning();
+        const [row] = await insertCloudDevices(db, {
+          orgId: org.id,
+          ownerPersonId,
+          name,
+          provider: "fake",
+          region: null,
+          sizeSku: "Standard_B2s",
+          image: "ubuntu-24.04",
+          state: "running",
+        });
         if (!row) throw new Error("device insert failed");
         return row.id;
       };

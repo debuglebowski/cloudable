@@ -25,21 +25,31 @@ export type DeviceState =
 
 export type DeviceProvider = "azure" | "docker" | "fake";
 
+/** `cloud`: a VM Cloudable provisioned. `physical`: a laptop. */
+export type DeviceKind = "cloud" | "physical";
+
+/** What only a cloud device has. */
+export interface CloudDeviceFacts {
+  provider: DeviceProvider;
+  /** `null` for a provider with no region concept (docker/fake). */
+  region: string | null;
+  sizeSku: string;
+  image: string;
+  /** The last failed cloud operation's message, if any. Set when `state` is `"error"`;
+   * cleared by a later successful attempt. */
+  lastError: string | null;
+}
+
 export interface Device {
   id: string;
   orgId: string;
   profileId: string | null;
   ownerPersonId: string | null;
   name: string;
-  provider: DeviceProvider;
-  /** `null` for a provider with no region concept (docker/fake). */
-  region: string | null;
-  sizeSku: string;
-  image: string;
+  kind: DeviceKind;
+  /** Set for a cloud device, null for any other kind. */
+  cloud: CloudDeviceFacts | null;
   state: DeviceState;
-  /** The most recent provisioning failure message, if any — set whenever `state`
-   * is `"error"`; cleared back to `null` by a later successful attempt. */
-  lastError: string | null;
   lastVerifiedAt: string | null;
   archivedAt: string | null;
   /** A stop or start under way. Only the device detail endpoint says; null elsewhere. */
@@ -170,12 +180,9 @@ interface DeviceSummaryWire {
   profileId: string | null;
   ownerPersonId: string | null;
   name: string;
-  provider: DeviceProvider;
-  region: string | null;
-  sizeSku: string;
-  image: string;
+  kind: DeviceKind;
+  cloud: CloudDeviceFacts | null;
   state: DeviceState;
-  lastError: string | null;
   lastVerifiedAt: string | null;
   createdAt: string;
   powerTransition?: DevicePowerTransition | null;
@@ -188,12 +195,9 @@ function toDevice(wire: DeviceSummaryWire): Device {
     profileId: wire.profileId,
     ownerPersonId: wire.ownerPersonId,
     name: wire.name,
-    provider: wire.provider,
-    region: wire.region,
-    sizeSku: wire.sizeSku,
-    image: wire.image,
+    kind: wire.kind,
+    cloud: wire.cloud,
     state: wire.state,
-    lastError: wire.lastError,
     lastVerifiedAt: wire.lastVerifiedAt,
     // The real devices table has no archivedAt-on-summary field distinct from
     // `state` — "archived" is the state itself. Kept as a separate field here only

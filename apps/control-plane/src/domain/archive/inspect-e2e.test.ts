@@ -20,6 +20,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import type { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { makeFakeProvisioningServiceLive } from "../../services/ProvisioningService.fake";
+import { insertCloudDevices } from "../../test-support/cloud-device";
 import { isDbReachable } from "../../testing/db-reachable";
 import { closeInspection, inspectionFilesystem, openInspection } from "./inspect";
 import { releaseIdleInspections } from "./inspection-registry";
@@ -85,19 +86,16 @@ describe.skipIf(!dbReachable)("snapshot inspection — end to end (requires Post
       .values({ orgId: org.id, email: `p-${crypto.randomUUID()}@example.test` })
       .returning();
     if (!owner) throw new Error("seed failed");
-    const [device] = await db
-      .insert(devices)
-      .values({
-        orgId: org.id,
-        name: "m1",
-        provider: "fake",
-        region: "eastus",
-        sizeSku: "Standard_B2s",
-        image: "ubuntu-24.04",
-        ownerPersonId: owner.id,
-        state: "archived_restorable",
-      })
-      .returning();
+    const [device] = await insertCloudDevices(db, {
+      orgId: org.id,
+      name: "m1",
+      provider: "fake",
+      region: "eastus",
+      sizeSku: "Standard_B2s",
+      image: "ubuntu-24.04",
+      ownerPersonId: owner.id,
+      state: "archived_restorable",
+    });
     if (!device) throw new Error("seed failed");
     const [snapshot] = await db
       .insert(snapshots)

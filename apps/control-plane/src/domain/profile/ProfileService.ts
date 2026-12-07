@@ -23,7 +23,7 @@ import type {
   ProfileCreationFields,
   ProfileEvent,
 } from "@cloudable/events";
-import { devicePackages, devices, profiles, settingValues } from "@cloudable/schema";
+import { cloudDevices, devicePackages, devices, profiles, settingValues } from "@cloudable/schema";
 import { and, asc, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { type Context, Effect } from "effect";
 import { ulid } from "ulid";
@@ -656,12 +656,14 @@ const requireLocksMatch = (db: DbHandle, profile: ProfileRow, resolved: Resolved
     const live = yield* write("reading devices", () =>
       db
         .select({
-          provider: devices.provider,
-          region: devices.region,
-          sizeSku: devices.sizeSku,
-          image: devices.image,
+          provider: cloudDevices.provider,
+          region: cloudDevices.region,
+          sizeSku: cloudDevices.sizeSku,
+          image: cloudDevices.image,
         })
         .from(devices)
+        // The creation fields are cloud facts, so only cloud devices can clash with a lock.
+        .innerJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
         .where(
           and(
             eq(devices.profileId, profile.id),

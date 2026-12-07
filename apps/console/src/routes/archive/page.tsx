@@ -139,7 +139,7 @@ export function ArchivePage() {
                         <span className="font-mono text-xs text-muted-foreground no-underline">
                           {snapshot
                             ? `${snapshot.region ?? "no region"} · ${snapshot.scope} · ${formatSnapshotSize(snapshot)}`
-                            : (device.region ?? "no region")}
+                            : (device.cloud?.region ?? "no region")}
                           {snapshotCount > 1 ? ` · ${snapshotCount} snapshots` : ""}
                         </span>
                       </Link>

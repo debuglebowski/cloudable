@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { config } from "../src/config";
 import { SETTLE_MS } from "../src/domain/device/ensure";
 import { joinTokenAttestation } from "../src/services/attestation/JoinTokenAttestation";
+import { insertCloudDevices } from "../src/test-support/cloud-device";
 import { type IsolatedDb, createIsolatedDb } from "../src/test-support/isolated-db";
 import { isDbReachable } from "../src/testing/db-reachable";
 import { isDockerReachable } from "../src/testing/docker-reachable";
@@ -176,10 +177,13 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         .returning();
       if (!org) throw new Error("no org");
       orgId = org.id;
-      const [device] = await isolated.db
-        .insert(schema.devices)
-        .values({ orgId, name: "fresh", provider: "fake", sizeSku: "dev", image: "ubuntu-24.04" })
-        .returning();
+      const [device] = await insertCloudDevices(isolated.db, {
+        orgId,
+        name: "fresh",
+        provider: "fake",
+        sizeSku: "dev",
+        image: "ubuntu-24.04",
+      });
       if (!device) throw new Error("no device");
       deviceId = device.id;
       await isolated.db.insert(schema.devicePackages).values({
