@@ -232,6 +232,54 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           },
         ],
       },
+      {
+        name: "enroll-tokens",
+        summary: "Single-use keys that let a device prove who it is",
+        subcommands: [
+          {
+            name: "create",
+            summary: "Create an enroll token and print the command to run on the device",
+            args: "<device>",
+            notes: [
+              "The owner or an admin. Recorded. The token is printed once and never again.",
+              "It works once, for 7 days. The device swaps it for its own credential.",
+            ],
+          },
+          {
+            name: "list",
+            summary: "List a device's enroll tokens, never the keys",
+            args: "<device>",
+          },
+          {
+            name: "revoke",
+            summary: "Cancel an unused enroll token",
+            args: "<device> <token-id>",
+            notes: [
+              "Recorded. A used or expired token cannot be revoked; it already does nothing.",
+            ],
+          },
+        ],
+      },
+      {
+        name: "credentials",
+        summary: "The credential a device attests with after it enrolled",
+        subcommands: [
+          {
+            name: "list",
+            summary: "List a device's credentials, never the secrets",
+            args: "<device>",
+          },
+          {
+            name: "revoke",
+            summary: "Revoke a device credential",
+            args: "<device> <credential-id>",
+            notes: [
+              "Recorded. The device's next attest fails; its current session ends within 15 minutes.",
+              "To let it back in, create a new enroll token and run its command on the device.",
+            ],
+          },
+        ],
+      },
     ],
     notes: ["Every command takes a device name or a device id."],
   },

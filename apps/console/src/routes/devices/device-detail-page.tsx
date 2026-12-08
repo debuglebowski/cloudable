@@ -57,6 +57,7 @@ import {
   useDeviceActivityState,
 } from "./device-activity-tab";
 import { DeviceComputeCard } from "./device-compute-card";
+import { DeviceEnrollmentCard } from "./device-enrollment-card";
 import { DeviceManifestTab } from "./device-manifest-tab";
 import { DeviceProfileDialog } from "./device-profile-dialog";
 import { DeviceSessionsTab } from "./device-sessions-tab";
@@ -523,6 +524,14 @@ export function DeviceDetailPage() {
           </Card>
           {can("restart") && device.cloud && (
             <DeviceComputeCard deviceId={device.id} sizeSku={device.cloud.sizeSku} />
+          )}
+          {/* An Azure device proves who it is with its managed identity. Every other device
+              enrolls with a single-use token. */}
+          {can("enroll") && device.cloud?.provider !== "azure" && (
+            <DeviceEnrollmentCard
+              deviceId={device.id}
+              archived={ARCHIVED_DEVICE_STATES.has(device.state)}
+            />
           )}
         </TabsContent>
 

@@ -79,6 +79,7 @@ const ACTION_REFUSAL: Record<DeviceAction, string> = {
   resize: "Only the device's owner or an admin can ask to change its size.",
   power: "Only the device's owner or an admin can stop or start it.",
   editManifest: "Only an admin can change which packages a device may have.",
+  enroll: "Only the device's owner or an admin can manage its enroll tokens and credential.",
 };
 
 /**

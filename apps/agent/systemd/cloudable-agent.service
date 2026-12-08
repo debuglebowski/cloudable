@@ -3,9 +3,13 @@
 # Install:
 #   cp cloudable-agent-linux-<arch> /opt/cloudable/agent
 #   cp cloudable-agent.service /etc/systemd/system/cloudable-agent.service
-#   printf 'CONTROL_PLANE_URL=https://your-control-plane.example.com\nMACHINE_TOKEN=<join token>\n' \
+#   printf 'CONTROL_PLANE_URL=https://your-control-plane.example.com\nMACHINE_TOKEN=<enroll token>\n' \
 #     > /etc/cloudable/agent.env
-#   chmod 600 /etc/cloudable/agent.env   # it holds the device's join token
+#   chmod 600 /etc/cloudable/agent.env   # it holds the device's enroll token
+#
+# Easier: `cloudable devices enroll-tokens create <device>` prints one line that does the
+# env file and the restart. The agent spends the enroll token once and keeps its own device
+# credential in /etc/cloudable/device-credential (see docs/agents.md, "Enroll tokens").
 #   systemctl daemon-reload
 #   systemctl enable --now cloudable-agent
 #

@@ -183,7 +183,11 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           return yield* Effect.fail(new AttestRejected({ reason: rejectionReason }));
         }
 
-        const { token, expiresAt } = sessions.mint(claim);
+        // Only the identity goes into the session, never the credential an enroll just issued.
+        const { token, expiresAt } = sessions.mint({
+          orgId: claim.orgId,
+          deviceId: claim.deviceId,
+        });
 
         yield* eventBus
           .publish([
@@ -200,6 +204,9 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           expiresAt: expiresAt.toISOString(),
           orgId: claim.orgId,
           machineId: claim.deviceId,
+          ...(claim.issuedCredential !== undefined
+            ? { deviceCredential: claim.issuedCredential }
+            : {}),
         };
       }),
     )

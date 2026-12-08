@@ -36,7 +36,9 @@ export class AgentUnauthorized extends Schema.TaggedError<AgentUnauthorized>()(
 ) {}
 
 const AttestPayload = Schema.Struct({
-  method: Schema.Literal("join_token", "managed_identity"),
+  // `enroll_token` and `device_credential` were added later (decision D8). `join_token` is the
+  // legacy stateless key, still accepted. Additive only: deployed agents send the first two.
+  method: Schema.Literal("join_token", "managed_identity", "enroll_token", "device_credential"),
   credential: Schema.String,
 });
 
@@ -46,6 +48,9 @@ const AttestSuccess = Schema.Struct({
   orgId: Schema.String,
   // Wire name, kept: agents already deployed read this key.
   machineId: Schema.String,
+  // Only on a successful `enroll_token` attest: the device's own credential, this once.
+  // Optional, so older agents that never send an enroll token never see it.
+  deviceCredential: Schema.optional(Schema.String),
 });
 
 /** One package operation handed to the agent to perform. */

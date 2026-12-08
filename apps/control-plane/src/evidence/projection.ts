@@ -378,6 +378,18 @@ function summarize(row: RawEventRow): string {
       return `Approved apt repository ${event.payload.repositoryId} is in place on the device.`;
     case "device.apt_repository_removed":
       return `Approved apt repository ${event.payload.repositoryId} is gone from the device.`;
+    case "device.enroll_token_created":
+      return `Enroll token ${event.payload.tokenId} was created for the device, valid until ${event.payload.expiresAt}.`;
+    case "device.enroll_token_used":
+      return `Enroll token ${event.payload.tokenId} was used; device credential ${event.payload.credentialId} was issued for it.`;
+    case "device.enroll_token_revoked":
+      return `Enroll token ${event.payload.tokenId} was revoked before use.`;
+    case "device.credential_issued":
+      return `Device credential ${event.payload.credentialId} was issued in exchange for enroll token ${event.payload.tokenId}.`;
+    case "device.credential_revoked":
+      return event.payload.reason === "replaced"
+        ? `Device credential ${event.payload.credentialId} was replaced by a newer one.`
+        : `Device credential ${event.payload.credentialId} was revoked.`;
     case "device.profile_assigned":
       return `Device moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
 
@@ -483,6 +495,11 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "org.apt_repository_removed":
     case "device.apt_repository_configured":
     case "device.apt_repository_removed":
+    case "device.enroll_token_created":
+    case "device.enroll_token_used":
+    case "device.enroll_token_revoked":
+    case "device.credential_issued":
+    case "device.credential_revoked":
       return undefined;
 
     default:

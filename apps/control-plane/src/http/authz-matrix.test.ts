@@ -29,9 +29,11 @@ import {
   events,
   approvals,
   certificates,
+  deviceCredentials,
   devicePackageActions,
   devices,
   elevations,
+  enrollTokens,
   integrations,
   orgs,
   people,
@@ -83,6 +85,9 @@ interface Fixture {
   integrationId: string;
   /** A profile with no devices on it. */
   profileA: string;
+  /** An unused enroll token and a working credential, both for device A. */
+  enrollTokenA: string;
+  credentialA: string;
 }
 
 interface Case {
@@ -205,6 +210,31 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: (f) => `/api/v1/devices/${f.deviceA}/upgrade`,
     body: () => ({ targetImage: "ubuntu-24.04", snapshotScope: "shallow" }),
+    allow: OWNER_OR_ADMIN,
+  },
+  // --- enrollment (decision D8): the owner or an admin ---
+  {
+    endpoint: "enrollment.createToken",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.deviceA}/enroll-tokens`,
+    allow: OWNER_OR_ADMIN,
+  },
+  {
+    endpoint: "enrollment.list",
+    method: "GET",
+    path: (f) => `/api/v1/devices/${f.deviceA}/enrollment`,
+    allow: OWNER_OR_ADMIN,
+  },
+  {
+    endpoint: "enrollment.revokeToken",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.deviceA}/enroll-tokens/${f.enrollTokenA}/revoke`,
+    allow: OWNER_OR_ADMIN,
+  },
+  {
+    endpoint: "enrollment.revokeCredential",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.deviceA}/credentials/${f.credentialA}/revoke`,
     allow: OWNER_OR_ADMIN,
   },
   {
@@ -800,7 +830,23 @@ describe.skipIf(!postgresReachable)(
         .insert(schema.profiles)
         .values({ orgId: org.id, name: `profile-${crypto.randomUUID()}` })
         .returning();
+      const [enrollToken] = await db
+        .insert(enrollTokens)
+        .values({
+          orgId: org.id,
+          deviceId: deviceA,
+          tokenHash: crypto.randomUUID(),
+          createdByPersonId: ids.owner,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })
+        .returning();
+      const [credential] = await db
+        .insert(deviceCredentials)
+        .values({ orgId: org.id, deviceId: deviceA, credentialHash: crypto.randomUUID() })
+        .returning();
       if (
+        !enrollToken ||
+        !credential ||
         !snapshot ||
         !session ||
         !certificate ||
@@ -827,6 +873,8 @@ describe.skipIf(!postgresReachable)(
         elevationByAdmin: elevation.id,
         integrationId: integration.id,
         profileA: profile.id,
+        enrollTokenA: enrollToken.id,
+        credentialA: credential.id,
       };
     };
 
@@ -864,6 +912,8 @@ describe.skipIf(!postgresReachable)(
         await db
           .delete(devicePackageActions)
           .where(inArray(devicePackageActions.deviceId, orgDevices));
+        await db.delete(deviceCredentials).where(inArray(deviceCredentials.orgId, orgIds));
+        await db.delete(enrollTokens).where(inArray(enrollTokens.orgId, orgIds));
         await db.delete(events).where(inArray(events.orgId, orgIds));
         await db.delete(settingValues).where(inArray(settingValues.scopeId, orgIds));
         await db.delete(sessions).where(inArray(sessions.orgId, orgIds));

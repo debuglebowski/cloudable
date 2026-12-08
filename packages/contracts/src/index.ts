@@ -21,3 +21,4 @@ export * from "./domains/tunnel";
 // line. Do not remove or rename existing exports.
 
 export * from "./domains/agent-update";
+export * from "./domains/enrollment";

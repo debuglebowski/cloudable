@@ -5,14 +5,36 @@
 // dependency that couples their release cadence.
 import { acquireManagedIdentityCredential } from "./attestation/managed-identity";
 import { config } from "./config";
+import { chooseCredential, readStoredCredential } from "./device-credential";
 import { ApiError, apiRequest } from "./http-client";
-import type { AttestRequest, AttestResponse } from "./wire-types";
+import type { AttestMethod, AttestRequest, AttestResponse } from "./wire-types";
 
-async function acquireCredential(): Promise<string> {
+/** How often to look for the credential while the control agent enrolls the device. */
+const ENROLLMENT_POLL_MS = 5_000;
+
+/**
+ * The method and secret to attest with. Managed identity as before; otherwise the device
+ * credential the control agent stored, or the legacy join token (`device-credential.ts`).
+ * While `MACHINE_TOKEN` holds an enroll token and no credential is stored yet, this waits:
+ * the agent spends the token, this daemon only ever reads the result.
+ */
+async function acquireCredential(): Promise<{ method: AttestMethod; credential: string }> {
   if (config.attestationMethod === "managed_identity") {
-    return acquireManagedIdentityCredential();
+    return { method: "managed_identity", credential: await acquireManagedIdentityCredential() };
   }
-  return config.deviceToken;
+  let logged = false;
+  for (;;) {
+    const choice = chooseCredential(
+      config.deviceToken,
+      readStoredCredential(config.credentialPath),
+    );
+    if (choice.kind === "attest") return choice;
+    if (!logged) {
+      console.log("waiting for the control agent to enroll this device");
+      logged = true;
+    }
+    await Bun.sleep(ENROLLMENT_POLL_MS);
+  }
 }
 
 /**
@@ -58,7 +80,7 @@ export function clearCachedSession(): void {
 // miss; nothing needs the other thing.
 
 /**
- * Exchanges `MACHINE_TOKEN` for a short-lived bearer token, caching it
+ * Exchanges this device's secret (`acquireCredential` above) for a short-lived bearer token, caching it
  * in-process and reusing it until it's close to expiry. Callers just call
  * `attest()` whenever they need a fresh session (before opening the
  * outbound tunnel connection, and again on reconnect) — whether that's a
@@ -67,10 +89,7 @@ export function clearCachedSession(): void {
 export async function attest(): Promise<CachedSession> {
   if (cached && isFresh(cached)) return cached;
 
-  const request: AttestRequest = {
-    method: config.attestationMethod,
-    credential: await acquireCredential(),
-  };
+  const request: AttestRequest = await acquireCredential();
   let response: AttestResponse;
   try {
     response = await apiRequest<AttestResponse>("/api/v1/agent/attest", {

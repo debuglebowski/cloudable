@@ -9,6 +9,11 @@ import { Context, Data, type Effect } from "effect";
 export interface DeviceIdentity {
   readonly orgId: string;
   readonly deviceId: string;
+  /**
+   * Set only by the `enroll_token` method: the device's new credential, in plain text, this
+   * once. The `/attest` handler returns it as `deviceCredential`. Never logged, never stored.
+   */
+  readonly issuedCredential?: string;
 }
 
 /** What an `issueCredential` caller (an org admin, ultimately) asserts about the credential it wants minted. */
@@ -57,10 +62,14 @@ export class AttestationError extends Data.TaggedError("AttestationError")<{
  */
 export interface AttestationMethod {
   /** A stable name for this method — matches `AgentEvent`'s `payload.method` on `agent.attested`. */
-  readonly method: "join_token" | "managed_identity";
+  readonly method: "join_token" | "managed_identity" | "enroll_token" | "device_credential";
   /** Mint a new opaque credential for the given claim (e.g. an org admin generating a join token). Methods whose credential is issued by an external party instead (Azure IMDS) fail with a `"not_supported"` reason. */
   issueCredential(claim: CredentialClaim): Effect.Effect<string, AttestationError>;
-  /** Verify an opaque credential, returning the device identity it attests to. */
+  /**
+   * Verify an opaque credential, returning the device identity it attests to. Most methods
+   * only read. `enroll_token` also spends the token and issues a device credential, in one
+   * transaction, because a token works exactly once.
+   */
   verifyCredential(credential: string): Effect.Effect<DeviceIdentity, AttestationError>;
 }
 

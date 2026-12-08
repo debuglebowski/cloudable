@@ -276,6 +276,32 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
       "The vulnerability scanner, or one of its scan tools (cargo-auditable, vulnix; field `scanner`), was installed on a device, or replaced by another version. An admin asked for it by turning scanning on for the org, or for the tools by setting the scan scope to `os_and_tools`.",
   },
 
+  // Tier 1: who may attest as a device is access control. Every key and credential change is audited.
+  "device.enroll_token_created": {
+    tier: 1,
+    description:
+      "The owner or an admin created a single-use enroll token for a device. Carries the token id and when it expires, never the key.",
+  },
+  "device.enroll_token_used": {
+    tier: 1,
+    description:
+      "A device presented its enroll token on its first attest. The token is spent; it names the credential issued in exchange.",
+  },
+  "device.enroll_token_revoked": {
+    tier: 1,
+    description: "The owner or an admin cancelled an unused enroll token.",
+  },
+  "device.credential_issued": {
+    tier: 1,
+    description:
+      "The control plane issued a device its own credential in exchange for an enroll token. Carries ids only, never the secret.",
+  },
+  "device.credential_revoked": {
+    tier: 1,
+    description:
+      "A device credential stopped working: the owner or an admin revoked it (`revoked`), or the device enrolled again and got a new one (`replaced`). The device's next attest with it fails.",
+  },
+
   // --- access --- (certificates, denials, and elevation are always
   // audited at tier 1; routine session start/end is tier 2)
   "access.certificate_issued": {

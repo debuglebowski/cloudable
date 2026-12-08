@@ -140,4 +140,11 @@ export const EVENT_TYPES = [
 
   // --- the one-time machine -> device rename of stored events (migration 0038) ---
   "org.events_rewritten",
+
+  // --- enrollment: single-use enroll tokens and per-device credentials (decision D8) ---
+  "device.enroll_token_created",
+  "device.enroll_token_used",
+  "device.enroll_token_revoked",
+  "device.credential_issued",
+  "device.credential_revoked",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

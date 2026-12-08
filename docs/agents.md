@@ -32,31 +32,72 @@ with two operations, both on opaque strings:
 
 ```ts
 interface AttestationMethod {
-  readonly method: "join_token" | "managed_identity";
+  readonly method: "join_token" | "managed_identity" | "enroll_token" | "device_credential";
   issueCredential(claim: CredentialClaim): Effect<string, AttestationError>;
   verifyCredential(credential: string): Effect<DeviceIdentity, AttestationError>;
 }
 ```
 
-**Join tokens** (`JoinTokenAttestation.ts`) are the first-class implementation
-here — not a fallback — used by local development, testing, and
-bare metal (bare metal is another provider implementation, not a special
-case: it has no IMDS to hand it a managed-identity token, so it attests the
-same way a dev device does). A join token is a pre-shared secret an org
-admin generates and gives to a device at boot; the agent reads it from the
-`MACHINE_TOKEN` env var.
+An Azure device attests with its **managed identity** (below). Every other device, a laptop,
+bare metal, a local Docker device, attests with a secret of its own. There are three kinds.
 
-A join token is a self-contained, HMAC-signed opaque string —
-`jt.<base64url payload>.<base64url signature>` — verified with a server
-secret (`JOIN_TOKEN_SECRET`, defaulting to a dev-only value like the rest of
-this build's config). It carries `{orgId, machineId}` directly, so verification
-never needs a database round trip and this unit didn't need to add a
-token-storage migration to `packages/schema` (owned elsewhere). `machineId` is
-the old wire key, kept so tokens held by deployed devices still verify.
-**Tradeoff:** an individual leaked token can't be revoked — only rotating
-`JOIN_TOKEN_SECRET` invalidates every outstanding token for every org at
-once. Worth a real `join_tokens` table (hash + `revoked_at`) once per-token
-revocation is a real requirement.
+#### Enroll tokens and device credentials
+
+This is how a device without a managed identity gets in (decision D8). Both secrets live in
+`EnrollTokenAttestation.ts`.
+
+- **Enroll token** (`cet_...`). The owner or an admin creates one for a specific device: console
+  device page, `cloudable devices enroll-tokens create`, or `POST /api/v1/devices/:id/enroll-tokens`.
+  It is shown once, with a command to run on the device. It works **once**, for 7 days.
+- **Device credential** (`cdc_...`). The first attest with the enroll token spends it and returns
+  the device's own credential in `deviceCredential`. The agent keeps it in
+  `/etc/cloudable/device-credential` (directory 0700, file 0600, root only) and attests with it
+  from then on.
+
+Only SHA-256 hashes are stored, in `enroll_tokens` and `device_credentials`. Both secrets are 32
+random bytes, so a slow password hash adds nothing. No list, log or event ever carries a secret.
+
+Each one can be cancelled on its own:
+
+- Revoking an unused token (`device.enroll_token_revoked`) means nobody can enroll with it.
+- Revoking a credential (`device.credential_revoked`) makes the device's next attest fail with a
+  401 and `agent.attestation_failed`. The bearer session it already holds runs out within 15
+  minutes. To let the device back in, create a new enroll token and run its command.
+- A device has one working credential. Enrolling again replaces the old one
+  (`device.credential_revoked`, reason `replaced`).
+
+Spending a token is one transaction under a row lock: mark it used, replace any old credential,
+issue the new one, write `device.enroll_token_used` and `device.credential_issued`. Two agents
+racing with one token get one credential. A token for an archived device is refused before it
+is spent. Creating a token is recorded as `device.enroll_token_created`.
+
+Rejection reasons: `malformed_credential`, `unknown_token`, `token_used`, `token_revoked`,
+`token_expired`, `device_archived`, `unknown_credential`, `credential_revoked`,
+`credential_replaced`. Any reason with a matching row is attributed to that row's org and device.
+
+**The agent picks its secret in this order** (`apps/agent/src/device-credential.ts`):
+
+1. A stored device credential.
+2. Else, or when the control plane rejects that credential, an enroll token in `MACHINE_TOKEN`.
+3. Else the legacy join token in `MACHINE_TOKEN`. Only when no credential is stored: a device that
+   enrolled never falls back to a join token, so revoking its credential really stops it.
+
+The **tunnel daemon** never enrolls. It reads the same credential file. While `MACHINE_TOKEN`
+holds an enroll token and no credential is stored yet, it waits for the agent to enroll. A device
+enrolled this way needs a tunnel daemon from the same release or later.
+
+The enroll command, for an agent under systemd, writes `/etc/cloudable/agent.env`
+(`CONTROL_PLANE_URL`, `MACHINE_TOKEN`), removes any old credential file and restarts the agent.
+
+#### Legacy join tokens
+
+A **join token** (`JoinTokenAttestation.ts`) is the old way, still accepted so devices that hold
+one keep working. Local Docker provisioning still issues them. It is a self-contained,
+HMAC-signed string, `jt.<base64url payload>.<base64url signature>`, verified with
+`JOIN_TOKEN_SECRET`. It carries `{orgId, machineId}` and is sent on every attest. `machineId` is
+the old wire key, kept so tokens held by deployed devices still verify. A leaked join token
+cannot be revoked on its own: only rotating `JOIN_TOKEN_SECRET` kills it, for every device at
+once. That is why new devices enroll instead.
 
 Unit 4 adds Azure managed identity — a token from IMDS, verified against
 the published key set — as a **second** `AttestationMethod` implementation
@@ -67,7 +108,8 @@ changes; it was kept free of any join-token-specific assumption
 structured) specifically so that could be true.
 
 `verifyCredential` failing is a specific, typed rejection
-(`AttestationError`, `reason: "malformed_credential" | "invalid_signature"`),
+(`AttestationError` with a method-specific `reason`, e.g. `"malformed_credential"`,
+`"invalid_signature"`, `"token_used"`, `"credential_revoked"`),
 never a generic crash. The HTTP layer (`apps/control-plane/src/http/handlers/agent-protocol.ts`)
 turns that into a 401 (`AttestRejected`) and always emits
 `agent.attestation_failed` — this is one of the two event
@@ -76,7 +118,8 @@ reported state, because the control plane is the party doing the
 rejecting. A credential that verifies cryptographically but names a
 device that doesn't exist, belongs to a different org, or is archived is
 rejected the same way, for the same reason: the signature only proves the
-*credential* is genuine, not that acting on its claim is still valid.
+*credential* is genuine, not that acting on its claim is still valid. An enroll token or
+device credential names its device through its own row, so the same checks apply to it.
 
 Since a rejected credential might not decode at all, there's often no real
 org to attribute the failure event to. `events.org_id` is `NOT NULL`,
@@ -88,13 +131,14 @@ useful for audit, never trusted for authorization.
 
 ### Bearer sessions
 
-`POST /attest` doesn't hand the agent a join token back — it mints a
+`POST /attest` doesn't hand the agent its credential back (an enroll is the one exception:
+it returns the new device credential once) — it mints a
 separate, short-lived **bearer token** (`AgentSessionToken.ts`, 15 minutes
 by default, `AGENT_SESSION_TTL_SECONDS`) that the agent caches and sends as
 `Authorization: Bearer <token>` on every `/poll` and `/report` call. This is
 deliberately a different mechanism from `AttestationMethod`: *which
-credential proved the device's identity* is pluggable (join token today,
-managed identity later); *how long the resulting session lasts and how
+credential proved the device's identity* is pluggable (managed identity,
+enroll token, device credential, legacy join token); *how long the resulting session lasts and how
 it's carried* is not, and only ever needs one implementation. Same
 self-contained-HMAC-string design as join tokens, for the same reason (no
 database round trip, no new schema).
@@ -118,6 +162,10 @@ A few wire names still say machine. Deployed agents and tunnel daemons send or
 read them, so the device rename kept them: `machineId` in the attest response and
 the join token, the session token claim `targetMachineId`, and the `MACHINE_TOKEN`
 env var on the device. See `docs/spec.md`, "Machine becomes device".
+
+Enrollment added to the attest wire, never changed it: the method values `enroll_token` and
+`device_credential`, and an optional `deviceCredential` in the response. An old agent never
+sends the first two and never sees the third.
 
 **Poll** returns `{version, packages, settings, pendingActions}`. `version` is
 the device's `desiredStateVersion`, so an unchanged poll costs a `304` with no
@@ -249,7 +297,7 @@ covered by the invariant as written.
 
 | Component | Put on the device by | Asked for by | Recorded as |
 | :--- | :--- | :--- | :--- |
-| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/` | Creating the device | The device's creation events; `device.first_seen` carries the agent version |
+| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/`. On a device without cloud-init, the owner or an admin installs it and runs the enroll command | Creating the device | The device's creation events; `device.first_seen` carries the agent version; `device.enroll_token_used` for an enrolled device |
 | Tunnel daemon | cloud-init at provisioning, same route | Creating the device | The device's creation events |
 | Vulnerability scanner (Trivy) | The agent, after a poll says scanning is on | An admin turning vulnerability scanning on for the org | `org.setting_changed` for `security.vulnerabilityScan.enabled`, with who and when; `device.scanner_installed` for each device, on install and on every update |
 | cargo-auditable | The agent, right before a cargo install, and at a scan when the device user has cargo | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `device.scanner_installed` (scanner `cargo-auditable`) on install and every update |
@@ -411,7 +459,7 @@ which a fixed or non-randomized backoff would reproduce exactly.
 
 A `401` from `/poll` or `/report` (expired/invalid bearer session) clears
 the cached session and re-attests next cycle without necessarily backing
-off the *attestation* itself — but a join token the control plane actively
+off the *attestation* itself — but a credential the control plane actively
 rejects (`AttestationRejectedError`) is logged loudly as needing a human,
 since retrying with the same bad credential will never succeed.
 

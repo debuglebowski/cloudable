@@ -14,6 +14,8 @@
 // already uses it (inside a function body, never at another module's own
 // top level except this daemon's real entrypoint, `index.ts`, where the env
 // var is always genuinely set in production).
+import { DEVICE_CREDENTIAL_PATH } from "@cloudable/contracts";
+
 function required(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`missing required env var: ${name}`);
@@ -26,6 +28,10 @@ export const config = {
   },
   get deviceToken(): string {
     return process.env.MACHINE_TOKEN ?? "";
+  },
+  /** The device credential the control agent stored at enrollment. Overridable for tests only. */
+  get credentialPath(): string {
+    return process.env.CLOUDABLE_DEVICE_CREDENTIAL_PATH ?? DEVICE_CREDENTIAL_PATH;
   },
   /** Which `AttestationMethod` this daemon authenticates with — the tunnel
    * daemon is "just another attested device identity", so it reuses the exact same

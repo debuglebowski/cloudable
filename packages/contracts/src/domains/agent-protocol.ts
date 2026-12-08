@@ -23,7 +23,25 @@ import type {
  * `apps/control-plane/src/services/attestation/AttestationMethod.ts`) —
  * both are live concurrently, not a fallback chain.
  */
-export type AttestMethod = "join_token" | "managed_identity";
+export type AttestMethod = "join_token" | "managed_identity" | "enroll_token" | "device_credential";
+
+/**
+ * Enrollment (decision D8). A person creates a single-use enroll token for one device. The
+ * device presents it once, with method `enroll_token`, and gets back its own device
+ * credential in `AttestResponse.deviceCredential`. It keeps that in `DEVICE_CREDENTIAL_PATH`
+ * and attests with method `device_credential` from then on.
+ *
+ * `join_token` is the legacy stateless key (`jt.<payload>.<sig>`). Still accepted, so devices
+ * that hold one keep working. See `docs/agents.md`, "Attestation".
+ *
+ * The prefixes let the agent tell the three apart in `MACHINE_TOKEN` without asking.
+ */
+export const ENROLL_TOKEN_PREFIX = "cet_";
+export const DEVICE_CREDENTIAL_PREFIX = "cdc_";
+export const LEGACY_JOIN_TOKEN_PREFIX = "jt.";
+
+/** Where the agent keeps its device credential. Root-only. The tunnel daemon reads the same file. */
+export const DEVICE_CREDENTIAL_PATH = "/etc/cloudable/device-credential";
 
 /** `POST /api/v1/agent/attest` request: an opaque credential plus which method verifies it. */
 export interface AttestRequest {
@@ -39,6 +57,12 @@ export interface AttestResponse {
   readonly orgId: string;
   /** Wire name, kept: agents already deployed read this key. */
   readonly machineId: string;
+  /**
+   * Present only on a successful `enroll_token` attest: the device's own credential, shown
+   * this once. The agent stores it and attests with it from then on. Optional and additive:
+   * older agents ignore it.
+   */
+  readonly deviceCredential?: string;
 }
 
 /**

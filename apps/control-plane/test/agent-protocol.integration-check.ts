@@ -26,6 +26,7 @@ import { ComplianceLive } from "../src/http/handlers/compliance";
 import { ConfigLive } from "../src/http/handlers/config";
 import { DevicesLive } from "../src/http/handlers/devices";
 import { ElevationsLive } from "../src/http/handlers/elevations";
+import { EnrollmentLive } from "../src/http/handlers/enrollment";
 import { HealthLive } from "../src/http/handlers/health";
 import { IntegrationsLive } from "../src/http/handlers/integrations";
 import { NotificationsLive } from "../src/http/handlers/notifications";
@@ -137,6 +138,7 @@ describe("agent-protocol handlers (integration)", () => {
           AuthSsoStatusLive,
           CliAuthLive,
           VulnerabilityScanLive,
+          EnrollmentLive,
         ),
       ),
     );

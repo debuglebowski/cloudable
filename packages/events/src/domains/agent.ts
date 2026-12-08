@@ -11,7 +11,8 @@ import type { EventEnvelope } from "../envelope";
 export type AgentEvent =
   | (EventEnvelope & {
       type: "agent.attested";
-      payload: { method: "join_token" | "managed_identity" };
+      /** `enroll_token` and `device_credential` were added later; `join_token` is the legacy stateless key. */
+      payload: { method: "join_token" | "managed_identity" | "enroll_token" | "device_credential" };
     })
   | (EventEnvelope & {
       type: "agent.attestation_failed";

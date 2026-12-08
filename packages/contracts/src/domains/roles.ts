@@ -52,6 +52,8 @@ export const canSeeDevice = (
  *   one is recorded. A resize also waits for a `device_resize` approval. `power` is stop and
  *   start, with no approval: stopping saves money, starting brings back what was approved.
  * - `editManifest`: what packages a device may have is configuration, so admin only.
+ * - `enroll`: create or cancel a device's enroll tokens, and revoke its credential. The owner
+ *   or an admin (decision D5). Every one is recorded.
  */
 export type DeviceAction =
   | "connect"
@@ -62,7 +64,8 @@ export type DeviceAction =
   | "packages"
   | "resize"
   | "power"
-  | "editManifest";
+  | "editManifest"
+  | "enroll";
 
 export const canActOnDevice = (
   subject: RoleSubject,
@@ -81,6 +84,7 @@ export const canActOnDevice = (
     case "packages":
     case "resize":
     case "power":
+    case "enroll":
       return isOwner || isAdmin;
     case "editManifest":
       return isAdmin;

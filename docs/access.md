@@ -33,6 +33,7 @@ approval settings needs an approver specifically, not just any admin.
 | Ask to change its size (needs a `device_resize` approval) | yes | yes | no |
 | See its CPU use and credits | yes | yes | no |
 | Ask for a package install or removal | yes | yes | no |
+| Create or cancel its enroll tokens, revoke its device credential (`docs/agents.md`) | yes | yes | no |
 | Change which packages it may have | no | yes | no |
 | Set a package to Ensure installed or Ensure latest version | no | yes, once a `package_ensure` approval is granted | no |
 | Restore a snapshot | yes, to the same owner | yes, to the same owner | no |

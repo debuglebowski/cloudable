@@ -260,4 +260,33 @@ export type DeviceEvent =
         version: string;
         previousVersion: string | null;
       };
+    })
+  // --- enrollment (decision D8). No payload ever carries a key or a credential. ---
+  | (EventEnvelope & {
+      /** The owner or an admin created a single-use enroll token for this device. */
+      type: "device.enroll_token_created";
+      payload: { tokenId: string; expiresAt: string };
+    })
+  | (EventEnvelope & {
+      /** The device presented the token on its first attest. It is spent now. */
+      type: "device.enroll_token_used";
+      payload: { tokenId: string; credentialId: string };
+    })
+  | (EventEnvelope & {
+      /** The owner or an admin cancelled an unused token. */
+      type: "device.enroll_token_revoked";
+      payload: { tokenId: string };
+    })
+  | (EventEnvelope & {
+      /** The control plane issued the device its own credential, in exchange for a token. */
+      type: "device.credential_issued";
+      payload: { credentialId: string; tokenId: string };
+    })
+  | (EventEnvelope & {
+      /**
+       * A device credential stopped working. `revoked`: the owner or an admin revoked it.
+       * `replaced`: the device enrolled again and got a new one.
+       */
+      type: "device.credential_revoked";
+      payload: { credentialId: string; reason: "revoked" | "replaced" };
     });

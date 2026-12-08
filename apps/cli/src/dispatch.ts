@@ -85,6 +85,26 @@ export const HANDLERS: Readonly<Record<string, CommandHandler>> = {
     const { runDevicesPackagesSetCommand } = await import("./devices");
     await runDevicesPackagesSetCommand(rest);
   },
+  "devices enroll-tokens create": async (rest) => {
+    const { runEnrollTokensCreateCommand } = await import("./enrollment");
+    await runEnrollTokensCreateCommand(rest);
+  },
+  "devices enroll-tokens list": async (rest) => {
+    const { runEnrollTokensListCommand } = await import("./enrollment");
+    await runEnrollTokensListCommand(rest);
+  },
+  "devices enroll-tokens revoke": async (rest) => {
+    const { runEnrollTokensRevokeCommand } = await import("./enrollment");
+    await runEnrollTokensRevokeCommand(rest);
+  },
+  "devices credentials list": async (rest) => {
+    const { runCredentialsListCommand } = await import("./enrollment");
+    await runCredentialsListCommand(rest);
+  },
+  "devices credentials revoke": async (rest) => {
+    const { runCredentialsRevokeCommand } = await import("./enrollment");
+    await runCredentialsRevokeCommand(rest);
+  },
 
   "profiles list": async (rest) => {
     const { runProfilesListCommand } = await import("./profiles");

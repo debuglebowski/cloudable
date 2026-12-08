@@ -19,6 +19,7 @@ import { ComplianceLive } from "./handlers/compliance";
 import { ConfigLive } from "./handlers/config";
 import { DevicesLive } from "./handlers/devices";
 import { ElevationsLive } from "./handlers/elevations";
+import { EnrollmentLive } from "./handlers/enrollment";
 import { HealthLive } from "./handlers/health";
 import { IntegrationsLive } from "./handlers/integrations";
 import { NotificationsLive } from "./handlers/notifications";
@@ -61,6 +62,7 @@ export const ApiLive = HttpApiBuilder.api(Api).pipe(
       AuthSsoStatusLive,
       CliAuthLive,
       VulnerabilityScanLive,
+      EnrollmentLive,
     ),
   ),
   Layer.provide(DbLive),

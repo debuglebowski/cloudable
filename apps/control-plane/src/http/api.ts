@@ -14,6 +14,7 @@ import { ComplianceGroup } from "./routes/compliance";
 import { ConfigGroup } from "./routes/config";
 import { DevicesGroup } from "./routes/devices";
 import { ElevationsGroup } from "./routes/elevations";
+import { EnrollmentGroup } from "./routes/enrollment";
 import { IntegrationsGroup } from "./routes/integrations";
 import { NotificationsGroup } from "./routes/notifications";
 import { OffboardingGroup } from "./routes/offboarding";
@@ -59,6 +60,7 @@ export class Api extends HttpApi.make("cloudable")
   .add(CliAuthGroup)
   .add(VulnerabilityScanGroup)
   .add(ProfilesGroup)
+  .add(EnrollmentGroup)
   // Role checks can refuse any endpoint (see `domain/authz`), so every endpoint declares them.
   .addError(NotPermittedError)
   .addError(DeviceNotVisibleError)

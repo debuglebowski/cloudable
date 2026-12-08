@@ -281,6 +281,13 @@
       "when": 1796684758513,
       "tag": "0039_device_kind_split",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796718760209,
+      "tag": "0040_enroll_tokens",
+      "breakpoints": true
     }
   ]
 }

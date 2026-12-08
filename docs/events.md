@@ -90,6 +90,11 @@ recorded `org.events_rewritten` for each org. It is the only time a type was ren
 | `device.vulnerability_scan_failed` | 1 | A vulnerability scan of a device started and produced no findings, with the reason (for example the vulnerability database was unreachable). |
 | `device.scanner_installed` | 1 | The vulnerability scanner, or one of its scan tools (cargo-auditable, vulnix; field `scanner`), was installed on a device, or replaced by another version. An admin asked for it by turning scanning on for the org, or for the tools by setting the scan scope to `os_and_tools`. |
 | `device.agent_update` | 1 | Agent release update attempted, confirmed by check-in, failed or rolled back. Includes old/new versions and bundled release identity. |
+| `device.enroll_token_created` | 1 | The owner or an admin created a single-use enroll token for a device. Carries the token id and when it expires, never the key. |
+| `device.enroll_token_used` | 1 | A device presented its enroll token on its first attest. The token is spent; it names the credential issued in exchange. |
+| `device.enroll_token_revoked` | 1 | The owner or an admin cancelled an unused enroll token. |
+| `device.credential_issued` | 1 | The control plane issued a device its own credential in exchange for an enroll token. Carries ids only, never the secret. |
+| `device.credential_revoked` | 1 | A device credential stopped working: the owner or an admin revoked it (`revoked`), or the device enrolled again and got a new one (`replaced`). The device's next attest with it fails. |
 
 ## Access
 

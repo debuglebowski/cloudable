@@ -1,28 +1,55 @@
 import { acquireManagedIdentityCredential } from "./attestation/managed-identity";
 import { config } from "./config";
+import {
+  AttestationRejectedError,
+  attestWithDeviceSecret,
+  readStoredCredential,
+  storeCredential,
+} from "./device-credential";
 import { ApiError, apiRequest } from "./http-client";
-import type { AttestRequest, AttestResponse } from "./wire-types";
+import type { AttestMethod, AttestRequest, AttestResponse } from "./wire-types";
 
-/** Fetches this method's opaque credential, per `config.attestationMethod`. */
-async function acquireCredential(): Promise<string> {
-  if (config.attestationMethod === "managed_identity") {
-    return acquireManagedIdentityCredential();
+export { AttestationRejectedError };
+
+/** One `POST /attest`. A 401 becomes `AttestationRejectedError`. */
+async function postAttest(method: AttestMethod, credential: string): Promise<AttestResponse> {
+  const request: AttestRequest = { method, credential };
+  try {
+    return await apiRequest<AttestResponse>("/api/v1/agent/attest", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      const body = error.body as { reason?: string } | undefined;
+      throw new AttestationRejectedError(body?.reason ?? "rejected");
+    }
+    throw error;
   }
-  return config.deviceToken;
 }
 
 /**
- * A specific, typed failure for a credential the control plane rejected —
- * not a generic thrown error. Distinct from a transient network/HTTP
- * failure: retrying with the *same* `MACHINE_TOKEN` will not succeed, so
- * the poll/report loop logs this loudly instead of treating it like an
- * ordinary failure to back off and silently retry (see `poll-report-loop.ts`).
+ * The credential an enroll gave this process, kept in memory too: if writing the file
+ * failed, re-attesting must not present the spent enroll token again.
  */
-export class AttestationRejectedError extends Error {
-  constructor(public readonly reason: string) {
-    super(`attestation rejected: ${reason}`);
-    this.name = "AttestationRejectedError";
+let issuedThisRun: string | undefined;
+
+/** Managed identity as before; otherwise a stored device credential, an enroll token, or the legacy join token (`device-credential.ts`). */
+async function attestOnce(): Promise<AttestResponse> {
+  if (config.attestationMethod === "managed_identity") {
+    return postAttest("managed_identity", await acquireManagedIdentityCredential());
   }
+  const { response } = await attestWithDeviceSecret({
+    post: postAttest,
+    machineToken: config.deviceToken,
+    readStored: () => readStoredCredential(config.credentialPath) ?? issuedThisRun,
+    store: (credential) => {
+      issuedThisRun = credential;
+      storeCredential(config.credentialPath, credential);
+    },
+    log: (message) => console.error(`attestation: ${message}`),
+  });
+  return response;
 }
 
 export interface CachedSession {
@@ -57,7 +84,7 @@ export function clearCachedSession(): void {
 let inFlight: Promise<CachedSession> | undefined;
 
 /**
- * Exchanges `MACHINE_TOKEN` (a join token, today — see docs/agents.md) for
+ * Exchanges this device's secret (see `device-credential.ts` and docs/agents.md) for
  * a short-lived bearer token, caching it in-process and reusing it until
  * it's close to expiry. Callers just call `attest()` every cycle; whether
  * that's a cache hit or a real round trip is this module's concern.
@@ -67,23 +94,7 @@ export async function attest(): Promise<CachedSession> {
   if (inFlight) return inFlight;
 
   const doAttest = async (): Promise<CachedSession> => {
-    const request: AttestRequest = {
-      method: config.attestationMethod,
-      credential: await acquireCredential(),
-    };
-    let response: AttestResponse;
-    try {
-      response = await apiRequest<AttestResponse>("/api/v1/agent/attest", {
-        method: "POST",
-        body: JSON.stringify(request),
-      });
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        const body = error.body as { reason?: string } | undefined;
-        throw new AttestationRejectedError(body?.reason ?? "rejected");
-      }
-      throw error;
-    }
+    const response = await attestOnce();
 
     cached = {
       bearerToken: response.bearerToken,

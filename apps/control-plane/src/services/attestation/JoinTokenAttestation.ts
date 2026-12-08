@@ -1,20 +1,14 @@
 // ---------------------------------------------------------------------------
-// Join-token `AttestationMethod`: first-class, not a fallback.
-// Used by local development, testing, and bare metal (bare metal is
-// another provider implementation, not a special case — it has no IMDS to
-// hand it a managed-identity token, so it authenticates the same way a dev
-// device does). A join token is a pre-shared secret an org admin
-// generates and gives to a device at boot.
+// Legacy join-token `AttestationMethod`. Still accepted, so devices that hold
+// one keep working. Local Docker provisioning still issues them.
 //
-// Implemented as a self-contained HMAC-signed opaque string
-// (`jt.<payload>.<signature>`, all base64url) rather than a row in a new
-// table: verification never needs a database round trip, and this unit
-// doesn't have to add a token-storage migration to `packages/schema`
-// (owned elsewhere, and not in this unit's file list). The tradeoff: a
-// leaked join token can't be revoked individually today — only by rotating
-// `JOIN_TOKEN_SECRET`, which invalidates every outstanding token for every
-// org at once. Acceptable for this build; worth a real `join_tokens` table
-// (hash + `revoked_at`) once per-token revocation is a real requirement.
+// A self-contained HMAC-signed string (`jt.<payload>.<signature>`, all
+// base64url), verified without a database round trip and sent on every
+// attest. A leaked one cannot be revoked on its own: only rotating
+// `JOIN_TOKEN_SECRET` kills it, for every device at once. New devices use
+// single-use enroll tokens and per-device credentials instead, which can be
+// revoked one at a time (`EnrollTokenAttestation.ts`, decision D8).
+// Keep this verifier exactly as it is.
 // ---------------------------------------------------------------------------
 import * as crypto from "node:crypto";
 import { Effect, Layer } from "effect";
