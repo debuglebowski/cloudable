@@ -28,7 +28,16 @@ FROM ${BASE_IMAGE}
 # `ca-certificates` so outbound HTTPS/WSS calls to a real, non-localhost
 # control-plane verify correctly; local dev talks plain HTTP to
 # host.docker.internal, but this keeps the image honest for that case too.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+#
+# `ufw` (which brings `iptables`) because an Azure Ubuntu device has it, and the agent's
+# posture reads the firewall through it (`apps/agent/src/posture/linux.ts`). It stays
+# inactive, as it is on Azure. Without it the posture says "could not read" instead of
+# "off". `ProvisioningService.docker.ts` runs the container with NET_ADMIN, which a VM's
+# root has, or `ufw status` cannot read iptables either.
+#
+# Not `unattended-upgrades`: a container has no systemd timer to run it, so installing it
+# would make the posture claim automatic updates that never happen.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ufw \
     && rm -rf /var/lib/apt/lists/*
 
 # The one Unix user sessions run as. `DEVICE_OS_USER` ("cloudable") is chosen

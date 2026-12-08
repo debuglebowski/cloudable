@@ -45,6 +45,11 @@ const PACKAGES_LABEL = "cloudable.packages";
 
 const containerName = (deviceId: string): string => `${CONTAINER_NAME_PREFIX}${deviceId}`;
 
+/** The agent runs as root, as on a VM, and a VM's root can read its own firewall. Without
+ * NET_ADMIN, `ufw status` and `iptables -S` fail inside the container and the posture
+ * reports the firewall as unreadable. Scoped to the container's own network namespace. */
+const DEVICE_CAPABILITIES = ["--cap-add=NET_ADMIN"] as const;
+
 /** "ubuntu-22.04" -> "22.04". No other OS families are supported — an honest rejection rather than guessing at an unrelated base image. */
 function ubuntuVersionFor(image: string | undefined): string | undefined {
   if (!image) return DEFAULT_UBUNTU_VERSION;
@@ -300,6 +305,7 @@ export const makeDockerProvisioningServiceLive = (options: {
           "--name",
           name,
           "--add-host=host.docker.internal:host-gateway",
+          ...DEVICE_CAPABILITIES,
           "-e",
           `CONTROL_PLANE_URL=${options.controlPlaneUrl}`,
           "-e",
@@ -470,6 +476,7 @@ export const makeDockerProvisioningServiceLive = (options: {
           "--name",
           containerName(desc.deviceId),
           "--add-host=host.docker.internal:host-gateway",
+          ...DEVICE_CAPABILITIES,
           "-e",
           `CONTROL_PLANE_URL=${options.controlPlaneUrl}`,
           "-e",

@@ -25,8 +25,14 @@ on:
       - "apps/control-plane/src/services/ProvisioningService.docker.ts"
       - "apps/control-plane/src/services/ProvisioningService.docker.integration-check.ts"
       - ".github/workflows/docker-provisioning-check.yml"
+      # Linux posture on the same device (`test:linux-posture`).
+      - "apps/control-plane/test/linux-posture.integration-check.ts"
+      - "apps/control-plane/src/domain/device/posture.ts"
+      - "apps/control-plane/src/compliance/checks/posture.ts"
+      - "packages/contracts/src/domains/posture.ts"
   pull_request:
     paths: *docker-provisioning-paths
+  workflow_dispatch:
 
 concurrency:
   group: docker-provisioning-${{ github.workflow }}-${{ github.ref }}
@@ -43,6 +49,25 @@ jobs:
     # from this repo's side. Cap the job so a stalled mirror fails in minutes
     # with a named step rather than sitting on a runner for six hours.
     timeout-minutes: 20
+    # Only `test:linux-posture` uses it: it creates its own database on this server.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cloudable
+          POSTGRES_PASSWORD: cloudable
+          POSTGRES_DB: cloudable
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U cloudable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cloudable:cloudable@localhost:5442/cloudable
+      # Fail rather than skip when Docker or Postgres is missing.
+      LINUX_POSTURE_CHECK_REQUIRED: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -110,9 +135,20 @@ jobs:
             AGENT_BINARY=dist/cloudable-agent-linux-x64
             TUNNEL_DAEMON_BINARY=dist/cloudable-tunnel-daemon-linux-x64
 
-      # No Postgres service and no secrets: this check drives the real Docker
+      # No database and no secrets: this check drives the real Docker
       # daemon only. `create` mints its join token with `Effect.sync` and
       # `JOIN_TOKEN_SECRET` has a dev fallback, so nothing here reaches a
       # database. `SKIP_DOCKER_PROVISIONING_CHECK` is deliberately unset.
       - name: Docker provisioning lifecycle (control-plane)
         run: bun run --cwd apps/control-plane test:docker-provisioning
+
+      # `isDbReachable` treats an unmigrated server as no Postgres at all.
+      - name: Migrate database
+        run: bun run --cwd packages/schema db:migrate
+
+      # The real control plane creates a Docker device from the image built above,
+      # with this run's agent, and the check reads its posture back through the API:
+      # facts against the container's own commands, the initial
+      # `device.posture_changed`, and the four Linux posture compliance checks.
+      - name: Linux posture on a real device (control plane + agent)
+        run: bun run --cwd apps/control-plane test:linux-posture
