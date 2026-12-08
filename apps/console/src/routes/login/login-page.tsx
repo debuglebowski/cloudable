@@ -70,10 +70,10 @@ function BrandPanel() {
 
       <div className="max-w-md">
         <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white">
-          Persistent, governed cloud Linux devices.
+          Governed devices, cloud and Mac.
         </h1>
         <p className="mt-4 max-w-sm text-base text-white/70">
-          One per person, provisioned from identity, controlled by policy, evidenced for audit.
+          Cloud Linux devices and enrolled Macs, controlled by policy, evidenced for audit.
         </p>
         <ul className="mt-10 flex flex-col gap-4">
           {TRUST_POINTS.map(({ icon: Icon, text }) => (

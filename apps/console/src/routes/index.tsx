@@ -36,8 +36,8 @@ export function IndexPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">Cloudable</h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Persistent, governed cloud Linux devices. One per person, provisioned from identity,
-          controlled by policy, evidenced for audit.
+          Governed devices: cloud Linux devices, one per person, and enrolled Macs. Controlled by
+          policy, evidenced for audit.
         </p>
       </div>
 
