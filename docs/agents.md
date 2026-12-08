@@ -217,6 +217,8 @@ intentionally simple:
   queues any install an Ensure setting needs (`DeviceService.ensurePackages`). An older agent
   does not send this field. Its device gets missing Ensure packages installed, but no Ensure
   latest version updates.
+- A `posture` field (the device's security facts) → stored on the device, and
+  `device.posture_changed` when a fact changed. See "Posture" below.
 - Otherwise, an **in-memory**, per-process diff of `installedPackages` /
   `openPorts` / `configState.runningAccessMethods` against the previous
   report → `device.state_reported` if anything changed, nothing if it
@@ -329,6 +331,56 @@ The two scan tools follow the same rules, with these differences:
 
 Adding a component to this list is a deliberate change to this table, to `CLAUDE.md` and to
 `docs/spec.md`.
+
+### Posture
+
+Every report carries the device's security posture (decision D9): one OS-neutral object,
+`DevicePosture` in `packages/contracts/src/domains/posture.ts`. Read-only. Nothing on the device
+changes because of it.
+
+| Field | Linux source | Mac source (next step) |
+| :--- | :--- | :--- |
+| `platform` | `linux` | `darwin` |
+| `osName`, `osVersion` | `/etc/os-release`, `NAME` and `VERSION_ID` | `sw_vers` |
+| `diskEncrypted` | Always null. Azure encrypts below the VM, out of the agent's sight | `fdesetup status` |
+| `firewallEnabled` | `ufw status` active, else an nftables or iptables input chain that drops or rejects by default | `socketfilterfw --getglobalstate` |
+| `pendingUpdates`, `pendingSecurityUpdates` | `apt-get -s dist-upgrade`, a simulation. Security means a `-security` pocket | `softwareupdate -l` |
+| `autoUpdatesEnabled` | unattended-upgrades installed, and `APT::Periodic::Update-Package-Lists` and `Unattended-Upgrade` on | SoftwareUpdate preferences |
+| `sipEnabled`, `gatekeeperEnabled` | null | `csrutil status`, `spctl --status` |
+| `screenLockEnabled` | null | Needs a spike (D10). Null until then |
+| `serialNumber`, `model` | null | `system_profiler` |
+
+- **Null means "could not read"**, never "off". A container without ufw, nft or iptables reports
+  a null firewall, not a false one.
+- **Two speeds.** Most facts are read at most every 10 minutes. Pending updates at most every 6
+  hours, and again after a package action. The agent never runs `apt-get update` for this. It
+  reads the lists Ubuntu already refreshes daily, so the count is as fresh as those lists.
+- **One interface per OS.** `apps/agent/src/posture/collector.ts` picks the collector for the
+  OS. `linux.ts` is the only one so far. The Mac collector slots in there.
+- **Sanitised before sending.** A string over 128 characters is cut, a count that is not a
+  whole number from 0 to 100,000 becomes null. The report schema rejects the whole report on a
+  bad value, so one odd reading must not cost the device its check-in.
+
+What the control plane does with it (`apps/control-plane/src/domain/device/posture.ts`):
+
+- Stores it in `devices.posture`, with `posture_reported_at`. A report without `posture` leaves
+  both alone.
+- Records `device.posture_changed` when a fact changed, with each changed field as `from` and
+  `to`. The first posture is marked `initial`. The total pending update count and the
+  collection time are not recorded: they move without meaning anything.
+- Keeps `security_updates_pending_since`: set at the first report that shows a pending
+  security update, cleared at the first that shows none, kept when the count is null. The
+  "OS patched" check reads it. A column, so it survives the event retention sweep.
+- For a laptop, copies `model` and `osVersion` to `physical_devices`.
+- When it reads a posture, it adds two facts the agent cannot see on an Azure device: the disk
+  is encrypted (managed disks always are) and the firewall is on (the devices subnet's network
+  security group denies all inbound; `docs/hardening.md`, `host-firewall`). Their source is
+  `azure_platform`. They are never written back into the stored posture.
+
+**Wire compatibility.** `posture` is optional and additive. An older agent never sends it, and
+the control plane keeps the last posture it had (none). An older control plane ignores it: the
+report decoder drops keys it does not know. `agent-report-posture.test.ts` checks both through
+the real `/report` endpoint.
 
 ### Approved apt repositories
 

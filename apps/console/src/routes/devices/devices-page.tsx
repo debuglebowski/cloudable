@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Activity, Archive, Clock, Plus, Server, Type, User } from "lucide-react";
+import { Activity, Archive, Clock, Plus, Server, ShieldCheck, Type, User } from "lucide-react";
 import { useState } from "react";
 
 import { devicesKeys, isDeviceStale, listDevices } from "@/api/devices";
@@ -24,6 +24,7 @@ import {
 import { useIsAdmin } from "@/lib/role";
 
 import { AddDeviceDialog } from "./add-device-dialog";
+import { PostureBadge } from "./device-posture-card";
 import {
   ARCHIVED_DEVICE_STATES,
   DEVICE_STATE_BADGE_VARIANT,
@@ -128,6 +129,12 @@ export function DevicesPage() {
                   </TableHead>
                   <TableHead>
                     <span className="flex items-center gap-1.5">
+                      <TableHeaderIcon icon={ShieldCheck} />
+                      Posture
+                    </span>
+                  </TableHead>
+                  <TableHead>
+                    <span className="flex items-center gap-1.5">
                       <TableHeaderIcon icon={Clock} />
                       Last verified
                     </span>
@@ -147,6 +154,9 @@ export function DevicesPage() {
                       </TableCell>
                       <TableCell>
                         <Skeleton className="h-5 w-16 rounded-md" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-14 rounded-md" />
                       </TableCell>
                       <TableCell>
                         <Skeleton className="h-4 w-14" />
@@ -191,6 +201,9 @@ export function DevicesPage() {
                       >
                         {DEVICE_STATE_LABEL[device.state]}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <PostureBadge posture={device.posture} />
                     </TableCell>
                     <TableCell>
                       {device.lastVerifiedAt ? (

@@ -14,6 +14,7 @@ import {
   collectPendingActions,
   expireStaleActions,
 } from "../../domain/device/package-actions";
+import { recordReportedPosture } from "../../domain/device/posture";
 import { recordReportedAptState } from "../../domain/organisation/apt-repositories";
 import { nixpkgsCommitFor, readNixSnapshot } from "../../domain/organisation/nix-snapshot";
 import {
@@ -366,6 +367,25 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         ).pipe(Effect.orDie);
 
         yield* recordHardeningBaseline(db, device.id, payload.hardeningBaseline);
+
+        // Security posture (decision D9). Stored, and a change recorded as
+        // `device.posture_changed`, here and not by the agent (invariant 12). Absent from an
+        // older agent: the stored posture is left as it was. Logged, not fatal: the next
+        // report compares again.
+        if (payload.posture) {
+          yield* recordReportedPosture(db, {
+            orgId: identity.orgId,
+            deviceId: device.id,
+            reported: payload.posture,
+            now,
+          }).pipe(
+            Effect.catchAll((error) =>
+              Effect.logWarning(
+                `report: failed to record posture for ${device.id}: ${error.message}`,
+              ),
+            ),
+          );
+        }
 
         // Persist the inventory. The baseline — what the image shipped with —
         // fills itself on the first report that arrives and is never rewritten;

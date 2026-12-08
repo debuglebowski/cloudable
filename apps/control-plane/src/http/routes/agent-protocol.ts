@@ -1,6 +1,8 @@
 import {
   HARDENING_BASELINE_PATTERN,
   MAX_REPORTED_FINDINGS,
+  POSTURE_COUNT_MAX,
+  POSTURE_STRING_MAX,
   SCAN_FAILURE_REASONS,
   SCAN_SCOPES,
   SCAN_TOOLS,
@@ -145,6 +147,33 @@ const UpdateObservation = Schema.Struct({
   status: Schema.Literal("attempted", "succeeded", "failed", "rolled_back"),
   detail: Schema.optional(Schema.String.pipe(Schema.maxLength(512))),
 });
+// Device posture (decision D9). Every fact is optional and nullable: null is "the agent could
+// not read it", and a field a later agent leaves out reads the same. Keys this schema does not
+// know are dropped, like everywhere in the report, so a later agent can add facts freely.
+const postureFlag = Schema.optional(Schema.NullOr(Schema.Boolean));
+const postureText = Schema.optional(
+  Schema.NullOr(Schema.String.pipe(Schema.maxLength(POSTURE_STRING_MAX))),
+);
+const postureCount = Schema.optional(
+  Schema.NullOr(Schema.Int.pipe(Schema.between(0, POSTURE_COUNT_MAX))),
+);
+const DevicePosture = Schema.Struct({
+  collectedAt: Schema.String.pipe(Schema.maxLength(64)),
+  platform: Schema.Literal("linux", "darwin"),
+  osName: postureText,
+  osVersion: postureText,
+  diskEncrypted: postureFlag,
+  firewallEnabled: postureFlag,
+  pendingUpdates: postureCount,
+  pendingSecurityUpdates: postureCount,
+  autoUpdatesEnabled: postureFlag,
+  sipEnabled: postureFlag,
+  gatekeeperEnabled: postureFlag,
+  screenLockEnabled: postureFlag,
+  serialNumber: postureText,
+  model: postureText,
+});
+
 const ReportPayload = Schema.Struct({
   agentUpdate: Schema.optional(
     Schema.Struct({
@@ -187,6 +216,8 @@ const ReportPayload = Schema.Struct({
   hardeningBaseline: Schema.optional(
     Schema.String.pipe(Schema.pattern(HARDENING_BASELINE_PATTERN)),
   ),
+  // Optional: an older agent never sends it. See `DevicePosture` above.
+  posture: Schema.optional(DevicePosture),
   actionResults: Schema.optional(Schema.Array(PackageActionResult)),
   // Every apt source found on the device, and the approved repositories it has in place.
   // Bounded: a device with hundreds of sources is misreporting, not configured.

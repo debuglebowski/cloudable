@@ -1,5 +1,6 @@
 import type { PageInfo, PaginatedRequest } from "../common";
 import type { AgentUpdateReport } from "./agent-update";
+import type { DevicePostureView } from "./posture";
 
 /**
  * The single Unix user every Cloudable device is provisioned with
@@ -89,6 +90,11 @@ export interface DeviceSummary {
   state: DeviceState;
   lastVerifiedAt: string | null; // ISO 8601, null until the agent's first check-in
   createdAt: string; // ISO 8601
+  /**
+   * Security posture: what the agent last reported, plus what the platform guarantees.
+   * Optional and additive: an older control plane does not send it.
+   */
+  posture?: DevicePostureView;
 }
 
 export interface CreateDeviceRequest {

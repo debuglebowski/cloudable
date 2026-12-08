@@ -9,6 +9,7 @@ import { DeviceNotFoundError } from "../../domain/device/errors";
 import { toActionView } from "../../domain/device/package-actions";
 import { requestDeviceManifestEdit } from "../../domain/device/package-ensure";
 import { requestPackageAction } from "../../domain/device/package-request";
+import { postureViewOf, withPostureView } from "../../domain/device/posture";
 import { powerTransitionFor, requestDevicePower } from "../../domain/device/power";
 import { requestDeviceResize } from "../../domain/device/resize";
 import { TunnelRelay } from "../../tunnel/relay";
@@ -38,7 +39,7 @@ export const DevicesLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
             profileId: payload.profileId ?? null,
             actorPersonId: currentUser.personId,
           })
-          .pipe(Effect.catchTag("DeviceServiceError", Effect.die));
+          .pipe(Effect.map(withPostureView), Effect.catchTag("DeviceServiceError", Effect.die));
       }),
     )
     .handle("list", ({ urlParams }) =>
@@ -54,7 +55,7 @@ export const DevicesLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
           })
           .pipe(Effect.catchTag("DeviceServiceError", Effect.die));
         return {
-          items: result.items,
+          items: result.items.map(withPostureView),
           pageInfo: { nextCursor: result.nextCursor, hasMore: result.hasMore },
         };
       }),
@@ -70,6 +71,7 @@ export const DevicesLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
         const release = getAgentRelease();
         return {
           ...device,
+          posture: postureViewOf(device),
           powerTransition: powerTransitionFor(device.id),
           desiredAgentRelease: release
             ? { version: release.version, releaseId: release.releaseId }
@@ -163,7 +165,7 @@ export const DevicesLive = HttpApiBuilder.group(Api, "devices", (handlers) =>
             profileId: payload.profileId,
             actorPersonId: currentUser.personId,
           })
-          .pipe(Effect.catchTag("DeviceServiceError", Effect.die));
+          .pipe(Effect.map(withPostureView), Effect.catchTag("DeviceServiceError", Effect.die));
       }),
     )
     .handle("updatePackages", ({ path, payload }) =>

@@ -50,7 +50,24 @@ describe("computeControlMap", () => {
     const map = computeControlMap();
     const control = map.find((c) => c.id === "vulnerability-management");
     expect(control?.status).toBe("implemented");
-    expect(control?.evidencedByCheckIds).toEqual(["vulnerabilities-remediated"]);
+    expect(control?.evidencedByCheckIds).toEqual([
+      "vulnerabilities-remediated",
+      "os-patched",
+      "auto-updates-enabled",
+    ]);
+  });
+
+  test("the posture checks evidence cryptography and network security", () => {
+    const map = computeControlMap();
+    const control = (id: string) => map.find((c) => c.id === id);
+    expect(control("cryptography")?.framework).toBe("ISO 27001 A.10");
+    expect(control("cryptography")?.evidencedByCheckIds).toEqual(["disk-encrypted"]);
+    expect(control("network-security")?.framework).toBe("ISO 27001 A.13");
+    expect(control("network-security")?.evidencedByCheckIds).toEqual(["firewall-enabled"]);
+    expect(control("asset-management")?.evidencedByCheckIds).toContain("sip-gatekeeper-enabled");
+    expect(control("access-management")?.evidencedByCheckIds).toContain("screen-lock-enabled");
+    expect(OVERRIDABLE_CONTROL_IDS.has("cryptography")).toBe(true);
+    expect(OVERRIDABLE_CONTROL_IDS.has("network-security")).toBe(true);
   });
 
   test("a check can evidence multiple controls", () => {

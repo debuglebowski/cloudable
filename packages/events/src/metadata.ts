@@ -302,6 +302,13 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
       "A device credential stopped working: the owner or an admin revoked it (`revoked`), or the device enrolled again and got a new one (`replaced`). The device's next attest with it fails.",
   },
 
+  // Tier 1: a firewall switched off or a disk left unencrypted is evidence an auditor asks for.
+  "device.posture_changed": {
+    tier: 1,
+    description:
+      "A security fact the agent reports changed: disk encryption, firewall, OS name or version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock, serial or model. `changes` holds each changed field as `from` and `to`; null means the agent could not read it. `initial` marks the device's first posture.",
+  },
+
   // --- access --- (certificates, denials, and elevation are always
   // audited at tier 1; routine session start/end is tier 2)
   "access.certificate_issued": {

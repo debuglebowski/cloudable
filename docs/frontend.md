@@ -162,6 +162,13 @@ today by `devices/device-detail-page.tsx`, which also introduced that page's rig
 "Properties" rail (region/size/image/last-verified) as a plain `<aside>` — not (yet) a shared
 component, since it's the only detail page; extract if a second one needs the same shape.
 
+The device page's Properties tab also has a "Security posture" card
+(`devices/device-posture-card.tsx`): disk, firewall, pending security updates, automatic updates
+and OS, plus SIP, Gatekeeper, screen lock, serial and model on a Mac. Each fact is a badge: `ok`
+when on, `drift` when off, `outline` when unknown. A fact Azure guarantees says "Azure platform".
+The devices list has a Posture column with one badge from the same data: OK, Issues or Unknown.
+Which facts fail a check is the Compliance tab's job, not the card's.
+
 Two small icon-naming conventions, both under `src/components/`: `page-header-icon.tsx`'s
 `PageHeaderIcon` is the small square before every page's `<h1>` (colored for the two true object
 types, Devices/People, matching their sidebar nav icon; plain muted for everything else), and

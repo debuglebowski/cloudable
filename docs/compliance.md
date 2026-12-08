@@ -24,6 +24,12 @@ One check can evidence several controls; one control usually needs several check
 | 6 | `devices-reporting` | `lastVerifiedAt` older than the expected reconcile window | **no** |
 | 7 | `vulnerabilities-remediated` | A fixable Critical or High vulnerability is open past its window, or scans are not keeping up | **no** |
 | 8 | `no-unapproved-apt-sources` | A device has an apt source that is neither Ubuntu's own nor one of the org's approved repositories (see `docs/inheritance.md`, "Approved apt repositories") | **no** |
+| 9 | `disk-encrypted` | A device's disk is not encrypted, or nothing can say | **no** |
+| 10 | `firewall-enabled` | A device has no firewall blocking inbound traffic, or nothing can say | **no** |
+| 11 | `os-patched` | Security updates have been pending on a device for more than 14 days | **no** |
+| 12 | `auto-updates-enabled` | A device does not install security updates by itself | **no** |
+| 13 | `sip-gatekeeper-enabled` | A Mac has SIP or Gatekeeper off. Only applies when the org has a Mac | **no** |
+| 14 | `screen-lock-enabled` | A Mac has no screen lock. Only applies once a Mac reports it | **no** |
 
 Checks 1–5 belong to other feature units and are registered into `COMPLIANCE_CHECKS` as they land — this file, `control-map.ts`, and every endpoint below iterate that array generically, so they work correctly with however many of them are actually registered (including zero).
 
@@ -92,6 +98,52 @@ Each finding: `{ checkId: "vulnerabilities-remediated", deviceId, detail: { reas
 dbBuiltAt, remediationDays, overdueFixes, overdue } }`, where `overdue` names up to 10 of the most
 overdue CVE ids. The full list is in the vulnerabilities export.
 
+### Checks #9–14 — posture
+
+`apps/control-plane/src/compliance/checks/posture.ts`. Not event queries: each reads the posture
+the device's agent last reported (`devices.posture`, see `docs/agents.md`, "Posture"), plus what
+Azure guarantees. One finding per device, `detailKey` the device id, reasons in
+`detail.reasons` beside the facts.
+
+| Check | Severity | Controls | Fails with |
+| :--- | :--- | :--- | :--- |
+| `disk-encrypted` | high | `cryptography`, `asset-management` | `not_encrypted` |
+| `firewall-enabled` | medium | `network-security` | `firewall_off` |
+| `os-patched` | medium | `vulnerability-management` | `security_updates_overdue` |
+| `auto-updates-enabled` | low | `vulnerability-management` | `auto_updates_off` |
+| `sip-gatekeeper-enabled` | medium | `asset-management` | `sip_off`, `gatekeeper_off` |
+| `screen-lock-enabled` | medium | `access-management` | `screen_lock_off` |
+
+**Azure devices.** Disk encryption and firewall pass from the platform even when the agent
+cannot show them: managed disks are always encrypted at rest, and the devices subnet's network
+security group denies all inbound. The finding detail says `source: azure_platform`. Docker and
+fake devices get no such help.
+
+**OS patched.** The clock is `devices.security_updates_pending_since`: the first report that
+showed a pending security update, kept while any remain, cleared when none do. The window is
+`SECURITY_UPDATE_WINDOW_DAYS = 14`, a constant. A device that has pending updates the whole time,
+even different ones, keeps the clock running. That errs towards failing. The count is as fresh as
+the device's own package lists; see `docs/agents.md`, "Posture".
+
+**When the fact is missing.** The same rule for all six:
+
+- A fact that fails fails on every device that is not archived, running or stopped. A stopped
+  device still has the disk it had.
+- A fact nobody can read fails only on a **running** device. `not_reported` when its agent has
+  never sent a posture (an older agent), `unknown` when it sent one without this fact (a Docker
+  device has no disk encryption reading). A new device gets 24 hours before `not_reported`
+  (`POSTURE_GRACE_HOURS`), like `never_scanned`.
+- A stopped device that cannot report is left alone. `devices-reporting` already notices a device
+  that went quiet.
+
+So a fleet whose agents predate posture fails `auto-updates-enabled` and `os-patched` with
+`not_reported` until the agents update. That is honest: there is no evidence yet.
+
+**Applicability.** The first four apply when the org has a device that is not archived.
+`sip-gatekeeper-enabled` applies only to devices whose posture says `darwin`, so an org without a
+Mac reads `not_applicable`. `screen-lock-enabled` applies only to Macs whose agent reports screen
+lock at all (decision D10). Until one does, it is `not_applicable`, never a finding.
+
 ## Checks are applicability-gated
 
 `GET /api/v1/compliance/findings` calls `appliesTo({ orgId })` for every registered check *before* `evaluate`. A check that doesn't apply renders as `not_applicable`, not `pass` — a dashboard that shows `pass` for a check that was never actually run is worse than one that's honest about `N/A`. `evaluate` only runs for checks where `appliesTo` returned `true`; both calls run concurrently across checks (`apps/control-plane/src/compliance/evaluate-all.ts`), since each check does its own independent DB round-trip.
@@ -117,6 +169,8 @@ A small static taxonomy of controls, each mapped to a framework clause (placehol
 | `access-management` | ISO 27001 A.9 | yes |
 | `asset-management` | ISO 27001 A.8 | yes |
 | `vulnerability-management` | ISO 27001 A.12.6 | yes |
+| `cryptography` | ISO 27001 A.10 | yes |
+| `network-security` | ISO 27001 A.13 | yes |
 | `hr-screening` | ISO 27001 A.7 | **no** |
 | `physical-security` | ISO 27001 A.11 | **no** |
 | `supplier-management` | ISO 27001 A.15 | **no** |
@@ -131,15 +185,16 @@ Status, computed purely from `COMPLIANCE_CHECKS` (no DB access needed for this e
 
 `GET /api/v1/compliance/findings/export` — CSV, **grouped by control, not by time**. For every in-scope control with at least one evidencing check, lists that check's current open findings. Columns: `control, control_label, framework, check, check_label, device_id, first_seen_at, open_days, severity, detail`.
 
-`severity` is real, sourced from `ComplianceCheck.severity` (`apps/control-plane/src/domain/compliance/types.ts`) — a fixed, per-check editorial classification (which of the v1 checks tends to matter more if it fails: `access-revoked-on-offboarding`, `elevated-access-approved` and `vulnerabilities-remediated` are `high`; `active-owner`, `no-undeclared-software`, and `retention-honoured` are `medium`; `devices-reporting` is `low`). Every finding under the same check shares its check's severity — there is no finer-grained per-finding score. This is the one place severity is defined: both evidence CSVs and `GET /api/v1/compliance/findings` (as `ComplianceCheckResult.severity`) read it from here, rather than each keeping an independent classification.
+`severity` is real, sourced from `ComplianceCheck.severity` (`apps/control-plane/src/domain/compliance/types.ts`) — a fixed, per-check editorial classification (which of the v1 checks tends to matter more if it fails: `access-revoked-on-offboarding`, `elevated-access-approved` and `vulnerabilities-remediated` are `high`; `active-owner`, `no-undeclared-software`, and `retention-honoured` are `medium`; `devices-reporting` is `low`; the posture checks are in their own table above). Every finding under the same check shares its check's severity — there is no finer-grained per-finding score. This is the one place severity is defined: both evidence CSVs and `GET /api/v1/compliance/findings` (as `ComplianceCheckResult.severity`) read it from here, rather than each keeping an independent classification.
 
 Three named exports:
 
 - `GET /api/v1/compliance/exports/findings.csv` — same underlying open-findings data as the main export, narrower columns: `control, check, device_id, severity, open_since`.
-- `GET /api/v1/compliance/exports/asset-inventory.csv` — one row per device in the org: `device_id, device_name, owner, state, encryption_status, drift_status, patch_status, hardening_baseline, vulnerability_scan_status, last_scan_at, open_critical, open_high`.
+- `GET /api/v1/compliance/exports/asset-inventory.csv` — one row per device in the org: `device_id, device_name, owner, state, encryption_status, drift_status, patch_status, hardening_baseline, vulnerability_scan_status, last_scan_at, open_critical, open_high, kind, os_name, os_version, serial_number, model, disk_encryption_source, firewall, firewall_source, pending_security_updates, security_updates_pending_since, auto_updates, posture_reported_at`.
+  - The columns from `kind` on come from the device's posture (`docs/agents.md`, "Posture"), appended so the earlier columns keep their place. `firewall` and `auto_updates` are `on`, `off` or `unknown`. A `*_source` column is `agent`, `azure_platform`, or empty when nothing could tell. Serial, model and OS version fall back to `physical_devices` for a laptop. Empty means not reported.
   - `vulnerability_scan_status` is `disabled` (the org has scanning off), `current`, `overdue`, `never_scanned`, or `stopped` (the device is not running and has no current scan, so it cannot be scanned until it boots). `last_scan_at` is the finish time of the last completed scan, empty if there is none. `open_critical` and `open_high` count open findings. The same rules as the compliance check and the console; see `docs/vulnerability-scanning.md`.
   - `hardening_baseline` is the security baseline label the device's own agent last reported (`cis-ubuntu-l1-v1`), or `none`. See `docs/hardening.md` for what the label means, the exceptions, and the rest of the evidence table.
-  - `encryption_status` is `"encrypted_at_rest"` for `provider: "azure"` devices (Azure managed disks are encrypted at rest by Storage Service Encryption unconditionally, never opted out of) and `"unknown"` for Docker/Fake, which have no such platform guarantee. `patch_status` is derived from the device's own `upgrade_attempts` history: `"up_to_date"` (latest attempt succeeded), `"upgrade_failed"` (latest attempt rolled back/aborted), or `"never_upgraded"` (no attempt on record) — this reflects OS-image patch level, not live per-package OS-patch telemetry, which nothing in this build collects yet (see `evidence-export.ts`).
+  - `encryption_status` is `"encrypted_at_rest"` for `provider: "azure"` devices (Azure managed disks are encrypted at rest by Storage Service Encryption unconditionally, never opted out of). Any other device says what its agent read: `"encrypted"` or `"not_encrypted"` (FileVault on a Mac). `"unknown"` when nothing can tell, as for Docker/Fake. `patch_status` is derived from the device's own `upgrade_attempts` history: `"up_to_date"` (latest attempt succeeded), `"upgrade_failed"` (latest attempt rolled back/aborted), or `"never_upgraded"` (no attempt on record) — this reflects OS-image patch level. Live OS patch state is in `pending_security_updates` and `security_updates_pending_since`, and the `os-patched` check.
   - `drift_status` comes from the `no-undeclared-software` check (unit 8) when it's registered in `COMPLIANCE_CHECKS`: `"drifted"` if that check has an open finding for the device, `"clean"` otherwise. Reports `"unknown"` for every device if that check isn't registered yet, rather than guessing.
 
 - `GET /api/v1/compliance/exports/vulnerabilities.csv` — one row per vulnerability finding, open and resolved, for every device in the org including archived ones: `device_id, device_name, vulnerability_id, package, ecosystem, installed_version, fixed_version, severity, status, first_seen_at, open_days, fix_available_since, last_seen_at, resolved_at`. For a resolved finding `open_days` is how long it took to fix. Resolved rows are kept for the org's event retention window.

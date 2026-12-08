@@ -289,4 +289,23 @@ export type DeviceEvent =
        */
       type: "device.credential_revoked";
       payload: { credentialId: string; reason: "revoked" | "replaced" };
+    })
+  // --- posture (decision D9). Derived by the control plane from the agent's report. ---
+  | (EventEnvelope & {
+      /**
+       * A security fact the agent reports changed: disk encryption, firewall, OS name or
+       * version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock,
+       * serial or model. `changes` holds only the fields that changed, each `{ from, to }`;
+       * null means the agent could not read it. `initial` is true for the device's first
+       * posture, where every `from` is null. The total pending update count is not recorded:
+       * it moves daily and says nothing a check reads.
+       */
+      type: "device.posture_changed";
+      payload: {
+        initial: boolean;
+        changes: Record<
+          string,
+          { from: string | number | boolean | null; to: string | number | boolean | null }
+        >;
+      };
     });

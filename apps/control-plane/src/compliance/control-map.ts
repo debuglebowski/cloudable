@@ -22,8 +22,8 @@ export interface CheckRef {
 
 /**
  * Cloudable's own default control taxonomy — the controls it is itself
- * audited against: access management, asset management and technical vulnerability
- * management. This is the DEFAULT only — an org can override a specific control's status on top
+ * audited against: access management, asset management, technical vulnerability
+ * management, cryptography (disk encryption) and network security (firewall). This is the DEFAULT only — an org can override a specific control's status on top
  * of it (see `applyControlOverrides` below); it never replaces this computation.
  *
  * `id` is exactly the string checks put in
@@ -40,6 +40,10 @@ const IN_SCOPE_CONTROLS: readonly ControlDefinition[] = [
     label: "Technical vulnerability management",
     framework: "ISO 27001 A.12.6",
   },
+  // Disk encryption on every device (posture checks, decision D9).
+  { id: "cryptography", label: "Cryptography", framework: "ISO 27001 A.10" },
+  // A firewall that blocks inbound traffic on every device (posture checks, decision D9).
+  { id: "network-security", label: "Network security", framework: "ISO 27001 A.13" },
 ];
 
 /**

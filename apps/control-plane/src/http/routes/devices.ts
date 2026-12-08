@@ -83,6 +83,36 @@ const resolvedAccessMethodsEnabledSchema = Schema.Struct({
   resolvedFromScopeId: Schema.String,
 });
 
+// Device posture (decision D9), as `DevicePostureView` in contracts.
+const postureSourceSchema = Schema.NullOr(Schema.Literal("agent", "azure_platform"));
+const postureFactSchema = Schema.Struct({
+  value: Schema.NullOr(Schema.Boolean),
+  source: postureSourceSchema,
+});
+const reportedPostureSchema = Schema.Struct({
+  collectedAt: Schema.String,
+  platform: Schema.Literal("linux", "darwin"),
+  osName: Schema.NullOr(Schema.String),
+  osVersion: Schema.NullOr(Schema.String),
+  diskEncrypted: Schema.NullOr(Schema.Boolean),
+  firewallEnabled: Schema.NullOr(Schema.Boolean),
+  pendingUpdates: Schema.NullOr(Schema.Number),
+  pendingSecurityUpdates: Schema.NullOr(Schema.Number),
+  autoUpdatesEnabled: Schema.NullOr(Schema.Boolean),
+  sipEnabled: Schema.NullOr(Schema.Boolean),
+  gatekeeperEnabled: Schema.NullOr(Schema.Boolean),
+  screenLockEnabled: Schema.NullOr(Schema.Boolean),
+  serialNumber: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+});
+const postureViewSchema = Schema.Struct({
+  reported: Schema.NullOr(reportedPostureSchema),
+  reportedAt: Schema.NullOr(Schema.String),
+  diskEncrypted: postureFactSchema,
+  firewallEnabled: postureFactSchema,
+  securityUpdatesPendingSince: Schema.NullOr(Schema.String),
+});
+
 const deviceSummaryFields = {
   id: Schema.UUID,
   orgId: Schema.UUID,
@@ -103,6 +133,8 @@ const deviceSummaryFields = {
   state: deviceStateSchema,
   lastVerifiedAt: Schema.NullOr(Schema.DateFromString),
   createdAt: Schema.DateFromString,
+  // Optional: additive, and absent from an older control plane.
+  posture: Schema.optional(postureViewSchema),
 };
 
 const deviceSummarySchema = Schema.Struct(deviceSummaryFields);

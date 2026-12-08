@@ -240,16 +240,75 @@ describe("evidence-export (live DB)", () => {
     const [header, ...lines] = csv.trim().split("\r\n");
 
     expect(header).toBe(
-      "device_id,device_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high",
+      "device_id,device_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high,kind,os_name,os_version,serial_number,model,disk_encryption_source,firewall,firewall_source,pending_security_updates,security_updates_pending_since,auto_updates,posture_reported_at",
     );
     expect(lines).toHaveLength(3);
 
     const line = (deviceId: string) => lines.find((l) => l?.startsWith(`${deviceId},`));
     expect(line(neverUpgraded.id)).toContain(",unknown,");
-    expect(line(neverUpgraded.id)?.endsWith(",never_upgraded,none,disabled,,0,0")).toBe(true);
+    // No posture reported and no platform guarantee: every posture fact reads unknown.
+    expect(
+      line(neverUpgraded.id)?.endsWith(
+        ",never_upgraded,none,disabled,,0,0,cloud,,,,,,unknown,,,,unknown,",
+      ),
+    ).toBe(true);
     expect(line(upToDate.id)).toContain(",encrypted_at_rest,");
-    expect(line(upToDate.id)?.endsWith(",up_to_date,cis-ubuntu-l1-v1,disabled,,0,0")).toBe(true);
+    // Azure without a posture yet: encryption and firewall come from the platform.
+    expect(
+      line(upToDate.id)?.endsWith(
+        ",up_to_date,cis-ubuntu-l1-v1,disabled,,0,0,cloud,,,,,azure_platform,on,azure_platform,,,unknown,",
+      ),
+    ).toBe(true);
     expect(line(upgradeFailed.id)).toContain(",unknown,");
-    expect(line(upgradeFailed.id)?.endsWith(",upgrade_failed,none,disabled,,0,0")).toBe(true);
+    expect(line(upgradeFailed.id)).toContain(",upgrade_failed,none,disabled,,0,0,cloud,");
+  });
+  test("assetInventoryCsv prints the reported posture: OS, serial, encryption, firewall, patches", async () => {
+    const orgId = await freshOrg();
+    const pendingSince = new Date("2026-11-01T00:00:00.000Z");
+    const reportedAt = new Date("2026-12-08T10:00:00.000Z");
+    const device = mustFirst(
+      await insertCloudDevices(db, {
+        orgId,
+        ownerPersonId: null,
+        name: "asset-posture",
+        provider: "docker",
+        sizeSku: "dev",
+        image: "ubuntu-24.04",
+        state: "running",
+        lastVerifiedAt: new Date(),
+        posture: {
+          collectedAt: reportedAt.toISOString(),
+          platform: "linux",
+          osName: "Ubuntu",
+          osVersion: "24.04",
+          diskEncrypted: true,
+          firewallEnabled: false,
+          pendingUpdates: 7,
+          pendingSecurityUpdates: 3,
+          autoUpdatesEnabled: true,
+          sipEnabled: null,
+          gatekeeperEnabled: null,
+          screenLockEnabled: null,
+          serialNumber: "SN-1",
+          model: "Standard_D2s_v5",
+        },
+        postureReportedAt: reportedAt,
+        securityUpdatesPendingSince: pendingSince,
+      }),
+    );
+
+    const csv = await Effect.runPromise(
+      Effect.provide(assetInventoryCsv(orgId), Layer.succeed(Db, db)),
+    );
+    const row = csv
+      .trim()
+      .split("\r\n")
+      .find((l) => l.startsWith(`${device.id},`));
+    expect(row).toContain(",encrypted,");
+    expect(
+      row?.endsWith(
+        `,cloud,Ubuntu,24.04,SN-1,Standard_D2s_v5,agent,off,agent,3,${pendingSince.toISOString()},on,${reportedAt.toISOString()}`,
+      ),
+    ).toBe(true);
   });
 });

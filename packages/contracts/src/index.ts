@@ -22,3 +22,4 @@ export * from "./domains/tunnel";
 
 export * from "./domains/agent-update";
 export * from "./domains/enrollment";
+export * from "./domains/posture";

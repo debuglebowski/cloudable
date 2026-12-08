@@ -390,6 +390,14 @@ function summarize(row: RawEventRow): string {
       return event.payload.reason === "replaced"
         ? `Device credential ${event.payload.credentialId} was replaced by a newer one.`
         : `Device credential ${event.payload.credentialId} was revoked.`;
+    case "device.posture_changed": {
+      const fields = Object.entries(event.payload.changes)
+        .map(([field, change]) => `${field} ${String(change.from)} -> ${String(change.to)}`)
+        .join(", ");
+      return event.payload.initial
+        ? `The device reported its security posture for the first time: ${fields}.`
+        : `The device's security posture changed: ${fields}.`;
+    }
     case "device.profile_assigned":
       return `Device moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
 
@@ -500,6 +508,7 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "device.enroll_token_revoked":
     case "device.credential_issued":
     case "device.credential_revoked":
+    case "device.posture_changed":
       return undefined;
 
     default:

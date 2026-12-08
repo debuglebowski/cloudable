@@ -255,6 +255,12 @@ const CHECK_SEVERITY: Record<string, FindingSeverity> = {
   "active-owner": "medium",
   "devices-reporting": "low",
   "vulnerabilities-remediated": "high",
+  "disk-encrypted": "high",
+  "firewall-enabled": "medium",
+  "os-patched": "medium",
+  "auto-updates-enabled": "low",
+  "sip-gatekeeper-enabled": "medium",
+  "screen-lock-enabled": "medium",
 };
 
 export const SEVERITY_VARIANT: Record<FindingSeverity, BadgeProps["variant"]> = {

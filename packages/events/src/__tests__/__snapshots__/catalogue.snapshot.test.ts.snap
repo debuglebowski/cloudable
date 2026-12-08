@@ -39,6 +39,7 @@ exports[`event type catalogue is append-only 1`] = `
   "device.package_action_completed",
   "device.package_action_failed",
   "device.package_action_requested",
+  "device.posture_changed",
   "device.profile_assigned",
   "device.provisioned",
   "device.provisioning_failed",

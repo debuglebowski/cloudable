@@ -1,5 +1,6 @@
 import type { AgentRelease, AgentUpdateReport } from "./agent-update";
 import type { AptSourceReport } from "./apt-repositories";
+import type { DevicePosture } from "./posture";
 import type {
   InstalledScanTool,
   InstalledScanner,
@@ -325,6 +326,13 @@ export interface AgentReportRequest {
    * baseline, or its baseline failed. Never "none" on the wire; the export says that.
    */
   readonly hardeningBaseline?: string;
+  /**
+   * The device's security posture (`DevicePosture`). Optional and additive: an older agent
+   * never sends it, and an older control plane ignores it, because the report schema drops
+   * keys it does not know. The agent reads it at most every few minutes and sends the last
+   * reading on every report. See `docs/agents.md`, "Posture".
+   */
+  readonly posture?: DevicePosture;
   /** Outcomes for actions collected since the last report. Absent when none ran. */
   readonly actionResults?: readonly PackageActionResult[];
   /**

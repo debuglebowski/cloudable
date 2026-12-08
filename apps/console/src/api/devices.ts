@@ -3,6 +3,7 @@ import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api-client";
 import type {
   ApiErrorBody,
   DeviceCompute,
+  DevicePostureView,
   DevicePowerResponse,
   DevicePowerTransition,
   PackageActionTrigger,
@@ -13,7 +14,13 @@ import type {
 } from "@cloudable/contracts";
 import { useQuery } from "@tanstack/react-query";
 
-export type { DeviceCompute, PackageActionTrigger, PackageEnsureApprovalView, PackageSetting };
+export type {
+  DeviceCompute,
+  DevicePostureView,
+  PackageActionTrigger,
+  PackageEnsureApprovalView,
+  PackageSetting,
+};
 
 export type DeviceState =
   | "provisioning"
@@ -54,6 +61,8 @@ export interface Device {
   archivedAt: string | null;
   /** A stop or start under way. Only the device detail endpoint says; null elsewhere. */
   powerTransition: DevicePowerTransition | null;
+  /** Security posture. Null from a control plane that does not send it. */
+  posture: DevicePostureView | null;
 }
 
 /** Mirrors control-plane's `REPORTING_STALENESS_THRESHOLD_MINUTES`
@@ -186,6 +195,7 @@ interface DeviceSummaryWire {
   lastVerifiedAt: string | null;
   createdAt: string;
   powerTransition?: DevicePowerTransition | null;
+  posture?: DevicePostureView;
 }
 
 function toDevice(wire: DeviceSummaryWire): Device {
@@ -204,6 +214,7 @@ function toDevice(wire: DeviceSummaryWire): Device {
     // because the Devices/Archive pages both read it; derive it from state.
     archivedAt: wire.state.startsWith("archived") ? wire.lastVerifiedAt : null,
     powerTransition: wire.powerTransition ?? null,
+    posture: wire.posture ?? null,
   };
 }
 

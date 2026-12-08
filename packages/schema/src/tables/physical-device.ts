@@ -4,8 +4,8 @@ import { people } from "./person";
 
 /**
  * What only a physical device has: a laptop a person holds. One row per device whose
- * `kind` is `physical`, keyed by the device's id. Nothing writes this table yet; it is
- * here for Mac support. Owner, state and the rest stay on `devices`.
+ * `kind` is `physical`, keyed by the device's id. Here for Mac support. Only the posture
+ * report writes it so far (`model`, `os_version`). Owner, state and the rest stay on `devices`.
  *
  * Cascade on delete for the same reason as `cloud_devices`: the row is part of its device.
  */

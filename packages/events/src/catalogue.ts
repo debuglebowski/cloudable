@@ -147,4 +147,7 @@ export const EVENT_TYPES = [
   "device.enroll_token_revoked",
   "device.credential_issued",
   "device.credential_revoked",
+
+  // --- posture: security facts the agent reports (decision D9) ---
+  "device.posture_changed",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

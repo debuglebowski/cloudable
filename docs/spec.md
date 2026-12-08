@@ -619,6 +619,10 @@ Reads and page views. Successful no-op reconciles. Poll requests. Anything emitt
 
 > ⚠️ **"Devices are reporting" is not a query over the event stream.** It reads `last_verified_at` on the device row, because the absence of an event is not itself an event and a healthy device emits nothing. Checks read current state *or* events; most read events.
 
+> **Posture checks read current state too** (disk encrypted, firewall on, OS patched, automatic updates, SIP and Gatekeeper, screen lock). They ask "is it true now", and the posture on the device row answers that directly. `device.posture_changed` is the history an auditor reads, not the input. "Security updates pending since" is a column for the same reason: the retention sweep must not reset the clock.
+>
+> Why an Azure device passes disk encryption and firewall without its agent: the agent cannot see either. Managed disks are always encrypted below the VM, and the devices subnet's network security group denies all inbound, which is the host firewall's job here (`docs/hardening.md`, `host-firewall`). The control plane adds both when it reads, marked `azure_platform`, and never writes them into what the agent said.
+
 ---
 
 ## 25. Stack

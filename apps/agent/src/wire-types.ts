@@ -14,6 +14,7 @@ export type {
   ConfigState,
   AgentReportRequest,
   AgentReportResponse,
+  DevicePosture,
   WakeMessage,
 } from "@cloudable/contracts";
 

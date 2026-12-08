@@ -28,6 +28,8 @@ import { listInstalledPackages, listManuallyInstalledPackages } from "./installe
 const listUserPackagesCached = cachedUserPackages();
 /** What the npm/pipx/cargo/Nix registries offer, asked for at most hourly, in the background. */
 const availableUserVersions = cachedAvailableUserVersions();
+/** Security posture, read at most every few minutes; pending updates every few hours. */
+const readPosture = cachedPosture(postureCollectorFor(process.platform));
 
 /** The org's nixpkgs snapshot from the poll's `settings.nix`, when one is set. */
 export function nixSnapshotFrom(
@@ -39,6 +41,7 @@ export function nixSnapshotFrom(
   return typeof snapshot === "string" ? snapshot : undefined;
 }
 import { listOpenPorts } from "./open-ports";
+import { cachedPosture, postureCollectorFor } from "./posture/collector";
 import { readAllVolumeUsage } from "./volume-usage";
 import { type ScanManager, createScanManager } from "./vulnerability-scan/scan-manager";
 import { httpDownloader } from "./vulnerability-scan/scanner-install";
@@ -284,6 +287,8 @@ export async function runAgentLoop(
           // The inventory below should show what the actions just did, not a cached
           // answer from before them.
           listUserPackagesCached.invalidate();
+          // A package action can install a pending update, so count them again.
+          readPosture.invalidateUpdates();
         }
 
         // Starts a scan or a scanner install in the background if one is due. Returns at once.
@@ -302,6 +307,7 @@ export async function runAgentLoop(
           runningAccessMethods,
           packageVersions,
           repoVersions,
+          posture,
         ] = await Promise.all([
           listInstalledPackages(),
           listUserPackagesCached(),
@@ -314,6 +320,8 @@ export async function runAgentLoop(
           // What the repository offers for the same set, so the control plane can
           // update an *Ensure latest version* package. Read from existing lists.
           availablePackageVersions(allowedPackages),
+          // Never throws; undefined where this OS has no collector yet.
+          readPosture(),
         ]);
         // One inventory: apt names bare, other managers' packages as `<manager>:<name>`.
         const installedPackages = [...aptPackages, ...[...userPackages.keys()].sort()];
@@ -353,6 +361,8 @@ export async function runAgentLoop(
           configState: { runningAccessMethods },
           // Omitted when there is no stamp. The control plane records that as "no baseline".
           ...(hardeningBaseline ? { hardeningBaseline } : {}),
+          // Facts only. Which of them fail a check, and what to record, is the control plane's call.
+          ...(posture ? { posture } : {}),
           // Every apt source found, and the approved repositories in place. Which sources
           // are allowed is the control plane's call.
           ...(aptSources ? { aptSources } : {}),

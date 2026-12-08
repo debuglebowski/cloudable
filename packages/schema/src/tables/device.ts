@@ -3,6 +3,24 @@ import { orgs } from "./org";
 import { people } from "./person";
 import { profiles } from "./profile";
 
+/** Mirrors `DevicePosture` in `@cloudable/contracts`. */
+export interface StoredDevicePosture {
+  collectedAt: string;
+  platform: "linux" | "darwin";
+  osName: string | null;
+  osVersion: string | null;
+  diskEncrypted: boolean | null;
+  firewallEnabled: boolean | null;
+  pendingUpdates: number | null;
+  pendingSecurityUpdates: number | null;
+  autoUpdatesEnabled: boolean | null;
+  sipEnabled: boolean | null;
+  gatekeeperEnabled: boolean | null;
+  screenLockEnabled: boolean | null;
+  serialNumber: string | null;
+  model: string | null;
+}
+
 /**
  * A governed device: a cloud VM or a laptop. Exactly one owner, always a person, or none
  * during offboarding. Holds what every kind shares. Facts only one kind has live in
@@ -139,6 +157,25 @@ export const devices = pgTable("devices", {
    * compliance check. Null until the agent first reports sources.
    */
   undeclaredAptSources: jsonb("undeclared_apt_sources").$type<string[]>(),
+  /**
+   * The security posture the agent last reported (`DevicePosture` in `@cloudable/contracts`,
+   * mirrored here because this package depends on nothing). Null until an agent that reports
+   * posture checks in. Overwritten each report; changes are recorded as
+   * `device.posture_changed`. Azure's own encryption and network security group are not
+   * stored here: the control plane adds them when it reads (`domain/device/posture.ts`).
+   */
+  posture: jsonb("posture").$type<StoredDevicePosture>(),
+  /** When the control plane last received a posture from this device. */
+  postureReportedAt: timestamp("posture_reported_at", { withTimezone: true }),
+  /**
+   * Since when the device's reports have shown at least one pending security update.
+   * Set by the control plane when the count goes from none to some, cleared when it is zero
+   * again, kept when the agent could not read it. Read by the "OS patched" compliance check.
+   * A column, not a query over events, so it survives the event retention sweep.
+   */
+  securityUpdatesPendingSince: timestamp("security_updates_pending_since", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   legalHold: boolean("legal_hold").notNull().default(false),

@@ -5,6 +5,14 @@ import { devicesReportingCheck } from "./checks/devices-reporting";
 import { elevatedAccessApprovedCheck } from "./checks/elevated-access-approved";
 import { noUnapprovedAptSourcesCheck } from "./checks/no-unapproved-apt-sources";
 import { noUndeclaredSoftwareCheck } from "./checks/no-undeclared-software";
+import {
+  autoUpdatesEnabledCheck,
+  diskEncryptedCheck,
+  firewallEnabledCheck,
+  osPatchedCheck,
+  screenLockEnabledCheck,
+  sipGatekeeperEnabledCheck,
+} from "./checks/posture";
 import { retentionHonouredCheck } from "./checks/retention-honoured";
 import { vulnerabilitiesRemediatedCheck } from "./checks/vulnerabilities-remediated";
 
@@ -18,4 +26,11 @@ export const COMPLIANCE_CHECKS: ComplianceCheck[] = [
   devicesReportingCheck,
   vulnerabilitiesRemediatedCheck,
   noUnapprovedAptSourcesCheck,
+  // Posture (decision D9). See `checks/posture.ts`.
+  diskEncryptedCheck,
+  firewallEnabledCheck,
+  osPatchedCheck,
+  autoUpdatesEnabledCheck,
+  sipGatekeeperEnabledCheck,
+  screenLockEnabledCheck,
 ];

@@ -95,6 +95,7 @@ recorded `org.events_rewritten` for each org. It is the only time a type was ren
 | `device.enroll_token_revoked` | 1 | The owner or an admin cancelled an unused enroll token. |
 | `device.credential_issued` | 1 | The control plane issued a device its own credential in exchange for an enroll token. Carries ids only, never the secret. |
 | `device.credential_revoked` | 1 | A device credential stopped working: the owner or an admin revoked it (`revoked`), or the device enrolled again and got a new one (`replaced`). The device's next attest with it fails. |
+| `device.posture_changed` | 1 | A security fact the agent reports changed: disk encryption, firewall, OS name or version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock, serial or model. `changes` holds each changed field as `from` and `to`; null means the agent could not read it. `initial` marks the device's first posture. |
 
 ## Access
 

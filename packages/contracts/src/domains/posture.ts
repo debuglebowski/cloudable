@@ -1,0 +1,101 @@
+/**
+ * Device posture: the security facts an agent reads on its own device (decision D9).
+ * One shape for every OS, so the same compliance checks work for a cloud VM and a Mac.
+ *
+ * Every field but `collectedAt` and `platform` is nullable. Null means the agent could not
+ * read it, never "off". A Linux agent sends null for the Mac-only fields.
+ *
+ * Read-only. The agent reports what it sees; the control plane stores it, records changes
+ * as events and runs checks on it (invariant 12). Nothing on the device changes because of
+ * it. See `docs/agents.md`, "Posture".
+ */
+
+/** Which OS family filled the posture. Decides which Mac-only checks apply. */
+export type PosturePlatform = "linux" | "darwin";
+
+export interface DevicePosture {
+  /** ISO 8601. When the agent read these facts. Pending updates may be older; see below. */
+  readonly collectedAt: string;
+  readonly platform: PosturePlatform;
+  /** "Ubuntu", "macOS". */
+  readonly osName: string | null;
+  /** "24.04", "15.1.1". */
+  readonly osVersion: string | null;
+  /**
+   * Whether the system disk is encrypted, as the device can see it (FileVault on a Mac).
+   * A Linux agent sends null: Azure platform encryption is invisible from inside the VM.
+   * The control plane fills that in for Azure devices; see `DevicePostureView`.
+   */
+  readonly diskEncrypted: boolean | null;
+  /** A host firewall that blocks inbound traffic is on. */
+  readonly firewallEnabled: boolean | null;
+  /**
+   * OS updates the device knows about and has not installed. Read from the package lists the
+   * OS already keeps, at most every few hours. The agent never refreshes them for this.
+   */
+  readonly pendingUpdates: number | null;
+  /** The part of `pendingUpdates` that are security updates. */
+  readonly pendingSecurityUpdates: number | null;
+  /** The OS installs security updates by itself. */
+  readonly autoUpdatesEnabled: boolean | null;
+  // --- Mac only. A Linux agent sends null. ---
+  /** System Integrity Protection. */
+  readonly sipEnabled: boolean | null;
+  readonly gatekeeperEnabled: boolean | null;
+  /** A password is asked for after sleep or the screen saver. */
+  readonly screenLockEnabled: boolean | null;
+  readonly serialNumber: string | null;
+  readonly model: string | null;
+}
+
+/** The posture fields that hold a boolean. */
+export const POSTURE_BOOLEAN_FIELDS = [
+  "diskEncrypted",
+  "firewallEnabled",
+  "autoUpdatesEnabled",
+  "sipEnabled",
+  "gatekeeperEnabled",
+  "screenLockEnabled",
+] as const;
+
+/** The posture fields that hold a string. Each at most `POSTURE_STRING_MAX` characters. */
+export const POSTURE_STRING_FIELDS = ["osName", "osVersion", "serialNumber", "model"] as const;
+
+/** The posture fields that hold a count. */
+export const POSTURE_COUNT_FIELDS = ["pendingUpdates", "pendingSecurityUpdates"] as const;
+
+export const POSTURE_STRING_MAX = 128;
+/** No device has this many pending updates. A larger count is a misreport. */
+export const POSTURE_COUNT_MAX = 100_000;
+
+/**
+ * Where an effective posture fact came from.
+ * - `agent`: the device's own agent read it.
+ * - `azure_platform`: Azure guarantees it for every Azure device Cloudable builds. Disk
+ *   encryption: managed disks are always encrypted at rest. Firewall: the devices subnet's
+ *   network security group denies all inbound (`docs/hardening.md`, `host-firewall`).
+ */
+export type PostureSource = "agent" | "azure_platform";
+
+export interface PostureFact {
+  readonly value: boolean | null;
+  readonly source: PostureSource | null;
+}
+
+/**
+ * A device's posture as the API and the checks see it: what the agent last reported, plus
+ * the two facts the control plane can fill in from the platform.
+ */
+export interface DevicePostureView {
+  /** The agent's last posture. Null until an agent that reports posture checks in. */
+  readonly reported: DevicePosture | null;
+  /** ISO 8601. When the control plane last received a posture. */
+  readonly reportedAt: string | null;
+  readonly diskEncrypted: PostureFact;
+  readonly firewallEnabled: PostureFact;
+  /**
+   * ISO 8601. Since when the device has had at least one pending security update, as seen in
+   * its reports. Null when it has none, or has never said. The "OS patched" check reads it.
+   */
+  readonly securityUpdatesPendingSince: string | null;
+}

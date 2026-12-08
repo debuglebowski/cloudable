@@ -75,9 +75,9 @@ and `HARDENING_EXCEPTIONS` drift apart.
 | `cron-restriction` | cron and at are restricted to authorized users | The device's user may schedule jobs | Scheduled jobs are an ordinary part of working on one's own device |
 | `default-umask` | Default umask is 027 or stricter | Distro default kept | One person owns each device; a stricter umask breaks files shared with containers and service users |
 | `bootloader-password` | Bootloader password is set | Not set | There is no physical console; serial console access is governed by Azure RBAC |
-| `host-firewall` | A host firewall is active with a default deny policy | No host firewall is configured | No inbound access by design: the devices subnet's network security group denies all inbound, agents poll and tunnels are outbound. A host firewall would also fight Docker's own rules |
+| `host-firewall` | A host firewall is active with a default deny policy | No host firewall is configured | No inbound access by design: the devices subnet's network security group denies all inbound, agents poll and tunnels are outbound. A host firewall would also fight Docker's own rules. The `firewall-enabled` check counts the network security group for an Azure device (source `azure_platform`) |
 | `home-nodev` | `/home` is mounted nodev | `/home`, the persistent data disk, is mounted without `nodev` | Not yet applied to the mount Cloudable writes. Creating a device file needs root, which the owner has through sudo anyway |
-| `automatic-updates` | Updates and patches are installed | The distro's own automatic security updates are left as shipped; Cloudable does not manage patching yet | Patching should follow the operator's remediation deadlines through an operator-triggered action, which does not exist yet |
+| `automatic-updates` | Updates and patches are installed | The distro's own automatic security updates are left as shipped; Cloudable does not manage patching yet | Patching should follow the operator's remediation deadlines through an operator-triggered action, which does not exist yet. The agent reports whether they are on and what is pending; the `auto-updates-enabled` and `os-patched` checks read it |
 
 ## Optional malware protection
 
@@ -142,6 +142,8 @@ vulnerability scan covers them only with scope `os_and_tools` (vulnix, no fixed 
 | Which devices were built with protection | Cloudable records no per-device event for the install. A device created, reimaged or restored after the setting changed was built with it, and the extension write on the VM is in Azure's Activity Log | `cloudable events` for the dates; the Azure portal for the extension |
 | Protection running on a device | Not in Cloudable. The Defender portal for the subscription | Defender portal |
 | Encryption at rest, drift, patch status | Existing columns of the same asset inventory | Same export |
+| Disk encryption, firewall, pending security updates, automatic updates, OS version per device | The device's posture, as its agent last reported it, plus what Azure guarantees. Posture columns of the asset inventory; `device.posture_changed` events for each change. See `docs/agents.md`, "Posture" | `cloudable export asset-inventory`; `cloudable events` |
+| Those facts hold across the fleet | The `disk-encrypted`, `firewall-enabled`, `os-patched` and `auto-updates-enabled` compliance checks | `cloudable export findings`, or the compliance page |
 | Who turned vulnerability scanning on, and when it was scheduled | `org.setting_changed` events for the `security.vulnerabilityScan.*` keys | `cloudable events` |
 | The scanner was installed on a device, and which version | `device.scanner_installed` events (version and previous version) | `cloudable events` |
 | cargo-auditable and vulnix were installed on a device (scope `os_and_tools`) | `device.scanner_installed` events with scanner `cargo-auditable` or `vulnix`; the device's `scan_tools` column holds the current list | `cloudable events` |
@@ -164,7 +166,8 @@ Listed so nobody reads their absence as an oversight.
 - An operator-triggered security update, and "updates due" measured against the operator's
   remediation deadlines. Until it exists, patching is whatever the distro does on its own.
 - A compliance check for malware protection, and Defender health read back into Cloudable.
-- Cloud-device checks: disk encryption, OS version, pending reboot.
+- A pending reboot check. Disk encryption, firewall, OS patches and automatic updates are
+  posture checks now (`docs/compliance.md`, "Checks #9–14").
 - An agent-side audit of the baseline controls, to catch a setting changed after first boot.
   Today the label shows what was applied at provisioning, not what is true now.
 - Per-organisation exceptions, and a choice of protection provider.

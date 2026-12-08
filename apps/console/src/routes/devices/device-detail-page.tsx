@@ -59,6 +59,7 @@ import {
 import { DeviceComputeCard } from "./device-compute-card";
 import { DeviceEnrollmentCard } from "./device-enrollment-card";
 import { DeviceManifestTab } from "./device-manifest-tab";
+import { DevicePostureCard } from "./device-posture-card";
 import { DeviceProfileDialog } from "./device-profile-dialog";
 import { DeviceSessionsTab } from "./device-sessions-tab";
 import {
@@ -522,6 +523,7 @@ export function DeviceDetailPage() {
               </dl>
             </CardContent>
           </Card>
+          {device.posture && <DevicePostureCard posture={device.posture} />}
           {can("restart") && device.cloud && (
             <DeviceComputeCard deviceId={device.id} sizeSku={device.cloud.sizeSku} />
           )}
