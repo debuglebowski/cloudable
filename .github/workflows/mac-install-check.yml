@@ -36,7 +36,6 @@ jobs:
     timeout-minutes: 45
     env:
       DATABASE_URL: postgres://cloudable:cloudable@127.0.0.1:5442/cloudable
-      WORK: ${{ runner.temp }}/mac-install-check
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -49,7 +48,9 @@ jobs:
           brew list postgresql@16 >/dev/null 2>&1 || brew install --quiet postgresql@16
           pg_bin="$(brew --prefix postgresql@16)/bin"
           echo "$pg_bin" >> "$GITHUB_PATH"
-          mkdir -p "$WORK"
+          # Scratch space for the check script (scripts/mac-install-check.sh).
+          mkdir -p "$RUNNER_TEMP/mac-install-check"
+          echo "WORK=$RUNNER_TEMP/mac-install-check" >> "$GITHUB_ENV"
           "$pg_bin/initdb" -U cloudable --auth=trust -D "$RUNNER_TEMP/pgdata" >/dev/null
           "$pg_bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 5442 -k $RUNNER_TEMP" \
             -l "$RUNNER_TEMP/postgres.log" -w start
