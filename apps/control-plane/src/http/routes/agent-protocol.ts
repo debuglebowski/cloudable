@@ -44,7 +44,7 @@ const AttestPayload = Schema.Struct({
   credential: Schema.String,
 });
 
-const AttestSuccess = Schema.Struct({
+export const AttestSuccess = Schema.Struct({
   bearerToken: Schema.String,
   expiresAt: Schema.String,
   orgId: Schema.String,
