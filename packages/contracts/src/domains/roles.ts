@@ -54,6 +54,9 @@ export const canSeeDevice = (
  * - `editManifest`: what packages a device may have is configuration, so admin only.
  * - `enroll`: create or cancel a device's enroll tokens, and revoke its credential. The owner
  *   or an admin (decision D5). Every one is recorded.
+ * - `reportLost`: report a Mac lost, or mark it found again. The owner or an admin. Recorded.
+ *
+ * Not every action applies to every kind of device: see `deviceActionAppliesTo`.
  */
 export type DeviceAction =
   | "connect"
@@ -65,7 +68,8 @@ export type DeviceAction =
   | "resize"
   | "power"
   | "editManifest"
-  | "enroll";
+  | "enroll"
+  | "reportLost";
 
 export const canActOnDevice = (
   subject: RoleSubject,
@@ -85,8 +89,41 @@ export const canActOnDevice = (
     case "resize":
     case "power":
     case "enroll":
+    case "reportLost":
       return isOwner || isAdmin;
     case "editManifest":
       return isAdmin;
+  }
+};
+
+/**
+ * Whether an action makes sense for this kind of device at all. A Mac (`physical`) is not a VM:
+ * it has no power, restart, size, image, snapshots or live access through Cloudable. A cloud
+ * device cannot be lost. The control plane refuses the rest with a 422
+ * (`not_supported_for_physical_device` or `not_supported_for_cloud_device`), and the console
+ * hides them.
+ *
+ * Package requests on a Mac are refused separately, as `read_only_device`: the manifest still
+ * applies to a Mac in Phase 2.
+ */
+export const deviceActionAppliesTo = (
+  action: DeviceAction,
+  kind: "cloud" | "physical",
+): boolean => {
+  switch (action) {
+    case "connect":
+    case "restart":
+    case "upgrade":
+    case "snapshot":
+    case "resize":
+    case "power":
+      return kind === "cloud";
+    case "reportLost":
+      return kind === "physical";
+    case "archive":
+    case "packages":
+    case "editManifest":
+    case "enroll":
+      return true;
   }
 };

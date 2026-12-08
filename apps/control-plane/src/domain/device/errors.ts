@@ -1,3 +1,4 @@
+import { HttpApiSchema } from "@effect/platform";
 import { Schema } from "effect";
 import { ulid } from "ulid";
 
@@ -151,6 +152,44 @@ export class PackageEnsureSettingError extends Schema.TaggedError<PackageEnsureS
     }),
   }),
 }) {}
+
+/**
+ * An action that does not apply to this kind of device (HTTP 422). A Mac has no power, restart,
+ * size, image, snapshots or live access through Cloudable; a cloud device cannot be lost. Not a
+ * 404: the device exists and the caller may see it. The message says so in words. The rule is
+ * `deviceActionAppliesTo` in `@cloudable/contracts`. Declared on every endpoint (`http/api.ts`).
+ */
+export class DeviceKindNotSupportedError extends Schema.TaggedError<DeviceKindNotSupportedError>(
+  "DeviceKindNotSupportedError",
+)(
+  "DeviceKindNotSupportedError",
+  {
+    error: Schema.Struct({
+      code: Schema.Literal("not_supported_for_physical_device", "not_supported_for_cloud_device"),
+      message: Schema.String,
+      requestId: Schema.String,
+    }),
+  },
+  HttpApiSchema.annotations({ status: 422 }),
+) {}
+
+export const physicalDeviceNotSupported = (what: string): DeviceKindNotSupportedError =>
+  new DeviceKindNotSupportedError({
+    error: {
+      code: "not_supported_for_physical_device",
+      message: `This device is a Mac. ${what} works on cloud devices only.`,
+      requestId: ulid(),
+    },
+  });
+
+export const cloudDeviceNotSupported = (what: string): DeviceKindNotSupportedError =>
+  new DeviceKindNotSupportedError({
+    error: {
+      code: "not_supported_for_cloud_device",
+      message: `This is a cloud device. ${what} works on Macs only.`,
+      requestId: ulid(),
+    },
+  });
 
 export const ensureSettingError = (
   problems: ReadonlyArray<{

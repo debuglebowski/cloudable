@@ -26,13 +26,14 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
             .select({
               id: devices.id,
               name: devices.name,
+              kind: devices.kind,
               provider: cloudDevices.provider,
               externalResourceId: cloudDevices.externalResourceId,
             })
             .from(devices)
-            // Cloud devices only: offboarding stops and archives the VM. Laptops will need
-            // their own path when Mac support lands.
-            .innerJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
+            // Every kind. A cloud device is stopped and archived with a final snapshot; a Mac
+            // is archived and its credentials revoked (`offboardPerson.ts`).
+            .leftJoin(cloudDevices, eq(cloudDevices.deviceId, devices.id))
             .where(
               and(
                 eq(devices.ownerPersonId, personId),

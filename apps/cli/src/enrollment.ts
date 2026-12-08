@@ -6,6 +6,7 @@
 // recorded. The plain token is printed once, by `create`, and never listed.
 //
 // `cloudable devices add-mac` adds a Mac (a physical device) and its first enroll token.
+// `cloudable devices report-lost` and `mark-found` record a Mac lost or found again.
 // ---------------------------------------------------------------------------
 import type {
   AddPhysicalDeviceResponse,
@@ -13,6 +14,8 @@ import type {
   DeviceCredentialView,
   DeviceEnrollmentResponse,
   EnrollTokenView,
+  MarkDeviceFoundResponse,
+  ReportDeviceLostResponse,
 } from "@cloudable/contracts";
 import { parseArgs, readSpec, required } from "./args";
 import { authenticatedApiRequest, postJson } from "./http-client";
@@ -153,4 +156,43 @@ export async function runCredentialsRevokeCommand(argv: ReadonlyArray<string>): 
   console.log(`Credential ${revoked.id} is revoked.`);
   console.log("The device's next attest fails. Its current session ends within 15 minutes.");
   console.log("To let it back in, create a new enroll token and run its command on the device.");
+}
+
+export async function runDevicesReportLostCommand(argv: ReadonlyArray<string>): Promise<void> {
+  const args = parseArgs(argv, readSpec());
+  const id = await deviceId(required(args, 0, "a Mac", usageFor("devices report-lost <device>")));
+  const reported = await authenticatedApiRequest<ReportDeviceLostResponse>(
+    `/api/v1/devices/${id}/report-lost`,
+    postJson({}),
+  );
+  if (args.booleans.has("json")) {
+    printJson(reported);
+    return;
+  }
+  const { revoked } = reported;
+  console.log(`${reported.device.name} is reported lost. Recorded.`);
+  console.log(
+    `Revoked: ${revoked.deviceCredentials} device credential(s), ${revoked.enrollTokens}`,
+  );
+  console.log(`unused enroll token(s), ${revoked.certificates} SSH certificate(s).`);
+  console.log(`Ended: ${revoked.sessions} live session(s).`);
+  if (revoked.signIn) {
+    console.log("The owner is signed out everywhere. If that is you, run `cloudable login` again.");
+  }
+}
+
+export async function runDevicesMarkFoundCommand(argv: ReadonlyArray<string>): Promise<void> {
+  const args = parseArgs(argv, readSpec());
+  const id = await deviceId(required(args, 0, "a Mac", usageFor("devices mark-found <device>")));
+  const found = await authenticatedApiRequest<MarkDeviceFoundResponse>(
+    `/api/v1/devices/${id}/mark-found`,
+    postJson({}),
+  );
+  if (args.booleans.has("json")) {
+    printJson(found);
+    return;
+  }
+  console.log(`${found.device.name} is marked found. Recorded.`);
+  console.log("Nothing is restored. To let its agent back in, create a new enroll token:");
+  console.log(`  cloudable devices enroll-tokens create ${found.device.name}`);
 }

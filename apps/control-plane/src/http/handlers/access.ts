@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { config } from "../../config";
 import { Db } from "../../db/layer";
 import { isAdmin } from "../../domain/authz";
+import { physicalDeviceNotSupported } from "../../domain/device/errors";
 import { MODE_ROW_ID, ensureActivation } from "../../idp-roles/activation";
 import { checkModeFence } from "../../idp-roles/mode-fence";
 import { checkStanding, roleEvidenceDeadline } from "../../idp-roles/standing";
@@ -17,6 +18,8 @@ import { TunnelServer } from "../../tunnel/server";
 import { SESSION_TOKEN_KEY_ID } from "../../tunnel/session-token";
 import { Api } from "../api";
 import { CurrentUserTag } from "../middleware/auth";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type AccessErrorBody =
   | { code: "not_found"; message: string }
@@ -317,6 +320,24 @@ export const AccessLive = HttpApiBuilder.group(Api, "access", (handlers) =>
     .handle("mintSession", ({ payload }) =>
       Effect.gen(function* () {
         const currentUser = yield* CurrentUserTag;
+        // A Mac has no tunnel daemon and no live access through Cloudable. Say so, rather than
+        // the not-found the tunnel would answer for a device it cannot reach.
+        // Any malformed id is left to the tunnel's own not-found.
+        const db = yield* Db;
+        const [target] = UUID_PATTERN.test(payload.targetDeviceId)
+          ? yield* Effect.tryPromise(() =>
+              db
+                .select({ kind: devices.kind })
+                .from(devices)
+                .where(
+                  and(eq(devices.id, payload.targetDeviceId), eq(devices.orgId, currentUser.orgId)),
+                )
+                .limit(1),
+            ).pipe(Effect.orDie)
+          : [];
+        if (target?.kind === "physical") {
+          return yield* Effect.fail(physicalDeviceNotSupported("Terminal, files and SSH"));
+        }
         const tunnel = yield* TunnelServer;
         const minted = yield* tunnel.mintSession({
           orgId: currentUser.orgId,

@@ -14,7 +14,7 @@ The toolbox is the `slay` CLI. When you omit the task-id, most `slay` commands a
 
 # Cloudable
 
-Persistent, governed cloud Linux devices. One per person, provisioned from identity, controlled by policy, evidenced for audit. Azure only. MIT.
+Governed devices: persistent cloud Linux devices, one per person, provisioned from identity, and enrolled Macs, which people hold and Cloudable watches read-only. Controlled by policy, evidenced for audit. Cloud is Azure only. MIT.
 
 The buyer answers the auditor. This is not a developer productivity tool.
 

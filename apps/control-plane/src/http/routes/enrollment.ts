@@ -1,6 +1,7 @@
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
 import { InvalidDeviceRequestError } from "../../domain/device/errors";
+import { PhysicalDeviceConflictError } from "../../domain/device/physical-lifecycle";
 import {
   EnrollmentConflictError,
   EnrollmentNotFoundError,
@@ -94,6 +95,33 @@ export const EnrollmentGroup = HttpApiGroup.make("enrollment")
       .addSuccess(deviceCredentialSchema)
       .addError(EnrollmentNotFoundError, { status: 404 })
       .addError(EnrollmentConflictError, { status: 409 }),
+  )
+  .add(
+    // Reports a Mac lost (Mac plan, section 7). The owner or an admin. Revokes the Mac's
+    // credentials and unused enroll tokens, and the owner's sign-in, SSH certificates and live
+    // sessions. Recorded as `device.reported_lost`. A cloud device: 422.
+    HttpApiEndpoint.post("reportLost", "/:id/report-lost")
+      .setPath(deviceIdPath)
+      .addSuccess(
+        Schema.Struct({
+          device: deviceSummarySchema,
+          revoked: Schema.Struct({
+            deviceCredentials: Schema.Number,
+            enrollTokens: Schema.Number,
+            certificates: Schema.Number,
+            sessions: Schema.Number,
+            signIn: Schema.Boolean,
+          }),
+        }),
+      )
+      .addError(PhysicalDeviceConflictError, { status: 409 }),
+  )
+  .add(
+    // Marks a lost Mac found. Restores nothing: it enrolls again with a new enroll token.
+    HttpApiEndpoint.post("markFound", "/:id/mark-found")
+      .setPath(deviceIdPath)
+      .addSuccess(Schema.Struct({ device: deviceSummarySchema }))
+      .addError(PhysicalDeviceConflictError, { status: 409 }),
   )
   .prefix("/api/v1/devices")
   .middleware(CurrentUserAuthentication);

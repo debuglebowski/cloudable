@@ -2,7 +2,8 @@
 // Enrollment through the real entry points (decision D8): a person creates an enroll token
 // over the devices API, a device spends it on `POST /api/v1/agent/attest`, then attests with
 // the credential it got back. Revoking the credential over the API makes the next attest a
-// 401 with `agent.attestation_failed`. A legacy `jt.` join token keeps working throughout.
+// 401 with `agent.attestation_failed`. A legacy `jt.` join token works until the device is
+// issued its first device credential, and is refused from then on (`join_token_superseded`).
 //
 // The same handlers the server runs (`api-live.ts` over `buildAppLive`), called as
 // `Request -> Response`, against the Postgres at DATABASE_URL.
@@ -124,8 +125,17 @@ describe.skipIf(!reachable)("enrollment through POST /attest (requires Postgres)
         .where(and(eq(events.deviceId, deviceId), eq(events.type, "agent.attestation_failed")))
     ).map((e) => e.payload);
 
-  test("token once, then credential; revoke ends it; legacy join token still works", async () => {
+  test("token once, then credential; revoke ends it; legacy join token stops at enrollment", async () => {
     const f = await seed();
+
+    // Before enrollment, a legacy stateless join token attests, as before.
+    const legacy = await Effect.runPromise(
+      joinTokenAttestation.issueCredential({ orgId: f.orgId, deviceId: f.deviceId }),
+    );
+    const beforeEnroll = await attest("join_token", legacy);
+    expect(beforeEnroll.status).toBe(200);
+    expect(beforeEnroll.body.machineId).toBe(f.deviceId);
+    expect(beforeEnroll.body.deviceCredential).toBeUndefined();
 
     // The owner creates a token. The plain token comes back once, with a command.
     const created = await call("POST", `/api/v1/devices/${f.deviceId}/enroll-tokens`, {
@@ -191,14 +201,15 @@ describe.skipIf(!reachable)("enrollment through POST /attest (requires Postgres)
       reason: "credential_revoked",
     });
 
-    // A legacy stateless join token for the same device still attests, as before.
-    const legacy = await Effect.runPromise(
-      joinTokenAttestation.issueCredential({ orgId: f.orgId, deviceId: f.deviceId }),
-    );
+    // The device was issued a credential, so its legacy join token no longer works, even with
+    // that credential revoked: the way back in is a new enroll token. Refused and recorded.
     const viaLegacy = await attest("join_token", legacy);
-    expect(viaLegacy.status).toBe(200);
-    expect(viaLegacy.body.machineId).toBe(f.deviceId);
-    expect(viaLegacy.body.deviceCredential).toBeUndefined();
+    expect(viaLegacy.status).toBe(401);
+    expect(viaLegacy.body.reason).toBe("join_token_superseded");
+    expect(await failures(f.deviceId)).toContainEqual({
+      method: "join_token",
+      reason: "join_token_superseded",
+    });
 
     const attested = (
       await db
@@ -240,6 +251,22 @@ describe.skipIf(!reachable)("enrollment through POST /attest (requires Postgres)
       { bearer: f.owner },
     );
     expect(again.status).toBe(409);
+  });
+
+  test("a join token keeps working for a device that never enrolled", async () => {
+    const f = await seed();
+    const legacy = await Effect.runPromise(
+      joinTokenAttestation.issueCredential({ orgId: f.orgId, deviceId: f.deviceId }),
+    );
+    // An unused enroll token alone changes nothing: no credential was issued yet.
+    const created = await call("POST", `/api/v1/devices/${f.deviceId}/enroll-tokens`, {
+      bearer: f.owner,
+    });
+    expect(created.status).toBe(201);
+    for (let i = 0; i < 2; i++) {
+      const viaLegacy = await attest("join_token", legacy);
+      expect(viaLegacy.status).toBe(200);
+    }
   });
 
   test("garbage on the new methods is a 401 with an unattributed failure, not a crash", async () => {

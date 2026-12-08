@@ -88,6 +88,8 @@ interface Fixture {
   /** An unused enroll token and a working credential, both for device A. */
   enrollTokenA: string;
   credentialA: string;
+  /** A Mac (a physical device) the owner holds. */
+  macA: string;
 }
 
 interface Case {
@@ -250,6 +252,19 @@ const CASES: readonly Case[] = [
     endpoint: "enrollment.revokeCredential",
     method: "POST",
     path: (f) => `/api/v1/devices/${f.deviceA}/credentials/${f.credentialA}/revoke`,
+    allow: OWNER_OR_ADMIN,
+  },
+  // --- a lost Mac (Mac plan, section 7): the owner or an admin ---
+  {
+    endpoint: "enrollment.reportLost",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.macA}/report-lost`,
+    allow: OWNER_OR_ADMIN,
+  },
+  {
+    endpoint: "enrollment.markFound",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.macA}/mark-found`,
     allow: OWNER_OR_ADMIN,
   },
   {
@@ -772,6 +787,20 @@ describe.skipIf(!postgresReachable)(
       };
       const deviceA = await device(ids.owner, "device-a");
       const deviceB = await device(ids.otherMember, "device-b");
+      const [mac] = await db
+        .insert(devices)
+        .values({
+          orgId: org.id,
+          ownerPersonId: ids.owner,
+          name: "mac-a",
+          kind: "physical",
+          state: "running",
+        })
+        .returning();
+      if (!mac) throw new Error("mac insert failed");
+      await db
+        .insert(schema.physicalDevices)
+        .values({ deviceId: mac.id, enrolledByPersonId: ids.owner });
       const [snapshot] = await db
         .insert(snapshots)
         .values({
@@ -890,6 +919,7 @@ describe.skipIf(!postgresReachable)(
         profileA: profile.id,
         enrollTokenA: enrollToken.id,
         credentialA: credential.id,
+        macA: mac.id,
       };
     };
 
@@ -1048,9 +1078,9 @@ describe.skipIf(!postgresReachable)(
 
       test("devices: a member sees only their own; an admin sees all", async () => {
         const f = await seed();
-        expect(ids((await call(f.tokens.owner, "GET", "/api/v1/devices")).body, "items")).toEqual([
-          f.deviceA,
-        ]);
+        expect(
+          ids((await call(f.tokens.owner, "GET", "/api/v1/devices")).body, "items").sort(),
+        ).toEqual([f.deviceA, f.macA].sort());
         expect(
           ids((await call(f.tokens.otherMember, "GET", "/api/v1/devices")).body, "items"),
         ).toEqual([f.deviceB]);
@@ -1059,7 +1089,7 @@ describe.skipIf(!postgresReachable)(
         ).toEqual([]);
         expect(
           ids((await call(f.tokens.admin, "GET", "/api/v1/devices")).body, "items").sort(),
-        ).toEqual([f.deviceA, f.deviceB].sort());
+        ).toEqual([f.deviceA, f.deviceB, f.macA].sort());
       });
 
       test("sessions, certificates, snapshots, approvals: a member sees only their own", async () => {

@@ -1,4 +1,4 @@
-import { devices } from "@cloudable/schema";
+import { devices, physicalDevices } from "@cloudable/schema";
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -24,11 +24,26 @@ export const CHECK_ID = "devices-reporting";
 export const REPORTING_STALENESS_THRESHOLD_MINUTES = 5;
 
 /**
+ * The same threshold for a physical device (a Mac): 7 days.
+ *
+ * A laptop sleeps with its lid closed, travels, and sits switched off over a holiday. Its agent
+ * cannot check in then, and that is normal use, not a gap. Five minutes would flag every closed
+ * laptop. Seven days still catches a Mac whose agent was removed or broke: a week without one
+ * check-in from a laptop in use is worth a look. A constant, not a setting, like the one above.
+ */
+export const PHYSICAL_REPORTING_STALENESS_THRESHOLD_DAYS = 7;
+
+const PHYSICAL_THRESHOLD_MINUTES = PHYSICAL_REPORTING_STALENESS_THRESHOLD_DAYS * 24 * 60;
+
+/**
  * Devices in these states are not expected to report. An archived device no
  * longer runs a control agent. A stopped one was switched off on purpose by its
  * owner or an admin, a recorded action (`device.stopped`), so its silence is
  * expected, not a gap. Once it is started its agent checks in again within a
  * poll or two.
+ *
+ * A Mac reported lost is left out too, the same way: its credentials were revoked on purpose,
+ * a recorded action (`device.reported_lost`), so it cannot report.
  */
 const NOT_EXPECTED_TO_REPORT_STATES = [
   "archived_restorable",
@@ -38,6 +53,21 @@ const NOT_EXPECTED_TO_REPORT_STATES = [
 
 const thresholdCutoff = (now: Date): Date =>
   new Date(now.getTime() - REPORTING_STALENESS_THRESHOLD_MINUTES * 60_000);
+
+const physicalThresholdCutoff = (now: Date): Date =>
+  new Date(now.getTime() - PHYSICAL_THRESHOLD_MINUTES * 60_000);
+
+/** Stale against `cutoff`: reported before but not since, or never reported and due by now. */
+const staleSince = (cutoff: Date) =>
+  or(
+    // Reported before, but has since gone stale.
+    lt(devices.lastVerifiedAt, cutoff),
+    // Never reported at all — only stale once it's been in the fleet long enough that a
+    // first check-in was actually due. Without the `createdAt` guard, every device still in
+    // `provisioning` (lastVerifiedAt is null until the agent's first poll) would fail this
+    // check the instant it's created, before the agent has had any chance to report.
+    and(isNull(devices.lastVerifiedAt), lt(devices.createdAt, cutoff)),
+  );
 
 /** Single-row version of this check's own staleness rule, for callers (like
  * `TunnelServer.mintSession`) that already have one fetched device row in
@@ -72,26 +102,24 @@ export const devicesReportingCheck: ComplianceCheck = {
     Effect.gen(function* () {
       const db = yield* Db;
       const now = new Date();
-      const cutoff = thresholdCutoff(now);
 
       const stale = yield* Effect.promise(() =>
         db
-          .select({ id: devices.id, lastVerifiedAt: devices.lastVerifiedAt })
+          .select({
+            id: devices.id,
+            kind: devices.kind,
+            lastVerifiedAt: devices.lastVerifiedAt,
+          })
           .from(devices)
+          .leftJoin(physicalDevices, eq(physicalDevices.deviceId, devices.id))
           .where(
             and(
               eq(devices.orgId, orgId),
               notInArray(devices.state, [...NOT_EXPECTED_TO_REPORT_STATES]),
+              isNull(physicalDevices.lostAt),
               or(
-                // Reported before, but has since gone stale.
-                lt(devices.lastVerifiedAt, cutoff),
-                // Never reported at all — only stale once it's been in the
-                // fleet long enough that a first check-in was actually due.
-                // Without the `createdAt` guard, every device still in
-                // `provisioning` (lastVerifiedAt is null until the agent's
-                // first poll) would fail this check the instant it's
-                // created, before the agent has had any chance to report.
-                and(isNull(devices.lastVerifiedAt), lt(devices.createdAt, cutoff)),
+                and(eq(devices.kind, "cloud"), staleSince(thresholdCutoff(now))),
+                and(eq(devices.kind, "physical"), staleSince(physicalThresholdCutoff(now))),
               ),
             ),
           ),
@@ -113,7 +141,10 @@ export const devicesReportingCheck: ComplianceCheck = {
           firstSeenAt,
           detail: {
             lastVerifiedAt: device.lastVerifiedAt ? device.lastVerifiedAt.toISOString() : null,
-            thresholdMinutes: REPORTING_STALENESS_THRESHOLD_MINUTES,
+            thresholdMinutes:
+              device.kind === "physical"
+                ? PHYSICAL_THRESHOLD_MINUTES
+                : REPORTING_STALENESS_THRESHOLD_MINUTES,
           },
         });
       }

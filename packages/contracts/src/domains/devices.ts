@@ -64,8 +64,24 @@ export type ManifestScope = "org" | "profile" | "device";
  * `"azure"`'s image is a curated catalog rather than free text. */
 export type DeviceProvider = "azure" | "docker" | "fake";
 
-/** `cloud`: a VM Cloudable provisioned. `physical`: a laptop (not built yet). */
+/** `cloud`: a VM Cloudable provisioned. `physical`: a laptop, a Mac in Phase 1. */
 export type DeviceKind = "cloud" | "physical";
+
+/**
+ * What only a physical device (a Mac) has. Serial, model and OS version come from its agent's
+ * posture report, so they are null until it first reports.
+ */
+export interface PhysicalDeviceFacts {
+  serialNumber: string | null;
+  model: string | null;
+  osVersion: string | null;
+  /** Who added it: the owner or an admin. Null when no person did. */
+  enrolledByPersonId: string | null;
+  /** When its agent first enrolled (its first device credential). Null until then. ISO 8601. */
+  enrolledAt: string | null;
+  /** When it was reported lost. Null while it is not lost. ISO 8601. */
+  lostAt: string | null;
+}
 
 /** What only a cloud device has. */
 export interface CloudDeviceFacts {
@@ -87,6 +103,11 @@ export interface DeviceSummary {
   kind: DeviceKind;
   /** Set when `kind` is `cloud`, else null. */
   cloud: CloudDeviceFacts | null;
+  /**
+   * Set when `kind` is `physical`, else null. Optional and additive: an older control plane
+   * does not send it.
+   */
+  physical?: PhysicalDeviceFacts | null;
   state: DeviceState;
   lastVerifiedAt: string | null; // ISO 8601, null until the agent's first check-in
   createdAt: string; // ISO 8601

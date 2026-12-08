@@ -1,14 +1,19 @@
 import type { AuditActorType } from "@/api/audit";
 import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api-client";
 import type {
+  AddPhysicalDeviceResponse,
   ApiErrorBody,
   DeviceCompute,
   DevicePostureView,
   DevicePowerResponse,
   DevicePowerTransition,
+  MarkDeviceFoundResponse,
   PackageActionTrigger,
   PackageEnsureApprovalView,
   PackageSetting,
+  PhysicalDeviceFacts,
+  ReportDeviceLostResponse,
+  ReportLostRevoked,
   ResizeDeviceRequest,
   ResizeDeviceResponse,
 } from "@cloudable/contracts";
@@ -17,6 +22,8 @@ import { useQuery } from "@tanstack/react-query";
 export type {
   DeviceCompute,
   DevicePostureView,
+  PhysicalDeviceFacts,
+  ReportLostRevoked,
   PackageActionTrigger,
   PackageEnsureApprovalView,
   PackageSetting,
@@ -56,8 +63,11 @@ export interface Device {
   kind: DeviceKind;
   /** Set for a cloud device, null for any other kind. */
   cloud: CloudDeviceFacts | null;
+  /** Set for a physical device (a Mac), null for any other kind. */
+  physical: PhysicalDeviceFacts | null;
   state: DeviceState;
   lastVerifiedAt: string | null;
+  createdAt: string;
   archivedAt: string | null;
   /** A stop or start under way. Only the device detail endpoint says; null elsewhere. */
   powerTransition: DevicePowerTransition | null;
@@ -70,14 +80,23 @@ export interface Device {
  * as the same literal value with this comment instead. */
 const STALE_THRESHOLD_MS = 5 * 60 * 1000;
 
+/** Mirrors control-plane's `PHYSICAL_REPORTING_STALENESS_THRESHOLD_DAYS` (same file). A laptop
+ * sleeps and travels, so a Mac counts as not reporting only after 7 days without a check-in. */
+export const PHYSICAL_STALE_THRESHOLD_DAYS = 7;
+const PHYSICAL_STALE_THRESHOLD_MS = PHYSICAL_STALE_THRESHOLD_DAYS * 24 * 60 * 60 * 1000;
+
 /** `null` means "no agent poll has landed yet" — a normal, non-alarming
  * "not yet verified" state for a brand-new device (see call sites' own
  * fallback text), not staleness, so this only ever returns `true` for a
- * device that reported before and has since gone quiet. */
-export function isDeviceStale(lastVerifiedAt: string | null): boolean {
-  return (
-    lastVerifiedAt != null && Date.now() - new Date(lastVerifiedAt).getTime() > STALE_THRESHOLD_MS
-  );
+ * device that reported before and has since gone quiet. A physical device gets the longer
+ * threshold. */
+export function isDeviceStale(
+  lastVerifiedAt: string | null,
+  kind: DeviceKind = "cloud",
+  now: number = Date.now(),
+): boolean {
+  const threshold = kind === "physical" ? PHYSICAL_STALE_THRESHOLD_MS : STALE_THRESHOLD_MS;
+  return lastVerifiedAt != null && now - new Date(lastVerifiedAt).getTime() > threshold;
 }
 
 export type SettingLevel = "org" | "profile" | "device";
@@ -191,6 +210,7 @@ interface DeviceSummaryWire {
   name: string;
   kind: DeviceKind;
   cloud: CloudDeviceFacts | null;
+  physical?: PhysicalDeviceFacts | null;
   state: DeviceState;
   lastVerifiedAt: string | null;
   createdAt: string;
@@ -207,8 +227,10 @@ function toDevice(wire: DeviceSummaryWire): Device {
     name: wire.name,
     kind: wire.kind,
     cloud: wire.cloud,
+    physical: wire.physical ?? null,
     state: wire.state,
     lastVerifiedAt: wire.lastVerifiedAt,
+    createdAt: wire.createdAt,
     // The real devices table has no archivedAt-on-summary field distinct from
     // `state` — "archived" is the state itself. Kept as a separate field here only
     // because the Devices/Archive pages both read it; derive it from state.
@@ -453,8 +475,9 @@ export async function triggerUpgrade(
 export interface ArchiveDeviceResult {
   deviceId: string;
   state: "archived_restorable";
-  snapshotId: string;
-  retentionExpiresAt: string;
+  /** Null for a Mac: Cloudable never held its data, so archiving it takes no snapshot. */
+  snapshotId: string | null;
+  retentionExpiresAt: string | null;
 }
 
 /**
@@ -572,4 +595,41 @@ export async function resizeDevice(
     }
     throw error;
   }
+}
+
+/**
+ * `POST /api/v1/devices/physical`: add a Mac. A member adds one for themselves (omit the owner);
+ * an admin for anyone. The plain `command` comes back this once.
+ */
+export async function addMac(input: {
+  ownerPersonId?: string | undefined;
+  name?: string;
+}): Promise<{ device: Device; command: string; expiresAt: string }> {
+  const res = await apiPost<AddPhysicalDeviceResponse>("/api/v1/devices/physical", {
+    platform: "darwin",
+    ...(input.ownerPersonId ? { ownerPersonId: input.ownerPersonId } : {}),
+    ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+  });
+  return {
+    device: toDevice(res.device as unknown as DeviceSummaryWire),
+    command: res.command,
+    expiresAt: res.enrollToken.expiresAt,
+  };
+}
+
+/** `POST /api/v1/devices/:id/report-lost`. The owner or an admin. */
+export async function reportDeviceLost(
+  deviceId: string,
+): Promise<{ device: Device; revoked: ReportLostRevoked }> {
+  const res = await apiPost<ReportDeviceLostResponse>(
+    `/api/v1/devices/${deviceId}/report-lost`,
+    {},
+  );
+  return { device: toDevice(res.device as unknown as DeviceSummaryWire), revoked: res.revoked };
+}
+
+/** `POST /api/v1/devices/:id/mark-found`. The owner or an admin. Restores nothing. */
+export async function markDeviceFound(deviceId: string): Promise<Device> {
+  const res = await apiPost<MarkDeviceFoundResponse>(`/api/v1/devices/${deviceId}/mark-found`, {});
+  return toDevice(res.device as unknown as DeviceSummaryWire);
 }

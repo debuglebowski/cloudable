@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ApiError, apiGet, setUnauthorizedHandler } from "./api-client";
+import { ApiError, apiGet, errorWords, setUnauthorizedHandler } from "./api-client";
 
 const mockFetchOnce = (status: number, body: unknown) => {
   globalThis.fetch = (() =>
@@ -73,5 +73,38 @@ describe("api-client 401 handling", () => {
 
     await apiGet("/api/v1/devices");
     expect(fired).toBe(false);
+  });
+});
+
+describe("errorWords", () => {
+  test("a 422 device-kind refusal shows only the control plane's sentence", () => {
+    const err = new ApiError(422, "/api/v1/devices/d1/restart", "POST", {
+      _tag: "DeviceKindNotSupportedError",
+      error: {
+        code: "not_supported_for_physical_device",
+        message: "This device is a Mac. Restart works on cloud devices only.",
+        requestId: "r1",
+      },
+    });
+    expect(errorWords(err)).toBe("This device is a Mac. Restart works on cloud devices only.");
+  });
+
+  test("a role refusal shows its reason", () => {
+    const err = new ApiError(403, "/x", "POST", {
+      _tag: "NotPermittedError",
+      reason: "Only the owner can do that.",
+    });
+    expect(errorWords(err)).toBe("Only the owner can do that.");
+  });
+
+  test("an API error with no words falls back", () => {
+    expect(errorWords(new ApiError(500, "/x", "GET", undefined), "Couldn't load it.")).toBe(
+      "Couldn't load it.",
+    );
+  });
+
+  test("a plain error keeps its message, anything else falls back", () => {
+    expect(errorWords(new Error("Network down"))).toBe("Network down");
+    expect(errorWords("nope")).toBe("Something went wrong.");
   });
 });

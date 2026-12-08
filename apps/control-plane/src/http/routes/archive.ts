@@ -39,11 +39,13 @@ const ArchiveDevicePayload = Schema.Struct({
   approvalId: Schema.optional(Schema.String),
 });
 
+// `snapshotId` and `retentionExpiresAt` are null for a Mac: Cloudable never held its data, so
+// archiving one takes no snapshot. Always strings for a cloud device.
 const ArchiveDeviceSuccess = Schema.Struct({
   deviceId: Schema.String,
   state: Schema.Literal("archived_restorable"),
-  snapshotId: Schema.String,
-  retentionExpiresAt: Schema.String,
+  snapshotId: Schema.NullOr(Schema.String),
+  retentionExpiresAt: Schema.NullOr(Schema.String),
 });
 
 // `requestedByPersonId` is gone from the wire — derived from

@@ -153,4 +153,9 @@ export const EVENT_TYPES = [
 
   // --- physical devices: a Mac a person holds (Mac plan, section 2) ---
   "device.physical_created",
+
+  // --- physical devices: lost and found, archived (Mac plan, section 7) ---
+  "device.reported_lost",
+  "device.marked_found",
+  "device.physical_archived",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

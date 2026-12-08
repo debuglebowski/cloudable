@@ -1,26 +1,33 @@
-import { type DeviceAction, canActOnDevice, canAdminister } from "@cloudable/contracts";
+import { type DeviceAction, canAdminister } from "@cloudable/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import {
+  CalendarPlus,
   Clock,
   Cloud,
   Cpu,
   Disc,
   FolderSearch,
+  Hash,
   History,
+  KeyRound,
+  Laptop,
   Layers,
   Lock,
   LockOpen,
   type LucideIcon,
   MapPin,
+  TriangleAlert,
   User,
+  UserPlus,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { type ArchivedSnapshot, useDeviceSnapshots } from "@/api/archive";
 import { SEVERITY_VARIANT, daysOpen, useComplianceChecks } from "@/api/audit";
-import { devicesKeys, getDevice, isDeviceStale, setDevicePower } from "@/api/devices";
+import { type Device, devicesKeys, getDevice, isDeviceStale, setDevicePower } from "@/api/devices";
+import type { DirectoryPerson } from "@/api/people-directory";
 import { listPeople as listPeopleDirectory } from "@/api/people-directory";
 import { useProfile } from "@/api/profiles";
 import { ControlStatus } from "@/components/control-status";
@@ -42,6 +49,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { errorWords } from "@/lib/api-client";
 import { useRoleSubject } from "@/lib/role";
 import { LegalHoldDialog } from "@/routes/archive/legal-hold-dialog";
 import { RestoreDialog } from "@/routes/archive/restore-dialog";
@@ -58,16 +66,23 @@ import {
 } from "./device-activity-tab";
 import { DeviceComputeCard } from "./device-compute-card";
 import { DeviceEnrollmentCard } from "./device-enrollment-card";
+import {
+  DEVICE_KIND_LABEL,
+  type DeviceDetailTab,
+  canDo,
+  canMarkFound,
+  canReportLost,
+  deviceStateLabel,
+  isLost,
+  visibleDetailTabs,
+} from "./device-kind";
 import { DeviceManifestTab } from "./device-manifest-tab";
 import { DevicePostureCard } from "./device-posture-card";
 import { DeviceProfileDialog } from "./device-profile-dialog";
 import { DeviceSessionsTab } from "./device-sessions-tab";
-import {
-  ARCHIVED_DEVICE_STATES,
-  DEVICE_STATE_BADGE_VARIANT,
-  DEVICE_STATE_LABEL,
-} from "./device-state";
+import { ARCHIVED_DEVICE_STATES, DEVICE_STATE_BADGE_VARIANT } from "./device-state";
 import { DeviceVulnerabilitiesTab } from "./device-vulnerabilities-tab";
+import { MarkFoundDialog, ReportLostDialog } from "./lost-mac-dialogs";
 import { ResizeDeviceDialog } from "./resize-device-dialog";
 import { RestartDeviceDialog } from "./restart-device-dialog";
 import { StopDeviceDialog } from "./stop-device-dialog";
@@ -108,14 +123,91 @@ function PropertyRow({
   );
 }
 
-type DetailTab =
-  | "properties"
-  | "manifest"
-  | "compliance"
-  | "vulnerabilities"
-  | "sessions"
-  | "snapshots"
-  | "activity";
+type DetailTab = DeviceDetailTab;
+
+const TAB_LABEL: Record<DetailTab, string> = {
+  properties: "Properties",
+  manifest: "Manifest",
+  compliance: "Compliance",
+  vulnerabilities: "Vulnerabilities",
+  sessions: "Sessions",
+  snapshots: "Snapshots",
+  activity: "Activity",
+};
+
+function formatDateTime(iso: string | null | undefined): string {
+  return iso
+    ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    : "—";
+}
+
+/** "Not reporting" next to a last check-in, on the threshold for this kind of device. */
+function LastVerified({ device }: { device: Device }) {
+  if (!device.lastVerifiedAt) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {device.kind === "physical" ? "no check-in yet" : "not yet verified"}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {/* Same single-timestamp simplification as the list page — see its comment. */}
+      <Freshness occurredAt={device.lastVerifiedAt} recordedAt={device.lastVerifiedAt} />
+      {isDeviceStale(device.lastVerifiedAt, device.kind) && (
+        <Badge variant="stale">Not reporting</Badge>
+      )}
+    </span>
+  );
+}
+
+/**
+ * What Cloudable knows about a Mac: what the agent reported, who added it and when. Nothing
+ * here comes from a cloud provider. Facts stay empty until the agent first checks in.
+ */
+function MacIdentityRows({
+  device,
+  people,
+}: {
+  device: Device;
+  people: DirectoryPerson[] | undefined;
+}) {
+  const facts = device.physical;
+  const addedBy = facts?.enrolledByPersonId
+    ? (people?.find((person) => person.id === facts.enrolledByPersonId)?.email ??
+      facts.enrolledByPersonId)
+    : "—";
+  const reported = (value: string | null | undefined) =>
+    value ?? <span className="text-xs text-muted-foreground">not reported yet</span>;
+  return (
+    <>
+      <PropertyRow icon={Hash} label="Serial number" value={reported(facts?.serialNumber)} />
+      <PropertyRow icon={Laptop} label="Model" value={reported(facts?.model)} />
+      <PropertyRow icon={Disc} label="macOS version" value={reported(facts?.osVersion)} />
+      <PropertyRow icon={UserPlus} label="Added by" value={addedBy} />
+      <PropertyRow icon={CalendarPlus} label="Added on" value={formatDateTime(device.createdAt)} />
+      <PropertyRow
+        icon={KeyRound}
+        label="Agent enrolled"
+        value={
+          facts?.enrolledAt ? (
+            formatDateTime(facts.enrolledAt)
+          ) : (
+            <span className="text-xs text-muted-foreground">not yet</span>
+          )
+        }
+      />
+      <PropertyRow icon={Clock} label="Last check-in" value={<LastVerified device={device} />} />
+      {facts?.lostAt && (
+        <PropertyRow
+          icon={TriangleAlert}
+          label="Lost since"
+          value={<span className="text-destructive">{formatDateTime(facts.lostAt)}</span>}
+        />
+      )}
+    </>
+  );
+}
 
 // Stable (non-index) keys for the seven-check loading skeleton — this app's v1 checks
 // never reorder, but a plain array index survives biome's own line-wrapping less reliably
@@ -167,17 +259,16 @@ export function DeviceDetailPage() {
       void queryClient.invalidateQueries({ queryKey: devicesKeys.lists() });
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : "The device could not be started.");
+      toast.error(errorWords(error, "The device could not be started."));
     },
   });
   // What this person may do here (see `@cloudable/contracts` roles.ts). The control plane
   // decides for real; this only hides what would be refused.
   const subject = useRoleSubject();
   const isAdmin = subject !== undefined && canAdminister(subject);
-  const can = (action: DeviceAction) =>
-    subject !== undefined &&
-    deviceQuery.data !== undefined &&
-    canActOnDevice(subject, deviceQuery.data, action);
+  // Also hides what does not apply to this kind of device: a Mac has no power, restart,
+  // resize, upgrade, snapshots or live access (`deviceActionAppliesTo`).
+  const can = (action: DeviceAction) => canDo(subject, deviceQuery.data, action);
   // Same query key `add-device-dialog.tsx` already uses for this exact directory lookup —
   // shares its cache entry rather than fetching the same list twice under two keys.
   const peopleQuery = useQuery({
@@ -208,6 +299,8 @@ export function DeviceDetailPage() {
   const profileQuery = useProfile(deviceQuery.data?.profileId);
   const [restartOpen, setRestartOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
+  const [reportLostOpen, setReportLostOpen] = useState(false);
+  const [markFoundOpen, setMarkFoundOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DetailTab>("properties");
   // Lives here, not inside the tab, because its two halves render on either side
   // of the Tabs boundary. `enabled` keeps the fetch lazy: the toolbar is mounted
@@ -227,6 +320,8 @@ export function DeviceDetailPage() {
   }
 
   const device = deviceQuery.data;
+  const isMac = device.kind === "physical";
+  const tabs = visibleDetailTabs(device.kind, isAdmin);
   // Owner is required at creation — a device has exactly one owner, always a
   // person — but never shown again after that — not `activePeople`-filtered like the create
   // dialog's picker, since a device's *existing* owner isn't re-validated as still active here.
@@ -261,9 +356,14 @@ export function DeviceDetailPage() {
       </div>
       <div className="flex items-center gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <OsIcon image={device.cloud?.image ?? ""} className="size-4" />
+          {isMac ? (
+            <Laptop className="size-4" aria-hidden="true" />
+          ) : (
+            <OsIcon image={device.cloud?.image ?? ""} className="size-4" />
+          )}
         </span>
         <h1 className="text-xl font-semibold">{device.name}</h1>
+        <Badge variant="outline">{DEVICE_KIND_LABEL[device.kind]}</Badge>
         <Badge
           variant={transition ? "secondary" : DEVICE_STATE_BADGE_VARIANT[device.state]}
           dot={stopped || transition !== null}
@@ -272,8 +372,9 @@ export function DeviceDetailPage() {
             ? "Stopping…"
             : transition === "starting"
               ? "Starting…"
-              : DEVICE_STATE_LABEL[device.state]}
+              : deviceStateLabel(device.state, device.kind)}
         </Badge>
+        {isLost(device) && <Badge variant="destructive">Lost</Badge>}
         <div className="ml-auto flex items-center gap-2">
           {can("connect") && (
             <Button
@@ -366,6 +467,17 @@ export function DeviceDetailPage() {
               Upgrade
             </Button>
           )}
+          {/* Report lost and Mark found: a Mac only, the owner or an admin. */}
+          {subject && canReportLost(subject, device) && (
+            <Button variant="outline" size="sm" onClick={() => setReportLostOpen(true)}>
+              Report lost
+            </Button>
+          )}
+          {subject && canMarkFound(subject, device) && (
+            <Button variant="outline" size="sm" onClick={() => setMarkFoundOpen(true)}>
+              Mark found
+            </Button>
+          )}
           {can("archive") && (
             <Button
               variant="outline"
@@ -413,13 +525,11 @@ export function DeviceDetailPage() {
             active tab may fill this slot, and only Activity does today. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
-            <TabsTrigger value="properties">Properties</TabsTrigger>
-            <TabsTrigger value="manifest">Manifest</TabsTrigger>
-            {isAdmin && <TabsTrigger value="compliance">Compliance</TabsTrigger>}
-            <TabsTrigger value="vulnerabilities">Vulnerabilities</TabsTrigger>
-            <TabsTrigger value="sessions">Sessions</TabsTrigger>
-            <TabsTrigger value="snapshots">Snapshots</TabsTrigger>
-            {isAdmin && <TabsTrigger value="activity">Activity</TabsTrigger>}
+            {tabs.map((tab) => (
+              <TabsTrigger key={tab} value={tab}>
+                {TAB_LABEL[tab]}
+              </TabsTrigger>
+            ))}
           </TabsList>
           {activeTab === "activity" && <DeviceActivityToolbar state={activity} />}
         </div>
@@ -443,44 +553,47 @@ export function DeviceDetailPage() {
                     )
                   }
                 />
-                <PropertyRow
-                  icon={Layers}
-                  label="Profile"
-                  value={
-                    <span className="flex items-center gap-2">
-                      {device.profileId ? (
-                        isAdmin ? (
-                          <Link
-                            to="/profiles/$profileId"
-                            params={{ profileId: device.profileId }}
-                            className="text-primary hover:underline"
-                          >
-                            {profileQuery.data?.name ?? "…"}
-                          </Link>
+                {isMac && <MacIdentityRows device={device} people={peopleQuery.data} />}
+                {!isMac && (
+                  <PropertyRow
+                    icon={Layers}
+                    label="Profile"
+                    value={
+                      <span className="flex items-center gap-2">
+                        {device.profileId ? (
+                          isAdmin ? (
+                            <Link
+                              to="/profiles/$profileId"
+                              params={{ profileId: device.profileId }}
+                              className="text-primary hover:underline"
+                            >
+                              {profileQuery.data?.name ?? "…"}
+                            </Link>
+                          ) : (
+                            (profileQuery.data?.name ?? "…")
+                          )
                         ) : (
-                          (profileQuery.data?.name ?? "…")
-                        )
-                      ) : (
-                        <span className="text-muted-foreground">None</span>
-                      )}
-                      {profileQuery.data?.baseProfileName && (
-                        <span className="text-xs text-muted-foreground">
-                          extends {profileQuery.data.baseProfileName}
-                        </span>
-                      )}
-                      {isAdmin && !ARCHIVED_DEVICE_STATES.has(device.state) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 px-2 text-xs"
-                          onClick={() => setProfileOpen(true)}
-                        >
-                          Change
-                        </Button>
-                      )}
-                    </span>
-                  }
-                />
+                          <span className="text-muted-foreground">None</span>
+                        )}
+                        {profileQuery.data?.baseProfileName && (
+                          <span className="text-xs text-muted-foreground">
+                            extends {profileQuery.data.baseProfileName}
+                          </span>
+                        )}
+                        {isAdmin && !ARCHIVED_DEVICE_STATES.has(device.state) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-xs"
+                            onClick={() => setProfileOpen(true)}
+                          >
+                            Change
+                          </Button>
+                        )}
+                      </span>
+                    }
+                  />
+                )}
                 {device.cloud && (
                   <>
                     <PropertyRow icon={Cloud} label="Provider" value={device.cloud.provider} />
@@ -500,26 +613,13 @@ export function DeviceDetailPage() {
                     />
                   </>
                 )}
-                <PropertyRow
-                  icon={Clock}
-                  label="Last verified"
-                  value={
-                    device.lastVerifiedAt ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        {/* Same single-timestamp simplification as the list page — see its comment. */}
-                        <Freshness
-                          occurredAt={device.lastVerifiedAt}
-                          recordedAt={device.lastVerifiedAt}
-                        />
-                        {isDeviceStale(device.lastVerifiedAt) && (
-                          <Badge variant="stale">Not reporting</Badge>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">not yet verified</span>
-                    )
-                  }
-                />
+                {!isMac && (
+                  <PropertyRow
+                    icon={Clock}
+                    label="Last verified"
+                    value={<LastVerified device={device} />}
+                  />
+                )}
               </dl>
             </CardContent>
           </Card>
@@ -537,14 +637,16 @@ export function DeviceDetailPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="manifest">
-          <DeviceManifestTab
-            deviceId={deviceId}
-            profileId={device.profileId}
-            canEditManifest={can("editManifest")}
-            canRequestActions={can("packages")}
-          />
-        </TabsContent>
+        {tabs.includes("manifest") && (
+          <TabsContent value="manifest">
+            <DeviceManifestTab
+              deviceId={deviceId}
+              profileId={device.profileId}
+              canEditManifest={can("editManifest")}
+              canRequestActions={can("packages")}
+            />
+          </TabsContent>
+        )}
 
         <TabsContent value="compliance">
           <Card>
@@ -608,139 +710,164 @@ export function DeviceDetailPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="snapshots">
-          <Card>
-            <CardContent className="p-0">
-              {snapshotsQuery.isPending ||
-              snapshotsQuery.isError ||
-              (snapshotsQuery.data?.length ?? 0) > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Trigger</TableHead>
-                      <TableHead>
-                        <span className="flex items-center gap-1.5">
-                          <TableHeaderIcon icon={Clock} />
-                          Created
-                        </span>
-                      </TableHead>
-                      <TableHead>Retention</TableHead>
-                      <TableHead>Size</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {snapshotsQuery.isPending &&
-                      Array.from({ length: 2 }, (_, i) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: fixed-count skeleton placeholder rows, never reordered.
-                        <TableRow key={i}>
-                          <TableCell colSpan={5}>
-                            <Skeleton className="h-4 w-full" />
+        {tabs.includes("snapshots") && (
+          <TabsContent value="snapshots">
+            <Card>
+              <CardContent className="p-0">
+                {snapshotsQuery.isPending ||
+                snapshotsQuery.isError ||
+                (snapshotsQuery.data?.length ?? 0) > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Trigger</TableHead>
+                        <TableHead>
+                          <span className="flex items-center gap-1.5">
+                            <TableHeaderIcon icon={Clock} />
+                            Created
+                          </span>
+                        </TableHead>
+                        <TableHead>Retention</TableHead>
+                        <TableHead>Size</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {snapshotsQuery.isPending &&
+                        Array.from({ length: 2 }, (_, i) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-count skeleton placeholder rows, never reordered.
+                          <TableRow key={i}>
+                            <TableCell colSpan={5}>
+                              <Skeleton className="h-4 w-full" />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      {snapshotsQuery.isError && (
+                        <TableRow>
+                          <TableCell colSpan={5} className="text-center text-destructive">
+                            Failed to load snapshots.
                           </TableCell>
                         </TableRow>
-                      ))}
-                    {snapshotsQuery.isError && (
-                      <TableRow>
-                        <TableCell colSpan={5} className="text-center text-destructive">
-                          Failed to load snapshots.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                    {snapshotsQuery.data?.map((snapshot) => (
-                      <TableRow key={snapshot.id}>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {SNAPSHOT_TRIGGER_LABEL[snapshot.trigger]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {formatDate(snapshot.createdAt)}
-                        </TableCell>
-                        <TableCell>
-                          <RetentionStatus snapshot={snapshot} />
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {formatSnapshotSize(snapshot)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            {/* This tab is the only place manual and upgrade snapshots
+                      )}
+                      {snapshotsQuery.data?.map((snapshot) => (
+                        <TableRow key={snapshot.id}>
+                          <TableCell>
+                            <Badge variant="outline">
+                              {SNAPSHOT_TRIGGER_LABEL[snapshot.trigger]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {formatDate(snapshot.createdAt)}
+                          </TableCell>
+                          <TableCell>
+                            <RetentionStatus snapshot={snapshot} />
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {formatSnapshotSize(snapshot)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              {/* This tab is the only place manual and upgrade snapshots
                                 are listed — the Archive page shows one archive-trigger
                                 snapshot per archived device — so without this button a
                                 snapshot someone took on purpose could not be opened from
                                 the console at all. Greyed WITH the reason rather than
                                 hidden, the rule `sub-state.ts` states. */}
-                            {can("connect") && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={snapshot.subState !== "restorable" || inspectPending}
-                                title={snapshot.restoreUnavailableReason ?? undefined}
-                                onClick={() => inspect(snapshot.id)}
-                              >
-                                <FolderSearch />
-                                Browse files
-                              </Button>
-                            )}
-                            {/* Icon-only to keep three controls in one cell; the label is
+                              {can("connect") && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={snapshot.subState !== "restorable" || inspectPending}
+                                  title={snapshot.restoreUnavailableReason ?? undefined}
+                                  onClick={() => inspect(snapshot.id)}
+                                >
+                                  <FolderSearch />
+                                  Browse files
+                                </Button>
+                              )}
+                              {/* Icon-only to keep three controls in one cell; the label is
                                 on aria-label, and RetentionStatus already renders "Legal
                                 hold" in the Retention column when one is on, so the state
                                 is readable without opening anything. */}
-                            {isAdmin && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={
-                                  snapshot.legalHold ? "Clear legal hold" : "Place legal hold"
-                                }
-                                onClick={() => setLegalHoldTarget(snapshot)}
-                              >
-                                {snapshot.legalHold ? <LockOpen /> : <Lock />}
-                              </Button>
-                            )}
-                            {snapshot.subState !== "restorable" ? (
-                              <span
-                                className="text-xs text-muted-foreground"
-                                title={snapshot.restoreUnavailableReason ?? undefined}
-                              >
-                                {SNAPSHOT_UNAVAILABLE_LABEL[snapshot.subState]}
-                              </span>
-                            ) : can("snapshot") ? (
-                              <RestoreDialog snapshot={snapshot} />
-                            ) : null}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <EmptyState
-                  icon={History}
-                  title="No snapshots yet"
-                  description="Archiving, upgrading, or manually snapshotting this device will list them here."
-                />
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                              {isAdmin && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={
+                                    snapshot.legalHold ? "Clear legal hold" : "Place legal hold"
+                                  }
+                                  onClick={() => setLegalHoldTarget(snapshot)}
+                                >
+                                  {snapshot.legalHold ? <LockOpen /> : <Lock />}
+                                </Button>
+                              )}
+                              {snapshot.subState !== "restorable" ? (
+                                <span
+                                  className="text-xs text-muted-foreground"
+                                  title={snapshot.restoreUnavailableReason ?? undefined}
+                                >
+                                  {SNAPSHOT_UNAVAILABLE_LABEL[snapshot.subState]}
+                                </span>
+                              ) : can("snapshot") ? (
+                                <RestoreDialog snapshot={snapshot} />
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <EmptyState
+                    icon={History}
+                    title="No snapshots yet"
+                    description="Archiving, upgrading, or manually snapshotting this device will list them here."
+                  />
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
 
-        <TabsContent value="vulnerabilities">
-          <DeviceVulnerabilitiesTab deviceId={deviceId} />
-        </TabsContent>
+        {tabs.includes("vulnerabilities") && (
+          <TabsContent value="vulnerabilities">
+            <DeviceVulnerabilitiesTab deviceId={deviceId} />
+          </TabsContent>
+        )}
 
-        <TabsContent value="sessions">
-          <DeviceSessionsTab deviceId={deviceId} />
-        </TabsContent>
+        {tabs.includes("sessions") && (
+          <TabsContent value="sessions">
+            <DeviceSessionsTab deviceId={deviceId} />
+          </TabsContent>
+        )}
 
         <TabsContent value="activity">
           <DeviceActivityPanel state={activity} />
         </TabsContent>
       </Tabs>
-      <UpgradeDeviceDialog device={device} open={upgradeOpen} onOpenChange={setUpgradeOpen} />{" "}
-      <ConnectTerminalDialog device={device} open={connectOpen} onOpenChange={setConnectOpen} />
-      <BrowseFilesDialog device={device} open={filesOpen} onOpenChange={setFilesOpen} />
-      <RestartDeviceDialog device={device} open={restartOpen} onOpenChange={setRestartOpen} />
+      {can("upgrade") && (
+        <UpgradeDeviceDialog device={device} open={upgradeOpen} onOpenChange={setUpgradeOpen} />
+      )}
+      {can("connect") && (
+        <>
+          <ConnectTerminalDialog device={device} open={connectOpen} onOpenChange={setConnectOpen} />
+          <BrowseFilesDialog device={device} open={filesOpen} onOpenChange={setFilesOpen} />
+        </>
+      )}
+      {can("restart") && (
+        <RestartDeviceDialog device={device} open={restartOpen} onOpenChange={setRestartOpen} />
+      )}
+      {isMac && subject && (
+        <>
+          <ReportLostDialog
+            device={device}
+            isOwner={device.ownerPersonId === subject.personId}
+            open={reportLostOpen}
+            onOpenChange={setReportLostOpen}
+          />
+          <MarkFoundDialog device={device} open={markFoundOpen} onOpenChange={setMarkFoundOpen} />
+        </>
+      )}
       {can("power") && (
         <StopDeviceDialog device={device} open={stopOpen} onOpenChange={setStopOpen} />
       )}
@@ -752,12 +879,14 @@ export function DeviceDetailPage() {
           device={{ id: device.id, sizeSku: device.cloud.sizeSku, image: device.cloud.image }}
         />
       )}
-      <DeviceProfileDialog
-        open={profileOpen}
-        onOpenChange={setProfileOpen}
-        deviceId={device.id}
-        currentProfileId={device.profileId}
-      />
+      {!isMac && (
+        <DeviceProfileDialog
+          open={profileOpen}
+          onOpenChange={setProfileOpen}
+          deviceId={device.id}
+          currentProfileId={device.profileId}
+        />
+      )}
       <LegalHoldDialog
         snapshot={legalHoldTarget}
         onOpenChange={(open) => {

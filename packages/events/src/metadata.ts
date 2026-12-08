@@ -315,6 +315,21 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
     description:
       "The owner or an admin added a physical device (a Mac) for a person. It has a name and a platform, and waits in provisioning until its agent first checks in. The cloud counterpart is `device.created`.",
   },
+  "device.reported_lost": {
+    tier: 1,
+    description:
+      "The owner or an admin reported a physical device (a Mac) lost. The device's credentials and unused enroll tokens, and the owner's sign-in, SSH certificates and live sessions, were revoked in the same change. Carries the counts; each revocation is also recorded as its own event.",
+  },
+  "device.marked_found": {
+    tier: 1,
+    description:
+      "The owner or an admin marked a lost physical device found. Nothing is restored: its credentials stay revoked, and it enrolls again only with a new enroll token.",
+  },
+  "device.physical_archived": {
+    tier: 1,
+    description:
+      "A physical device (a Mac) was archived, by its owner or by offboarding its owner. Its credentials and unused enroll tokens were revoked. The record stays. The cloud counterpart is `device.archived`.",
+  },
 
   // --- access --- (certificates, denials, and elevation are always
   // audited at tier 1; routine session start/end is tier 2)

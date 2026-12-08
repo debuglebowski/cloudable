@@ -75,7 +75,9 @@ is spent. Creating a token is recorded as `device.enroll_token_created`.
 
 Rejection reasons: `malformed_credential`, `unknown_token`, `token_used`, `token_revoked`,
 `token_expired`, `device_archived`, `unknown_credential`, `credential_revoked`,
-`credential_replaced`. Any reason with a matching row is attributed to that row's org and device.
+`credential_replaced`, `device_lost` (a Mac reported lost, `docs/lifecycle.md`), and
+`join_token_superseded` (see "Legacy join tokens"). Any reason with a matching row is attributed
+to that row's org and device.
 
 **The agent picks its secret in this order** (`apps/agent/src/device-credential.ts`):
 
@@ -100,6 +102,12 @@ HMAC-signed string, `jt.<base64url payload>.<base64url signature>`, verified wit
 the old wire key, kept so tokens held by deployed devices still verify. A leaked join token
 cannot be revoked on its own: only rotating `JOIN_TOKEN_SECRET` kills it, for every device at
 once. That is why new devices enroll instead.
+
+**Once a device has enrolled, its join token stops working.** If the device has any device
+credential, live or revoked, a join token for it is refused at attest with
+`join_token_superseded` and `agent.attestation_failed`. So revoking an enrolled device's
+credential cannot be undone by its old join token. A device that never enrolled keeps using its
+join token. The verifier itself is unchanged; the check runs in the attest handler.
 
 Unit 4 adds Azure managed identity — a token from IMDS, verified against
 the published key set — as a **second** `AttestationMethod` implementation
@@ -688,7 +696,7 @@ The control plane treats the Mac the same way (`devices.kind = 'physical'`):
 The owner adds a Mac for themselves, or an admin adds one for any active person in the org
 (decision D5). One person can have several Macs; the one-device rule is for cloud devices.
 
-- Console: step 5. API: `POST /api/v1/devices/physical` with `{ "platform": "darwin" }`, and
+- Console: "Add a Mac" on the devices page. API: `POST /api/v1/devices/physical` with `{ "platform": "darwin" }`, and
   optionally `ownerPersonId` and `name`. CLI: `cloudable devices add-mac [--owner <email|id>]
   [--name <name>]`.
 - One transaction writes the device (kind `physical`, state `provisioning`), its
@@ -704,8 +712,9 @@ The owner adds a Mac for themselves, or an admin adds one for any active person 
   (`device.enroll_token_used`, `device.credential_issued`). Its first check-in moves the device
   to `running` (`device.first_seen`). Its first posture fills `serial_number`, `model` and
   `os_version` in `physical_devices`. No `device.enrolled` event: those three cover it.
-- A lost or wiped Mac: create a new enroll token for the same device
-  (`cloudable devices enroll-tokens create`), which prints the Mac command again.
+- A wiped Mac: create a new enroll token for the same device
+  (`cloudable devices enroll-tokens create`), which prints the Mac command again. A lost Mac is
+  reported lost first, and needs marking found before it gets a new token.
 
 ### The install script
 
@@ -769,8 +778,10 @@ sudo rm -f /var/log/cloudable-agent.log
 ```
 
 That stops reporting. The device stays in Cloudable, and the "devices reporting" check flags it
-once it is quiet. Revoke its credential (`cloudable devices credentials revoke`) so a copy of
-`/etc/cloudable` cannot report as it. Archiving and offboarding a Mac are step 5.
+after 7 days. To take it out of service, archive it (`cloudable devices archive`): that revokes
+its credential, so a copy of `/etc/cloudable` cannot report as it, and the check stops counting
+it. A Mac that is gone, not retired, is reported lost instead. See `docs/lifecycle.md`, "A Mac:
+lost, found, archived".
 
 ## Automatic control-agent updates
 

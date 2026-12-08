@@ -1,5 +1,12 @@
 import type { PackageSetting } from "@cloudable/contracts";
-import { chainProfileIds, cloudDevices, devicePackages, devices, people } from "@cloudable/schema";
+import {
+  chainProfileIds,
+  cloudDevices,
+  devicePackages,
+  devices,
+  people,
+  physicalDevices,
+} from "@cloudable/schema";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { ulid } from "ulid";
@@ -15,7 +22,13 @@ import { readEnsureRetryHours } from "../organisation/ensure-retry";
 import { readMalwareProtectionWith } from "../organisation/malware-protection";
 import { profileFieldConflict, requireUsableProfile } from "../profile/ProfileService";
 import { withBaseProfile } from "../profile/chain";
-import { type DeviceView, cloudDeviceJoin, deviceViewColumns } from "./cloud-device";
+import {
+  type DeviceView,
+  cloudDeviceJoin,
+  deviceViewColumns,
+  physicalDeviceJoin,
+  toDeviceView,
+} from "./cloud-device";
 import { generateDefaultDeviceName } from "./default-name";
 import { decideEnsureActions, nextEnsureAttemptAt } from "./ensure";
 import {
@@ -279,7 +292,11 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
     // yours" from "doesn't exist" across tenants is itself an information
     // leak (confirms another org's device id is real).
     const selectDeviceViews = () =>
-      db.select(deviceViewColumns).from(devices).leftJoin(cloudDevices, cloudDeviceJoin);
+      db
+        .select(deviceViewColumns)
+        .from(devices)
+        .leftJoin(cloudDevices, cloudDeviceJoin)
+        .leftJoin(physicalDevices, physicalDeviceJoin);
 
     const fetchDevice = (deviceId: string, orgId: string) =>
       Effect.gen(function* () {
@@ -287,9 +304,9 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
           try: () => selectDeviceViews().where(eq(devices.id, deviceId)).limit(1),
           catch: (cause) => new DeviceServiceError({ reason: "get_failed", cause }),
         });
-        const device = rows[0];
-        if (!device || device.orgId !== orgId) return yield* Effect.fail(notFound(deviceId));
-        return device;
+        const row = rows[0];
+        if (!row || row.orgId !== orgId) return yield* Effect.fail(notFound(deviceId));
+        return toDeviceView(row);
       });
 
     const MAX_NAME_GENERATION_ATTEMPTS = 5;
@@ -403,6 +420,8 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
               .where(
                 and(
                   eq(devices.ownerPersonId, input.ownerPersonId),
+                  // One cloud device each. A Mac the person holds does not count.
+                  eq(devices.kind, "cloud"),
                   inArray(devices.state, ["provisioning", "running", "stopped"]),
                 ),
               )
@@ -410,7 +429,9 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
           catch: (cause) => new DeviceServiceError({ reason: "owner_read_failed", cause }),
         });
         if (liveDevices.length > 0) {
-          return yield* invalid("this person already has a device; each person has one device");
+          return yield* invalid(
+            "this person already has a cloud device; each person has one cloud device",
+          );
         }
 
         const providerEnabled = yield* isProviderEnabled(input.orgId, input.provider).pipe(
@@ -680,6 +701,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
                 .select(deviceViewColumns)
                 .from(devices)
                 .leftJoin(cloudDevices, cloudDeviceJoin)
+                .leftJoin(physicalDevices, physicalDeviceJoin)
                 .where(eq(devices.id, device.id));
             }),
           catch: (cause) =>
@@ -692,7 +714,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
             new DeviceServiceError({ reason: "provisioning_state_update_failed" }),
           );
         }
-        return settled;
+        return toDeviceView(settled);
       });
 
     const list = (
@@ -744,7 +766,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
         });
 
         const hasMore = rows.length > limit;
-        const items = hasMore ? rows.slice(0, limit) : rows;
+        const items = (hasMore ? rows.slice(0, limit) : rows).map(toDeviceView);
         const last = items[items.length - 1];
 
         return { items, hasMore, nextCursor: hasMore && last ? encodeCursor(last) : null };
@@ -1285,7 +1307,9 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
             previousProfileId: device.profileId,
           }),
         ]);
-        return updatedRow ? { ...updatedRow, cloud: device.cloud } : device;
+        return updatedRow
+          ? { ...updatedRow, cloud: device.cloud, physical: device.physical }
+          : device;
       });
 
     return {

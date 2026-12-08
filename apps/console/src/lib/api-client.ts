@@ -115,6 +115,18 @@ export function refusalReason(err: unknown): string | undefined {
   return extractMessage(err.body);
 }
 
+/**
+ * An error in words a person can read. For an API error that is the control plane's own sentence
+ * (`error.message`, a refusal's `reason`), without the method, path and status. For example a 422
+ * `DeviceKindNotSupportedError` reads "This device is a Mac. Restart works on cloud devices only."
+ * rather than "POST /api/v1/devices/… -> 422: …".
+ */
+export function errorWords(err: unknown, fallback = "Something went wrong."): string {
+  if (err instanceof ApiError) return extractMessage(err.body) ?? fallback;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = init?.method ?? "GET";
   const res = await fetch(`${BASE_URL}${path}`, {

@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { errorWords } from "@/lib/api-client";
 import { DeviceSizeBrowser } from "./device-size-browser";
 
 /**
@@ -91,7 +92,7 @@ export function ResizeDeviceDialog({
               placeholder="Builds and tests are throttled on the current size"
             />
           </div>
-          {ask.isError && <p className="text-sm text-destructive">{ask.error.message}</p>}
+          {ask.isError && <p className="text-sm text-destructive">{errorWords(ask.error)}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={close}>

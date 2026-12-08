@@ -120,6 +120,57 @@ const runOffboardingSequence = (
     const devicesOffboarded: string[] = [];
     const deviceFailures: DeviceOffboardFailure[] = [];
 
+    const clearOwner = (deviceId: string) =>
+      Effect.gen(function* () {
+        yield* wrap(repo.clearDeviceOwner(deviceId));
+        yield* wrap(
+          eventBus.publish([
+            buildEvent("device.owner_cleared", {
+              orgId: person.orgId,
+              actorType: "person",
+              actorId: requestedByPersonId,
+              deviceId,
+              correlationId: approvalId,
+              payload: { previousPersonId: person.id },
+            }),
+          ]),
+        );
+      });
+
+    const recordOffboarded = (deviceId: string) =>
+      wrap(
+        eventBus.publish([
+          buildEvent("device.offboarded", {
+            orgId: person.orgId,
+            actorType: "person",
+            actorId: requestedByPersonId,
+            deviceId,
+            correlationId: approvalId,
+            payload: { previousOwnerId: person.id, approvalId },
+          }),
+        ]),
+      );
+
+    /**
+     * A Mac: clear owner -> archive -> `device.offboarded`. Nothing to stop, and Cloudable
+     * holds none of its data, so no snapshot. Archiving revokes its credentials and unused
+     * enroll tokens, so its agent can no longer attest. The person's certificates were
+     * revoked above, as for every device.
+     */
+    const offboardOnePhysicalDevice = (deviceId: string): Effect.Effect<void, OffboardingError> =>
+      Effect.gen(function* () {
+        yield* clearOwner(deviceId);
+        yield* wrap(
+          deviceArchiver.archivePhysical({
+            deviceId,
+            orgId: person.orgId,
+            requestedByPersonId,
+            approvalId,
+          }),
+        );
+        yield* recordOffboarded(deviceId);
+      });
+
     const offboardOneDevice = (
       deviceId: string,
       provider: "azure" | "docker" | "fake",
@@ -154,19 +205,7 @@ const runOffboardingSequence = (
           ]),
         );
 
-        yield* wrap(repo.clearDeviceOwner(deviceId));
-        yield* wrap(
-          eventBus.publish([
-            buildEvent("device.owner_cleared", {
-              orgId: person.orgId,
-              actorType: "person",
-              actorId: requestedByPersonId,
-              deviceId,
-              correlationId: approvalId,
-              payload: { previousPersonId: person.id },
-            }),
-          ]),
-        );
+        yield* clearOwner(deviceId);
 
         // Emits `device.archived` and starts the retention clock itself.
         yield* wrap(deviceArchiver.archive(deviceId, approvalId));
@@ -178,23 +217,14 @@ const runOffboardingSequence = (
           sessionTerminator.terminateForDevice(person.orgId, deviceId, "policy_terminated"),
         );
 
-        yield* wrap(
-          eventBus.publish([
-            buildEvent("device.offboarded", {
-              orgId: person.orgId,
-              actorType: "person",
-              actorId: requestedByPersonId,
-              deviceId,
-              correlationId: approvalId,
-              payload: { previousOwnerId: person.id, approvalId },
-            }),
-          ]),
-        );
+        yield* recordOffboarded(deviceId);
       });
 
     for (const device of ownedDevices) {
       const result = yield* Effect.either(
-        offboardOneDevice(device.id, device.provider, device.externalResourceId),
+        device.kind === "physical" || device.provider === null
+          ? offboardOnePhysicalDevice(device.id)
+          : offboardOneDevice(device.id, device.provider, device.externalResourceId),
       );
       if (result._tag === "Right") {
         devicesOffboarded.push(device.id);

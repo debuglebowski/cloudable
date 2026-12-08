@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorWords } from "@/lib/api-client";
 
 const NO_PROFILE = "none";
 
@@ -91,7 +92,7 @@ export function DeviceProfileDialog({
             </SelectContent>
           </Select>
         </div>
-        {move.isError && <p className="text-sm text-destructive">{move.error.message}</p>}
+        {move.isError && <p className="text-sm text-destructive">{errorWords(move.error)}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

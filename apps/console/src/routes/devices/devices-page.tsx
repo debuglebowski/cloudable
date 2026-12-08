@@ -1,6 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Activity, Archive, Clock, Plus, Server, ShieldCheck, Type, User } from "lucide-react";
+import {
+  Activity,
+  Archive,
+  Clock,
+  Laptop,
+  Plus,
+  Server,
+  ShieldCheck,
+  Type,
+  User,
+} from "lucide-react";
 import { useState } from "react";
 
 import { devicesKeys, isDeviceStale, listDevices } from "@/api/devices";
@@ -24,17 +34,17 @@ import {
 import { useIsAdmin } from "@/lib/role";
 
 import { AddDeviceDialog } from "./add-device-dialog";
+import { AddMacDialog } from "./add-mac-dialog";
+import { DEVICE_KIND_LABEL, deviceStateLabel, isLost } from "./device-kind";
 import { PostureBadge } from "./device-posture-card";
-import {
-  ARCHIVED_DEVICE_STATES,
-  DEVICE_STATE_BADGE_VARIANT,
-  DEVICE_STATE_LABEL,
-} from "./device-state";
+import { ARCHIVED_DEVICE_STATES, DEVICE_STATE_BADGE_VARIANT } from "./device-state";
 
 export function DevicesPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  // Members do not create devices; an admin creates one for each person.
+  const [addMacOpen, setAddMacOpen] = useState(false);
+  // Members do not create cloud devices; an admin creates one for each person. Anyone signed in
+  // may add a Mac: a member their own, an admin anyone's.
   const isAdmin = useIsAdmin();
 
   const { data, isPending, isError, error } = useQuery({
@@ -66,14 +76,21 @@ export function DevicesPage() {
         <div>
           <h1 className="text-xl font-semibold">Devices</h1>
           <p className="text-sm text-muted-foreground">
-            Persistent, governed cloud devices this org owns. Archived devices stay here behind a
-            filter — Archive owns retention.
+            Cloud devices and Macs this org governs. Archived devices stay here behind a filter.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setShowArchived((value) => !value)}>
             <Archive />
             {showArchived ? "Hide archived" : "Show archived"}
+          </Button>
+          <Button
+            variant={isAdmin ? "outline" : "default"}
+            size="sm"
+            onClick={() => setAddMacOpen(true)}
+          >
+            <Laptop />
+            Add a Mac
           </Button>
           {isAdmin && (
             <Button size="sm" onClick={() => setAddOpen(true)}>
@@ -170,14 +187,25 @@ export function DevicesPage() {
                       convention as People's PersonAvatar-led Email column, and
                       the reference product's own row-leading company/contact
                       avatar (companies.png/records.png). */}
-                      <Link
-                        to="/devices/$deviceId"
-                        params={{ deviceId: device.id }}
-                        className="flex items-center gap-1.5 font-medium text-primary hover:underline"
-                      >
-                        <OsIcon image={device.cloud?.image ?? ""} className="size-3.5 shrink-0" />
-                        {device.name}
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to="/devices/$deviceId"
+                          params={{ deviceId: device.id }}
+                          className="flex items-center gap-1.5 font-medium text-primary hover:underline"
+                        >
+                          {device.kind === "physical" ? (
+                            <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <OsIcon
+                              image={device.cloud?.image ?? ""}
+                              className="size-3.5 shrink-0"
+                            />
+                          )}
+                          {device.name}
+                        </Link>
+                        <Badge variant="outline">{DEVICE_KIND_LABEL[device.kind]}</Badge>
+                        {isLost(device) && <Badge variant="destructive">Lost</Badge>}
+                      </div>
                     </TableCell>
                     <TableCell>
                       {peopleQuery.isPending ? (
@@ -199,7 +227,7 @@ export function DevicesPage() {
                             : undefined
                         }
                       >
-                        {DEVICE_STATE_LABEL[device.state]}
+                        {deviceStateLabel(device.state, device.kind)}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -215,7 +243,7 @@ export function DevicesPage() {
                             occurredAt={device.lastVerifiedAt}
                             recordedAt={device.lastVerifiedAt}
                           />
-                          {isDeviceStale(device.lastVerifiedAt) && (
+                          {isDeviceStale(device.lastVerifiedAt, device.kind) && (
                             <Badge variant="stale">Not reporting</Badge>
                           )}
                         </span>
@@ -233,14 +261,15 @@ export function DevicesPage() {
               title="No devices yet"
               description={
                 isAdmin
-                  ? "Add a device to bring it under management."
-                  : "You don't have a device yet. An admin creates one for you."
+                  ? "Add a device or a Mac to bring it under management."
+                  : "You don't have a device yet. Add your Mac, or ask an admin for a cloud device."
               }
             />
           )}
         </div>
       )}
       {isAdmin && <AddDeviceDialog open={addOpen} onOpenChange={setAddOpen} />}
+      <AddMacDialog open={addMacOpen} onOpenChange={setAddMacOpen} />
     </div>
   );
 }

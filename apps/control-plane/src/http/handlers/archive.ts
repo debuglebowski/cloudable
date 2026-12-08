@@ -1,7 +1,11 @@
+import { devices } from "@cloudable/schema";
 import { HttpApiBuilder } from "@effect/platform";
+import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { Db } from "../../db/layer";
 import {
   COST_ESTIMATE_DISCLAIMER,
+  DeviceAlreadyArchivedError,
   InspectionFileUnreadableError,
   SnapshotNotFoundError,
   type SnapshotRow,
@@ -30,6 +34,8 @@ import {
   ownOnlyFilter,
   requireAdminUser,
 } from "../../domain/authz";
+import { physicalDeviceNotSupported } from "../../domain/device/errors";
+import { archivePhysicalDevice } from "../../domain/device/physical-lifecycle";
 import { ApprovalService } from "../../services/ApprovalService";
 import { TunnelRelay } from "../../tunnel/relay";
 import { Api } from "../api";
@@ -81,6 +87,20 @@ const authorizeSnapshot = (user: CurrentUser, snapshotId: string) =>
 
 const restoreRefused = (reason: string) => Effect.fail(new NotPermittedError({ reason }));
 
+/** The device's kind, or null when it is not in this org. */
+const deviceKindOf = (deviceId: string, orgId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const [row] = yield* Effect.tryPromise(() =>
+      db
+        .select({ kind: devices.kind })
+        .from(devices)
+        .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
+        .limit(1),
+    ).pipe(Effect.orDie);
+    return row?.kind ?? null;
+  });
+
 export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
   handlers
     .handle("archiveDevice", ({ path, payload }) =>
@@ -91,7 +111,32 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
         // scoped fetch is the tenant-ownership gate in front of it.
         // The owner archives their own device. An admin archives someone else's only by
         // offboarding them (`/api/v1/offboarding`), which is approval-gated.
-        yield* authorizeDevice(currentUser, path.deviceId, "archive");
+        const access = yield* authorizeDevice(currentUser, path.deviceId, "archive");
+        // A Mac has no disks to snapshot and nothing to tear down: archiving revokes its
+        // credentials and keeps the record (`domain/device/physical-lifecycle.ts`).
+        if (access.kind === "physical") {
+          yield* archivePhysicalDevice({
+            deviceId: path.deviceId,
+            orgId: currentUser.orgId,
+            actorPersonId: currentUser.personId,
+            trigger: "owner",
+          }).pipe(
+            Effect.catchTag("PhysicalDeviceConflictError", () =>
+              Effect.fail(
+                new DeviceAlreadyArchivedError({
+                  deviceId: path.deviceId,
+                  state: "archived_restorable",
+                }),
+              ),
+            ),
+          );
+          return {
+            deviceId: path.deviceId,
+            state: "archived_restorable" as const,
+            snapshotId: null,
+            retentionExpiresAt: null,
+          };
+        }
         yield* fetchDevice(path.deviceId, currentUser.orgId);
         yield* archiveDevice(path.deviceId, payload.approvalId);
         // Archiving a device directly (not via offboarding) must also kill
@@ -150,6 +195,9 @@ export const ArchiveLive = HttpApiBuilder.group(Api, "archive", (handlers) =>
           );
         }
         if (payload.target.kind === "existing_device" && payload.target.deviceId !== source.id) {
+          if ((yield* deviceKindOf(payload.target.deviceId, currentUser.orgId)) === "physical") {
+            return yield* Effect.fail(physicalDeviceNotSupported("Restoring a snapshot"));
+          }
           const target = yield* fetchDevice(payload.target.deviceId, currentUser.orgId);
           if (target.ownerPersonId !== source.ownerPersonId) {
             return yield* restoreRefused(

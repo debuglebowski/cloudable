@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { errorWords } from "@/lib/api-client";
 
 export interface ConnectTerminalDialogProps {
   device: Device;
@@ -66,7 +67,7 @@ export function ConnectTerminalDialog({ device, open, onOpenChange }: ConnectTer
         </DialogHeader>
         {mutation.isError && (
           <p className="text-sm text-destructive">
-            {mutation.error instanceof Error ? mutation.error.message : "Couldn't connect."}
+            {errorWords(mutation.error, "Couldn't connect.")}
           </p>
         )}
         <DialogFooter>

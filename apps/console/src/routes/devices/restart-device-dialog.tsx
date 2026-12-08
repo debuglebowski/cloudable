@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { errorWords } from "@/lib/api-client";
 
 export interface RestartDeviceDialogProps {
   device: Device;
@@ -51,9 +52,7 @@ export function RestartDeviceDialog({ device, open, onOpenChange }: RestartDevic
         </DialogHeader>
 
         {mutation.isError && (
-          <p className="text-sm text-destructive">
-            {mutation.error instanceof Error ? mutation.error.message : "Something went wrong."}
-          </p>
+          <p className="text-sm text-destructive">{errorWords(mutation.error)}</p>
         )}
 
         {result && <p className="text-sm">Device restarted.</p>}

@@ -1,6 +1,7 @@
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
 import { DeviceNotVisibleError, NotPermittedError } from "../domain/authz";
+import { DeviceKindNotSupportedError } from "../domain/device/errors";
 import { AdminRoleRequiredError } from "../domain/people/authorization";
 import { EvidenceGroup } from "../evidence/api";
 import { AccessGroup } from "./routes/access";
@@ -64,6 +65,8 @@ export class Api extends HttpApi.make("cloudable")
   // Role checks can refuse any endpoint (see `domain/authz`), so every endpoint declares them.
   .addError(NotPermittedError)
   .addError(DeviceNotVisibleError)
-  .addError(AdminRoleRequiredError) {}
+  .addError(AdminRoleRequiredError)
+  // An action that does not apply to this kind of device (a restart on a Mac). 422.
+  .addError(DeviceKindNotSupportedError) {}
 // Feature units: import your HttpApiGroup and append `.add(YourGroup)` to the chain above.
 // Never reorder existing `.add()` calls.

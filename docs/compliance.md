@@ -60,9 +60,14 @@ a poll or two. See "Stopping and starting a device" in `docs/lifecycle.md`.
 
 The `createdAt` branch matters: a device defaults to `state = 'provisioning'`, `lastVerifiedAt = NULL` until the control agent's first successful poll. Without it, every device would fail this check for the first few minutes of its life, before the agent has had any chance to report. A device still stuck in `provisioning` past the threshold, with no report ever recorded, is correctly flagged — that's a real signal, not a startup artifact.
 
-**A Mac that sleeps is flagged too.** A closed laptop does not poll, so after five minutes it reads
-as not reporting, and clears on its next check-in. The finding is true (Cloudable cannot see it),
-but noisy for laptops. A longer window for physical devices is open for step 5.
+**A Mac gets 7 days.** A closed laptop does not poll, and people close laptops for nights,
+weekends and holidays. Five minutes would flag every Mac every evening. So a physical device is
+flagged only after 7 days without a check-in: `PHYSICAL_REPORTING_STALENESS_THRESHOLD_DAYS = 7`,
+in `devices-reporting.ts`. A week covers a weekend plus a few days off, and still flags a Mac
+that is gone before an auditor would ask. Its finding carries `thresholdMinutes: 10080`.
+
+**A lost Mac is left out**, like an archived device. It was reported lost on purpose, recorded as
+`device.reported_lost`, and its credentials are revoked, so it cannot report.
 
 **Threshold**: `REPORTING_STALENESS_THRESHOLD_MINUTES = 5`, a named constant in `devices-reporting.ts`. The control agent polls roughly every 30s with exponential backoff up to a ~10 minute cap on failure. Five minutes is ~10x the happy-path poll interval — comfortably past a single missed poll or a short burst of jittered backoff, but well inside the ~10 minute cap, so a device that has genuinely gone dark is flagged before an auditor would notice on their own, rather than only after the cap is reached.
 

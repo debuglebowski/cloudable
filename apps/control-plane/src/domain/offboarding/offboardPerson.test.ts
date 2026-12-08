@@ -88,6 +88,8 @@ function buildTestLayers(opts: {
   };
 
   const deviceArchiver: DeviceArchiver = {
+    archivePhysical: ({ deviceId }) =>
+      Effect.sync(() => void calls.push(`archiver.archivePhysical:${deviceId}`)),
     archive: (deviceId) =>
       Effect.sync(() => calls.push(`archiver.archive:${deviceId}`)).pipe(
         Effect.flatMap(() =>

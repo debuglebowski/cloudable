@@ -400,6 +400,16 @@ function summarize(row: RawEventRow): string {
     }
     case "device.physical_created":
       return `Physical device "${event.payload.name}" (${event.payload.platform}) was added and waits for its agent's first check-in.`;
+    case "device.reported_lost": {
+      const p = event.payload;
+      return `Physical device was reported lost. Revoked: ${p.deviceCredentialsRevoked} device credential(s), ${p.enrollTokensRevoked} enroll token(s), ${p.certificatesRevoked} certificate(s), ${p.sessionsEnded} live session(s)${p.signInRevoked ? ", and every sign-in of the owner" : ""}.`;
+    }
+    case "device.marked_found":
+      return `Physical device reported lost at ${event.payload.lostAt} was marked found. Nothing was restored; it enrolls again with a new enroll token.`;
+    case "device.physical_archived":
+      return event.payload.trigger === "offboarding"
+        ? "Physical device was archived when its owner was offboarded. Its credentials were revoked."
+        : "Physical device was archived by its owner. Its credentials were revoked.";
     case "device.profile_assigned":
       return `Device moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
 
@@ -512,6 +522,9 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "device.credential_revoked":
     case "device.posture_changed":
     case "device.physical_created":
+    case "device.reported_lost":
+    case "device.marked_found":
+    case "device.physical_archived":
       return undefined;
 
     default:

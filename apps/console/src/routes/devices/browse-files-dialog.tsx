@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { errorWords } from "@/lib/api-client";
 
 export interface BrowseFilesDialogProps {
   device: Device;
@@ -72,7 +73,7 @@ export function BrowseFilesDialog({ device, open, onOpenChange }: BrowseFilesDia
         </DialogHeader>
         {mutation.isError && (
           <p className="text-sm text-destructive">
-            {mutation.error instanceof Error ? mutation.error.message : "Couldn't open files."}
+            {errorWords(mutation.error, "Couldn't open files.")}
           </p>
         )}
         <DialogFooter>

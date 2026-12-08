@@ -20,6 +20,7 @@ import {
   canActOnDevice,
   canDecideApprovals,
   canSeeDevice,
+  deviceActionAppliesTo,
   isAdminRole,
 } from "@cloudable/contracts";
 import { devices } from "@cloudable/schema";
@@ -28,6 +29,11 @@ import { eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { Db } from "../../db/layer";
 import type { CurrentUser } from "../../http/middleware/auth";
+import {
+  type DeviceKindNotSupportedError,
+  cloudDeviceNotSupported,
+  physicalDeviceNotSupported,
+} from "../device/errors";
 import { AdminRoleRequiredError } from "../people/authorization";
 
 export class NotPermittedError extends Schema.TaggedError<NotPermittedError>()(
@@ -66,6 +72,7 @@ export interface DeviceAccessRow {
   readonly id: string;
   readonly orgId: string;
   readonly ownerPersonId: string | null;
+  readonly kind: "cloud" | "physical";
 }
 
 const ACTION_REFUSAL: Record<DeviceAction, string> = {
@@ -80,18 +87,40 @@ const ACTION_REFUSAL: Record<DeviceAction, string> = {
   power: "Only the device's owner or an admin can stop or start it.",
   editManifest: "Only an admin can change which packages a device may have.",
   enroll: "Only the device's owner or an admin can manage its enroll tokens and credential.",
+  reportLost: "Only the device's owner or an admin can report it lost or found.",
+};
+
+/** How each action reads in a "does not apply to this kind" message. */
+const ACTION_NAME: Record<DeviceAction, string> = {
+  connect: "Terminal, files and SSH",
+  archive: "Archiving",
+  restart: "Restart",
+  upgrade: "Upgrade",
+  snapshot: "Taking a snapshot",
+  packages: "Asking for a package",
+  resize: "Changing the size",
+  power: "Stop and start",
+  editManifest: "Changing the packages it may have",
+  enroll: "Enrollment",
+  reportLost: "Reporting lost or found",
 };
 
 /**
  * Reads the device and checks the caller against it. Fails with `DeviceNotVisibleError` when the
  * device does not exist, is in another org, or is not the caller's to see; with
- * `NotPermittedError` when they can see it but not do `action`. `action` omitted means "see it".
+ * `NotPermittedError` when they can see it but not do `action`; with `DeviceKindNotSupportedError`
+ * (422) when they may, but the action does not apply to this kind of device (restart on a Mac,
+ * report lost on a cloud device). `action` omitted means "see it".
  */
 export const authorizeDevice = (
   user: CurrentUser,
   deviceId: string,
   action?: DeviceAction,
-): Effect.Effect<DeviceAccessRow, DeviceNotVisibleError | NotPermittedError, Db> =>
+): Effect.Effect<
+  DeviceAccessRow,
+  DeviceNotVisibleError | NotPermittedError | DeviceKindNotSupportedError,
+  Db
+> =>
   Effect.gen(function* () {
     if (!UUID_PATTERN.test(deviceId)) {
       return yield* Effect.fail(new DeviceNotVisibleError({ deviceId }));
@@ -99,7 +128,12 @@ export const authorizeDevice = (
     const db = yield* Db;
     const rows = yield* Effect.tryPromise(() =>
       db
-        .select({ id: devices.id, orgId: devices.orgId, ownerPersonId: devices.ownerPersonId })
+        .select({
+          id: devices.id,
+          orgId: devices.orgId,
+          ownerPersonId: devices.ownerPersonId,
+          kind: devices.kind,
+        })
         .from(devices)
         .where(eq(devices.id, deviceId))
         .limit(1),
@@ -111,6 +145,13 @@ export const authorizeDevice = (
     }
     if (action !== undefined && !canActOnDevice(subject, device, action)) {
       return yield* Effect.fail(new NotPermittedError({ reason: ACTION_REFUSAL[action] }));
+    }
+    if (action !== undefined && !deviceActionAppliesTo(action, device.kind)) {
+      return yield* Effect.fail(
+        device.kind === "physical"
+          ? physicalDeviceNotSupported(ACTION_NAME[action])
+          : cloudDeviceNotSupported(ACTION_NAME[action]),
+      );
     }
     return device;
   });

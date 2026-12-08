@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { errorWords } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 export interface UpgradeDeviceDialogProps {
@@ -158,9 +159,7 @@ export function UpgradeDeviceDialog({ device, open, onOpenChange }: UpgradeDevic
         )}
 
         {mutation.isError && (
-          <p className="text-sm text-destructive">
-            {mutation.error instanceof Error ? mutation.error.message : "Something went wrong."}
-          </p>
+          <p className="text-sm text-destructive">{errorWords(mutation.error)}</p>
         )}
 
         {result && (

@@ -3,6 +3,7 @@ import { Db } from "../../db/layer";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { archiveDevice } from "../archive/archive";
+import { archivePhysicalDevice } from "../device/physical-lifecycle";
 import { type DeviceArchiver, DeviceArchiverTag } from "./DeviceArchiver";
 
 /**
@@ -25,6 +26,15 @@ export const DefaultDeviceArchiverLive = Layer.effect(
         Effect.provideService(ProvisioningServiceTag, provisioning),
       );
 
-    return { archive } satisfies DeviceArchiver;
+    const archivePhysical: DeviceArchiver["archivePhysical"] = (input) =>
+      archivePhysicalDevice({
+        deviceId: input.deviceId,
+        orgId: input.orgId,
+        actorPersonId: input.requestedByPersonId,
+        trigger: "offboarding",
+        correlationId: input.approvalId,
+      }).pipe(Effect.asVoid, Effect.provideService(Db, db));
+
+    return { archive, archivePhysical } satisfies DeviceArchiver;
   }),
 );

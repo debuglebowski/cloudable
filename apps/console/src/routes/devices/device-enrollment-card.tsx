@@ -255,7 +255,8 @@ function CreatedTokenDialog({
   );
 }
 
-function SecretBlock({ label, value }: { label: string; value: string }) {
+/** A one-time secret with a copy button. */
+export function SecretBlock({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">

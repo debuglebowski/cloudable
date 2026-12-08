@@ -63,6 +63,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+import { errorWords } from "@/lib/api-client";
 import { computeCompatibility, countCompatible } from "./device-compatibility";
 import { DeviceSizeBrowser } from "./device-size-browser";
 
@@ -278,8 +279,10 @@ export function AddDeviceDialog({ open, onOpenChange }: AddDeviceDialogProps) {
     queryFn: listDevices,
     enabled: open,
   });
+  // One cloud device each. A Mac the person holds does not count, the same as the server.
   const ownersWithADevice = new Set(
     (devicesQuery.data ?? [])
+      .filter((m) => m.kind !== "physical")
       .filter((m) => m.state === "provisioning" || m.state === "running" || m.state === "stopped")
       .map((m) => m.ownerPersonId),
   );
@@ -1055,7 +1058,7 @@ export function AddDeviceDialog({ open, onOpenChange }: AddDeviceDialogProps) {
           <div className="border-t">
             {mutation.isError && (
               <p className="mx-6 mt-4 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {mutation.error instanceof Error ? mutation.error.message : "Something went wrong."}
+                {errorWords(mutation.error)}
               </p>
             )}
             <DialogFooter className="px-6 py-4 sm:justify-between">

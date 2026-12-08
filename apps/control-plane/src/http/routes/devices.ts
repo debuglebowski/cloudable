@@ -130,6 +130,19 @@ const deviceSummaryFields = {
       lastError: Schema.NullOr(Schema.String),
     }),
   ),
+  // Set for a physical device (a Mac), null for any other kind. Optional: additive.
+  physical: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        serialNumber: Schema.NullOr(Schema.String),
+        model: Schema.NullOr(Schema.String),
+        osVersion: Schema.NullOr(Schema.String),
+        enrolledByPersonId: Schema.NullOr(Schema.String),
+        enrolledAt: Schema.NullOr(Schema.DateFromString),
+        lostAt: Schema.NullOr(Schema.DateFromString),
+      }),
+    ),
+  ),
   state: deviceStateSchema,
   lastVerifiedAt: Schema.NullOr(Schema.DateFromString),
   createdAt: Schema.DateFromString,

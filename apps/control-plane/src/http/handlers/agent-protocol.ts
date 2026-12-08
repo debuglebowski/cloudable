@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 import type { DomainEvent } from "@cloudable/events";
-import { events, devices } from "@cloudable/schema";
+import { events, deviceCredentials, devices, physicalDevices } from "@cloudable/schema";
 import { HttpApiBuilder, HttpServerResponse } from "@effect/platform";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -126,6 +126,37 @@ const detectChange = (
   return Object.keys(changes).length > 0 ? changes : null;
 };
 
+/**
+ * The rejections that need one more read once the device is known to be live:
+ *
+ * - `device_lost`: a Mac reported lost attests with nothing. Its credentials are revoked when it
+ *   is reported, so this is the second lock, not the first.
+ * - `join_token_superseded`: a legacy `jt.` join token is refused for a device that has been
+ *   issued any device credential (decision D8). The token is stateless and cannot be revoked on
+ *   its own, so once the device has enrolled the safer key, the old one must stop working.
+ *   A device that never enrolled keeps working with its join token.
+ */
+const laterRejection = (db: Db["Type"], method: string, deviceId: string) =>
+  Effect.gen(function* () {
+    const [physical] = yield* Effect.tryPromise(() =>
+      db
+        .select({ lostAt: physicalDevices.lostAt })
+        .from(physicalDevices)
+        .where(eq(physicalDevices.deviceId, deviceId))
+        .limit(1),
+    ).pipe(Effect.orDie);
+    if (physical?.lostAt) return "device_lost";
+    if (method !== "join_token") return null;
+    const [credential] = yield* Effect.tryPromise(() =>
+      db
+        .select({ id: deviceCredentials.id })
+        .from(deviceCredentials)
+        .where(eq(deviceCredentials.deviceId, deviceId))
+        .limit(1),
+    ).pipe(Effect.orDie);
+    return credential ? "join_token_superseded" : null;
+  });
+
 export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (handlers) =>
   handlers
     .handle("attest", ({ payload }) =>
@@ -163,13 +194,14 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
 
         const device = yield* directory.findById(claim.deviceId);
 
+        const db = yield* Db;
         const rejectionReason = !device
           ? "device_not_found"
           : device.orgId !== claim.orgId
             ? "org_mismatch"
             : device.state.startsWith("archived")
               ? "device_archived"
-              : null;
+              : yield* laterRejection(db, attestation.method, claim.deviceId);
 
         if (rejectionReason !== null) {
           yield* eventBus

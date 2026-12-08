@@ -13,7 +13,9 @@ export interface OffboardingPerson {
 export interface OwnedDevice {
   id: string;
   name: string;
-  provider: "azure" | "docker" | "fake";
+  /** Absent reads as `cloud`. A `physical` device (a Mac) has no provider or cloud resource. */
+  kind?: "cloud" | "physical";
+  provider: "azure" | "docker" | "fake" | null;
   externalResourceId: string | null;
 }
 

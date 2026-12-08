@@ -318,4 +318,41 @@ export type DeviceEvent =
        */
       type: "device.physical_created";
       payload: { name: string; platform: "darwin" };
+    })
+  | (EventEnvelope & {
+      /**
+       * The owner or an admin reported a physical device lost. In the same change the control
+       * plane revoked the device's credentials and unused enroll tokens, and the owner's
+       * sign-in, SSH certificates and live sessions. Each of those is recorded on its own as
+       * well; these are the counts. `ownerPersonId` is null for a device with no owner.
+       * `signInRevoked` is true when the owner's console sessions and CLI tokens were revoked.
+       */
+      type: "device.reported_lost";
+      payload: {
+        ownerPersonId: string | null;
+        deviceCredentialsRevoked: number;
+        enrollTokensRevoked: number;
+        certificatesRevoked: number;
+        sessionsEnded: number;
+        signInRevoked: boolean;
+      };
+    })
+  | (EventEnvelope & {
+      /**
+       * The owner or an admin marked a lost physical device found. Nothing is restored: its
+       * credentials stay revoked, and it enrolls again only with a new enroll token.
+       * `lostAt` is when it was reported lost.
+       */
+      type: "device.marked_found";
+      payload: { lostAt: string };
+    })
+  | (EventEnvelope & {
+      /**
+       * A physical device was archived: by its owner (`owner`), or when its owner was offboarded
+       * (`offboarding`). Its own type, not `device.archived`: that one names the final snapshot
+       * of a VM's disks, and a laptop has none. Its credentials and unused enroll tokens were
+       * revoked in the same change. The record stays (invariant 6).
+       */
+      type: "device.physical_archived";
+      payload: { trigger: "owner" | "offboarding" };
     });

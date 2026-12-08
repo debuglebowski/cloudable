@@ -15,7 +15,13 @@ import type {
   EnrollTokenView,
 } from "@cloudable/contracts";
 import type * as schema from "@cloudable/schema";
-import { events, deviceCredentials, devices, enrollTokens } from "@cloudable/schema";
+import {
+  events,
+  deviceCredentials,
+  devices,
+  enrollTokens,
+  physicalDevices,
+} from "@cloudable/schema";
 import { and, desc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Schema } from "effect";
@@ -179,8 +185,14 @@ export const createEnrollToken = (input: {
     const now = input.now ?? new Date();
     const [device] = yield* dbTry("reading device", () =>
       db
-        .select({ orgId: devices.orgId, state: devices.state, kind: devices.kind })
+        .select({
+          orgId: devices.orgId,
+          state: devices.state,
+          kind: devices.kind,
+          lostAt: physicalDevices.lostAt,
+        })
         .from(devices)
+        .leftJoin(physicalDevices, eq(physicalDevices.deviceId, devices.id))
         .where(eq(devices.id, input.deviceId))
         .limit(1),
     );
@@ -189,6 +201,12 @@ export const createEnrollToken = (input: {
     }
     if (device.state.startsWith("archived")) {
       return yield* Effect.fail(conflict("The device is archived. It cannot enroll."));
+    }
+    // A lost Mac enrolls again only once someone marks it found, a recorded decision.
+    if (device.lostAt !== null) {
+      return yield* Effect.fail(
+        conflict("The device is reported lost. Mark it found first, then enroll it again."),
+      );
     }
 
     const { row, token } = yield* dbTry("creating enroll token", () =>

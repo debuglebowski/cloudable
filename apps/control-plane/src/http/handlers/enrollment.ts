@@ -2,6 +2,7 @@ import { HttpApiBuilder } from "@effect/platform";
 import { Effect } from "effect";
 import { NotPermittedError, authorizeDevice, isAdmin } from "../../domain/authz";
 import { DeviceService } from "../../domain/device/DeviceService";
+import { markDeviceFound, reportDeviceLost } from "../../domain/device/physical-lifecycle";
 import { withPostureView } from "../../domain/device/posture";
 import {
   createEnrollToken,
@@ -75,6 +76,36 @@ export const EnrollmentLive = HttpApiBuilder.group(Api, "enrollment", (handlers)
           tokenId: path.tokenId,
           personId: currentUser.personId,
         });
+      }),
+    )
+    .handle("reportLost", ({ path }) =>
+      Effect.gen(function* () {
+        const currentUser = yield* CurrentUserTag;
+        yield* authorizeDevice(currentUser, path.id, "reportLost");
+        const { revoked } = yield* reportDeviceLost({
+          deviceId: path.id,
+          orgId: currentUser.orgId,
+          actorPersonId: currentUser.personId,
+        });
+        // Read with the request's own org; the person's sign-in may be revoked by now, which
+        // ends their next request, not this one.
+        const deviceService = yield* DeviceService;
+        const device = yield* deviceService.getById(path.id, currentUser.orgId).pipe(Effect.orDie);
+        return { device: withPostureView(device), revoked };
+      }),
+    )
+    .handle("markFound", ({ path }) =>
+      Effect.gen(function* () {
+        const currentUser = yield* CurrentUserTag;
+        yield* authorizeDevice(currentUser, path.id, "reportLost");
+        yield* markDeviceFound({
+          deviceId: path.id,
+          orgId: currentUser.orgId,
+          actorPersonId: currentUser.personId,
+        });
+        const deviceService = yield* DeviceService;
+        const device = yield* deviceService.getById(path.id, currentUser.orgId).pipe(Effect.orDie);
+        return { device: withPostureView(device) };
       }),
     )
     .handle("revokeCredential", ({ path }) =>

@@ -188,7 +188,10 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         summary: "Snapshot a device and archive it",
         args: "<device>",
         options: [{ flag: "--approval <id>", description: "An approval already granted for this" }],
-        notes: ["Devices are archived, never deleted. The data expires; the record is permanent."],
+        notes: [
+          "Devices are archived, never deleted. The data expires; the record is permanent.",
+          "A Mac has no snapshot. Archiving it revokes its credentials so its agent stops.",
+        ],
       },
       {
         name: "vulnerabilities",
@@ -243,6 +246,25 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           "You can add a Mac for yourself. An admin can add one for anyone. Recorded.",
           "Apple Silicon only. The agent reads the Mac's security settings and changes nothing.",
           "The command holds a single-use token that works for 7 days. It is printed once.",
+        ],
+      },
+      {
+        name: "report-lost",
+        summary: "Report a Mac lost and cut off its access",
+        args: "<device>",
+        notes: [
+          "The owner or an admin. Recorded.",
+          "Revokes the Mac's credentials and unused enroll tokens. Signs the owner out",
+          "everywhere, revokes their SSH certificates and ends their live sessions.",
+        ],
+      },
+      {
+        name: "mark-found",
+        summary: "Mark a lost Mac found",
+        args: "<device>",
+        notes: [
+          "The owner or an admin. Recorded. Restores nothing.",
+          "Its agent checks in again only after a new enroll token is run on the Mac.",
         ],
       },
       {

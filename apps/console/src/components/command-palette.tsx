@@ -18,7 +18,8 @@ import {
 import { canSeePage, useRoleSubject } from "@/lib/role";
 import { NAV_ITEMS } from "@/nav-config";
 
-import { ARCHIVED_DEVICE_STATES, DEVICE_STATE_LABEL } from "@/routes/devices/device-state";
+import { deviceStateLabel } from "@/routes/devices/device-kind";
+import { ARCHIVED_DEVICE_STATES } from "@/routes/devices/device-state";
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -110,7 +111,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     <OsIcon image={device.cloud?.image ?? ""} className="size-4 shrink-0" />
                     <span>{device.name}</span>
                     <span className="ml-auto text-xs text-muted-foreground">
-                      {DEVICE_STATE_LABEL[device.state]}
+                      {deviceStateLabel(device.state, device.kind)}
                     </span>
                   </CommandItem>
                 ))}

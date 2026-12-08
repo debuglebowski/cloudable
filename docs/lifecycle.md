@@ -25,9 +25,47 @@ wire types in `packages/contracts/src/domains/archive.ts`.
 `provisioning` when the owner or an admin adds it, and its agent's first check-in moves it to
 `running`, the same `markVerified` step a cloud device takes. Nothing provisions, stops,
 starts, snapshots or restores a Mac: those are cloud operations, and the cloud loops only read
-devices with a `cloud_devices` row. Archiving a Mac, offboarding its owner and reporting it lost
-are not built yet (step 5). Until then a Mac leaves service by uninstalling its agent and
-revoking its credential; its record stays.
+devices with a `cloud_devices` row. Asking for one of them on a Mac is a 422
+`not_supported_for_physical_device`, with a message that says so. A Mac leaves service by being
+archived, by its owner being offboarded, or by being reported lost. See "A Mac: lost, found,
+archived".
+
+### A Mac: lost, found, archived
+
+All three live in `domain/device/physical-lifecycle.ts`. Each is one transaction, recorded.
+
+**Report lost.** The owner or an admin, for a Mac only (`POST /api/v1/devices/:id/report-lost`,
+`cloudable devices report-lost <device>`, or the console). It:
+
+- sets `physical_devices.lost_at`;
+- revokes the Mac's device credentials and its unused enroll tokens, so its next attest is a 401
+  (`device.credential_revoked`, `device.enroll_token_revoked`);
+- signs the owner out everywhere: `people.credentials_revoked_at` is set, which refuses every
+  CLI token and bearer issued before it, and the owner's console sessions are deleted;
+- revokes the owner's live SSH certificates (`access.certificate_revoked`) and ends their open
+  terminal and file sessions;
+- records `device.reported_lost` with the owner and how many of each it revoked.
+
+The owner signs in again to work. A lost Mac reads "Lost" in the console and CLI. It is left out
+of the "devices are reporting" check, and any attest from it is refused as `device_lost`.
+Reporting it lost twice is a 409. A cloud device cannot be reported lost: 422
+`not_supported_for_cloud_device`.
+
+**Mark found.** Same people, `POST /api/v1/devices/:id/mark-found` or
+`cloudable devices mark-found <device>`. It clears `lost_at` and records `device.marked_found`. It
+restores nothing: the credentials stay revoked. To use the Mac again, create a new enroll token
+and run the Mac command on it. While the Mac is lost, creating an enroll token is a 409.
+
+**Archive.** The owner archives their Mac (`POST /api/v1/archive/devices/:id/archive`), the same
+rule as a cloud device. It revokes the credentials and unused tokens, sets
+`archived_restorable` and `archivedAt`, and records `device.physical_archived` (not
+`device.archived`, which needs a snapshot). There is no snapshot, so the response has
+`snapshotId` and `retentionExpiresAt` null, and nothing ever restores it. The record stays.
+The console and CLI call it "Archived". A lost Mac can be archived.
+
+**Offboarding** the owner archives each of their Macs the same way (`trigger: "offboarding"`),
+after clearing the owner: `device.owner_cleared`, `device.physical_archived`,
+`device.offboarded`. A Mac is never stopped; there is nothing to stop.
 
 There is exactly one path back: **a restore onto an archived device un-archives it**
 (`domain/archive/perform-restore.ts`'s `claimDeviceForRestore` sets `provisioning` and
@@ -790,7 +828,7 @@ two-argument contract described in the feature-unit brief.
 | Method | Path | Notes |
 |---|---|---|
 | `POST` | `/api/v1/archive/devices/:deviceId/snapshots` | Takes a snapshot of a LIVE device now. Body `{scope?}`, default `shallow`. Never quiesced — the device keeps running, so the copy is crash-consistent. |
-| `POST` | `/api/v1/archive/devices/:deviceId/archive` | The owner only. An admin archives someone else's device by offboarding them. Body: `{approvalId?}`. `404` if the device doesn't exist or is not the caller's to see, `403` if the caller is not the owner, `409` if it's already archived (archiving is one-way, see "The state machine"). |
+| `POST` | `/api/v1/archive/devices/:deviceId/archive` | The owner only. An admin archives someone else's device by offboarding them. Body: `{approvalId?}`. `404` if the device doesn't exist or is not the caller's to see, `403` if the caller is not the owner, `409` if it's already archived (archiving is one-way, see "The state machine"). A Mac returns `snapshotId` and `retentionExpiresAt` null; see "A Mac: lost, found, archived". |
 | `POST` | `/api/v1/archive/snapshots/:snapshotId/restore` | The device's owner or an admin, onto the same owner only. Body: `RestoreSnapshotRequest`. `404` snapshot or target device not found, `409` expired, `400` full-mode without acknowledgement, `403` a different owner, or a denied/expired approval. |
 | `POST` | `/api/v1/archive/snapshots/:snapshotId/legal-hold` | Admin only. Body: `{reason}`. `400` on an empty reason. |
 | `POST` | `/api/v1/archive/snapshots/:snapshotId/legal-hold/clear` | Same shape as above. |

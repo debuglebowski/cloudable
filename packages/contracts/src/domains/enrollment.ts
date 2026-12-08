@@ -72,3 +72,48 @@ export interface DeviceEnrollmentResponse {
   readonly enrollTokens: ReadonlyArray<EnrollTokenView>;
   readonly credentials: ReadonlyArray<DeviceCredentialView>;
 }
+
+/**
+ * What reporting a Mac lost revoked, as counts. Each one is also recorded on its own
+ * (`device.credential_revoked`, `device.enroll_token_revoked`, `access.certificate_revoked`,
+ * `access.session_ended`).
+ */
+export interface ReportLostRevoked {
+  /** The Mac's own device credentials. Its next attest fails. */
+  readonly deviceCredentials: number;
+  /** Its unused enroll tokens. */
+  readonly enrollTokens: number;
+  /** The owner's live SSH certificates. */
+  readonly certificates: number;
+  /** The owner's live terminal, file and SSH sessions, ended now. */
+  readonly sessions: number;
+  /**
+   * The owner's console sessions and CLI tokens, everywhere. That includes the one that made
+   * this request when the owner reported it. False when the device has no owner.
+   */
+  readonly signIn: boolean;
+}
+
+/** `POST /api/v1/devices/:id/report-lost`. The owner or an admin. Recorded as `device.reported_lost`. */
+export interface ReportDeviceLostResponse {
+  readonly device: DeviceSummary;
+  readonly revoked: ReportLostRevoked;
+}
+
+/**
+ * `POST /api/v1/devices/:id/mark-found`. The owner or an admin. Recorded as
+ * `device.marked_found`. Restores nothing: the Mac enrolls again with a new enroll token.
+ */
+export interface MarkDeviceFoundResponse {
+  readonly device: DeviceSummary;
+}
+
+/**
+ * The error code for an action that does not apply to this kind of device. HTTP 422.
+ * `not_supported_for_physical_device`: power, restart, resize, upgrade, snapshots, restore and
+ * live access (terminal, files, SSH) on a Mac. `not_supported_for_cloud_device`: reporting a
+ * cloud device lost or found.
+ */
+export type DeviceKindNotSupportedCode =
+  | "not_supported_for_physical_device"
+  | "not_supported_for_cloud_device";

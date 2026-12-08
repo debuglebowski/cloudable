@@ -46,11 +46,12 @@ interface UpgradeResponse {
   failureReason?: string;
 }
 
+/** `snapshotId` and `retentionExpiresAt` are null for a Mac: archiving one takes no snapshot. */
 interface ArchiveResponse {
   deviceId: string;
   state: "archived_restorable";
-  snapshotId: string;
-  retentionExpiresAt: string;
+  snapshotId: string | null;
+  retentionExpiresAt: string | null;
 }
 
 const STATE_LABEL: Record<DeviceSummary["state"], string> = {
@@ -61,6 +62,28 @@ const STATE_LABEL: Record<DeviceSummary["state"], string> = {
   archived_expired: "archived (expired)",
   error: "error",
 };
+
+/**
+ * A device's state in words. A Mac reads differently: it waits for its first check-in rather
+ * than being provisioned, has nothing to restore once archived, and shows `lost` once it is
+ * reported lost.
+ */
+export const deviceStateLabel = (
+  device: Pick<DeviceSummary, "state" | "kind" | "physical">,
+): string => {
+  if (device.kind !== "physical") return STATE_LABEL[device.state];
+  const base =
+    device.state === "provisioning"
+      ? "waiting for first check-in"
+      : device.state === "archived_restorable" || device.state === "archived_expired"
+        ? "archived"
+        : STATE_LABEL[device.state];
+  return device.physical?.lostAt ? `lost (${base})` : base;
+};
+
+/** `cloud` or `Mac`: a physical device is a Mac in Phase 1. */
+export const deviceKindLabel = (kind: DeviceSummary["kind"]): string =>
+  kind === "physical" ? "Mac" : "cloud";
 
 // ---------------------------------------------------------------------------
 // list
@@ -84,8 +107,8 @@ export async function runDevicesListCommand(argv: ReadonlyArray<string>): Promis
     page.items.map((m) => [
       m.id,
       m.name,
-      m.kind,
-      STATE_LABEL[m.state],
+      deviceKindLabel(m.kind),
+      deviceStateLabel(m),
       dash(m.cloud?.region),
       dash(m.cloud?.sizeSku),
       dash(m.cloud?.image),
@@ -171,6 +194,10 @@ export async function runDevicesGetCommand(argv: ReadonlyArray<string>): Promise
     printJson(device);
     return;
   }
+  if (device.kind === "physical") {
+    printPhysicalDevice(device);
+    return;
+  }
   printFields([
     ["name", device.name],
     ["id", device.id],
@@ -180,7 +207,7 @@ export async function runDevicesGetCommand(argv: ReadonlyArray<string>): Promise
         ? `${STATE_LABEL[device.state]} (${device.powerTransition})`
         : STATE_LABEL[device.state],
     ],
-    ["kind", device.kind],
+    ["kind", deviceKindLabel(device.kind)],
     ["provider", dash(device.cloud?.provider)],
     ["region", dash(device.cloud?.region)],
     ["size", dash(device.cloud?.sizeSku)],
@@ -213,6 +240,26 @@ export async function runDevicesGetCommand(argv: ReadonlyArray<string>): Promise
     ["last error", dash(device.cloud?.lastError)],
   ]);
   printManifest(device.manifest);
+}
+
+/** A Mac: who added it, what it is, when it last checked in. No cloud fields, no packages. */
+function printPhysicalDevice(device: DeviceDetailWire): void {
+  const physical = device.physical ?? null;
+  printFields([
+    ["name", device.name],
+    ["id", device.id],
+    ["state", deviceStateLabel(device)],
+    ["kind", deviceKindLabel(device.kind)],
+    ["owner", dash(device.ownerPersonId)],
+    ["serial", dash(physical?.serialNumber)],
+    ["model", dash(physical?.model)],
+    ["os", dash(physical?.osVersion)],
+    ["added by", dash(physical?.enrolledByPersonId)],
+    ["added", shortTime(device.createdAt)],
+    ["agent enrolled", shortTime(physical?.enrolledAt ?? null)],
+    ["last check-in", shortTime(device.lastVerifiedAt)],
+    ["lost since", shortTime(physical?.lostAt ?? null)],
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +427,15 @@ export async function runDevicesArchiveCommand(argv: ReadonlyArray<string>): Pro
   );
   if (args.booleans.has("json")) {
     printJson(result);
+    return;
+  }
+  if (result.snapshotId === null) {
+    // A Mac: Cloudable never held its data, so there is no snapshot.
+    printFields([
+      ["device", result.deviceId],
+      ["state", "archived"],
+    ]);
+    console.log("\nArchived, never deleted. Its agent can no longer check in. The record stays.");
     return;
   }
   printFields([

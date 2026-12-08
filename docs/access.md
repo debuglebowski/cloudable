@@ -15,7 +15,7 @@ even that it exists: the API answers 404. They cannot create a device.
 
 **An admin** runs the org. People, settings, integrations, audit, archive and compliance are
 admin only. An admin creates a device for a person. The owner must be an active person of the
-org with no other live device. An admin has **no live access** to someone else's device: no
+org with no other live cloud device. A Mac they hold does not count. An admin has **no live access** to someone else's device: no
 terminal, no files, no SSH, no snapshot inspection.
 
 **An approver** decides approval requests. Admins can decide them too. Nobody decides a request
@@ -37,8 +37,22 @@ approval settings needs an approver specifically, not just any admin.
 | Change which packages it may have | no | yes | no |
 | Set a package to Ensure installed or Ensure latest version | no | yes, once a `package_ensure` approval is granted | no |
 | Restore a snapshot | yes, to the same owner | yes, to the same owner | no |
+| Add a Mac (`docs/agents.md`, "Adding a Mac") | for themselves | for any active person | no |
+| Report a Mac lost, or mark it found | yes | yes | no |
 
 Every one of these is recorded with the person who did it.
+
+A Mac is a device too, but only some rows apply to it. Connect, snapshots, restore, restart,
+upgrade, stop, start, size and CPU are cloud only: on a Mac they are a 422
+`not_supported_for_physical_device` that says so. Package requests are refused with
+`read_only_device`. Report lost and mark found are for Macs only: on a cloud device they are a
+422 `not_supported_for_cloud_device`. `deviceActionAppliesTo` in `roles.ts` holds this, and the
+console uses it to hide what does not apply.
+
+**Reporting a Mac lost signs its owner out.** Their CLI tokens and console sessions stop working,
+their SSH certificates are revoked, and their open sessions end. They sign in again to work. This
+holds when the owner reports it themselves. See `docs/lifecycle.md`, "A Mac: lost, found,
+archived".
 
 | Elsewhere | Member | Approver | Admin |
 | :--- | :--- | :--- | :--- |
