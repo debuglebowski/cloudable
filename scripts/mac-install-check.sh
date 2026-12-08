@@ -216,9 +216,24 @@ phase_enroll() {
     fail "posture OS version is not $(sw_vers -productVersion)"
   [ "$(echo "$detail" | jq -r .physical.serialNumber)" = "$(system_profiler SPHardwareDataType | sed -n 's/.*Serial Number (system): //p')" ] ||
     fail "serial number differs from system_profiler"
-  # Nobody is logged in at a runner's console, so the screen lock cannot be read (D10).
-  echo "$detail" | jq -e '.posture.reported.screenLockEnabled == null' >/dev/null ||
-    fail "screen lock should be null with nobody at the console"
+  # The screen lock is read as the person at the console (D10). Null when nobody is logged in.
+  # A GitHub runner logs its own user in, so there it should match what that user reads.
+  local console_uid lock
+  console_uid="$(stat -f %u /dev/console)"
+  lock="$(echo "$detail" | jq -c .posture.reported.screenLockEnabled)"
+  echo "console user: $(stat -f %Su /dev/console), screen lock: $lock"
+  if [ "$console_uid" = 0 ]; then
+    [ "$lock" = null ] || fail "screen lock should be null with nobody at the console"
+  elif [ "$console_uid" = "$(id -u)" ]; then
+    local want=null out
+    out="$(sysadminctl -screenLock status 2>&1 || true)"
+    if echo "$out" | grep -qi 'screenLock is off'; then
+      want=false
+    elif echo "$out" | grep -Eqi 'screenLock delay is (immediate|[0-9]+ seconds?)'; then
+      want=true
+    fi
+    [ "$lock" = "$want" ] || fail "screen lock is $lock, but the console user reads $want ($out)"
+  fi
   echo "$detail" | jq -e ".agentUpdate.installedVersion == \"$V1\"" >/dev/null || fail "installed version is not $V1"
 
   for type in device.physical_created device.enroll_token_created device.enroll_token_used \
