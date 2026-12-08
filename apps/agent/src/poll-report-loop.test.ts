@@ -16,6 +16,23 @@ const noPosture: CachedPosture = Object.assign(async () => undefined, {
 });
 const loopDeps = { readPosture: noPosture, platform: agentPlatformFor("linux") };
 
+/**
+ * For the loop-timing tests only: no OS work at all. With the Linux parts on, a CI runner's
+ * real apt and /proc reads made one cycle take seconds and the wake test flaky.
+ */
+const timingDeps = {
+  readPosture: noPosture,
+  platform: {
+    ...agentPlatformFor("linux"),
+    packages: false,
+    vulnerabilityScan: false,
+    tunnelSignal: false,
+    hardeningBaseline: false,
+    volumeUsage: false,
+    procScans: false,
+  },
+};
+
 // See wake.test.ts's comment on the same pattern: `config.ts` reads `CONTROL_PLANE_URL` (and
 // `MACHINE_TOKEN`) once, at the first import of anything that pulls it in — so there's
 // exactly one dynamic import here, in `beforeAll`, after fixing the env vars and reserving a
@@ -108,7 +125,7 @@ describe("runAgentLoop", () => {
     mock = startMockControlPlane(() => pollTimestamps.push(Date.now()));
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...timingDeps, signal: controller.signal });
 
     try {
       // The loop's very first cycle.
@@ -155,7 +172,7 @@ describe("runAgentLoop", () => {
     mock = startMockControlPlane(() => pollTimestamps.push(Date.now()));
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...timingDeps, signal: controller.signal });
 
     try {
       for (let i = 0; i < 300 && pollTimestamps.length < 1; i++) {
@@ -205,7 +222,7 @@ describe("runAgentLoop", () => {
     });
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...timingDeps, signal: controller.signal });
 
     try {
       for (let i = 0; i < 300 && !reportInFlight; i++) {
