@@ -23,7 +23,7 @@ const decodeSegment = (segment: string | undefined): Record<string, unknown> =>
 describe("kept wire names", () => {
   const savedSecret = process.env.JOIN_TOKEN_SECRET;
   afterEach(() => {
-    if (savedSecret === undefined) delete process.env.JOIN_TOKEN_SECRET;
+    if (savedSecret === undefined) Reflect.deleteProperty(process.env, "JOIN_TOKEN_SECRET");
     else process.env.JOIN_TOKEN_SECRET = savedSecret;
   });
 

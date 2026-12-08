@@ -1,0 +1,124 @@
+name: Agent compat check
+
+# Agents and tunnel daemons already on devices keep working against the control plane from
+# this commit. On deploy day every device still runs the binaries it was given and holds a
+# legacy `jt.` join token in MACHINE_TOKEN, so this builds the agent and tunnel daemon from
+# an old commit and runs them, in a fresh Ubuntu container, against this commit's control
+# plane. The check itself: `apps/control-plane/test/agent-compat.integration-check.ts`.
+#
+# Not covered: Azure managed identity, which nothing outside Azure can mint.
+on:
+  push:
+    branches: [main]
+    paths: &agent-compat-paths
+      - "apps/agent/**"
+      - "apps/tunnel-daemon/**"
+      - "apps/control-plane/src/**"
+      - "apps/control-plane/test/agent-compat.integration-check.ts"
+      - "packages/**"
+      - ".github/workflows/agent-compat-check.yml"
+  pull_request:
+    paths: *agent-compat-paths
+  workflow_dispatch:
+
+concurrency:
+  group: agent-compat-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The old binaries. 7a44aa5 is the last commit before the machine -> device rename
+  # (e975c4a), so it is what devices deployed before the rename run. Bump it to the last
+  # released agent once there is one. There are no GitHub releases yet
+  # (release-agent-cli.yml runs only on a `v*.*.*` tag, and has never run), and a release
+  # would not carry the tunnel daemon anyway, so both are built from source.
+  OLD_REF: 7a44aa5f4c3b65ddd02949d3491e9e2cc22becbb
+
+jobs:
+  agent-compat:
+    name: old agent and tunnel daemon against this control plane
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The check creates its own database on this server. Same settings as ci.yml.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cloudable
+          POSTGRES_PASSWORD: cloudable
+          POSTGRES_DB: cloudable
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U cloudable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cloudable:cloudable@localhost:5442/cloudable
+      # Fail rather than skip when Docker, Postgres or a binary is missing.
+      AGENT_COMPAT_CHECK_REQUIRED: "1"
+      AGENT_COMPAT_LOG_DIR: ${{ github.workspace }}/agent-compat-logs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout old ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.OLD_REF }}
+          path: old
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      # Its own install: the old tree has its own lockfile. Built with the old build scripts,
+      # so the agent reports the version a deployed one does.
+      - name: Build old agent and tunnel daemon
+        working-directory: old
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          GIT_COMMIT="$OLD_REF" bun run --cwd apps/agent build
+          bun run --cwd apps/tunnel-daemon build
+          echo "OLD_AGENT_BINARY=$PWD/apps/agent/dist/cloudable-agent-linux-x64" >> "$GITHUB_ENV"
+          echo "OLD_TUNNEL_DAEMON_BINARY=$PWD/apps/tunnel-daemon/dist/cloudable-tunnel-daemon-linux-x64" >> "$GITHUB_ENV"
+          echo "OLD_AGENT_VERSION=$(echo "$OLD_REF" | cut -c1-7)" >> "$GITHUB_ENV"
+
+      # The check treats an unmigrated server as no Postgres at all (`isDbReachable`).
+      - name: Migrate database
+        run: bun run --cwd packages/schema db:migrate
+
+      # Same image and tag as machine-shell-check.yml, which the check finds and reuses.
+      - name: Resolve image tag
+        id: image-tag
+        run: |
+          hash=$(sha256sum apps/agent/docker/fresh-user-device/Dockerfile | cut -c1-12)
+          echo "tag=cloudable-fresh-user-device:${hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build fresh-user-device image (cached)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: apps/agent/docker/fresh-user-device
+          push: false
+          load: true
+          tags: ${{ steps.image-tag.outputs.tag }}
+          # Its own scope, so it does not evict the other workflows' cache index.
+          cache-from: type=gha,scope=agent-compat
+          cache-to: type=gha,mode=max,scope=agent-compat
+
+      - name: Old binaries against this control plane
+        run: bun run --cwd apps/control-plane test:agent-compat
+
+      - name: Print logs
+        if: failure()
+        run: |
+          for f in agent-compat-logs/*.log; do
+            echo "::group::$f"
+            cat "$f"
+            echo "::endgroup::"
+          done
