@@ -14,8 +14,10 @@ import type {
   DeviceEnrollmentResponse,
   EnrollTokenView,
 } from "@cloudable/contracts";
+import type * as schema from "@cloudable/schema";
 import { events, deviceCredentials, devices, enrollTokens } from "@cloudable/schema";
 import { and, desc, eq } from "drizzle-orm";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Schema } from "effect";
 import { ulid } from "ulid";
 import { config } from "../../config";
@@ -97,7 +99,7 @@ export const toCredentialView = (row: CredentialRow): DeviceCredentialView => ({
  * (`apps/agent/systemd/cloudable-agent.service`). It writes the agent's env file, removes any
  * old device credential so the agent enrolls with this token, and restarts the agent.
  */
-export const enrollCommandFor = (controlPlaneUrl: string, token: string): string =>
+export const linuxEnrollCommandFor = (controlPlaneUrl: string, token: string): string =>
   [
     "sudo install -d -m 700 /etc/cloudable",
     `printf 'CONTROL_PLANE_URL=%s\\nMACHINE_TOKEN=%s\\n' '${controlPlaneUrl}' '${token}' | sudo tee /etc/cloudable/agent.env >/dev/null`,
@@ -105,6 +107,62 @@ export const enrollCommandFor = (controlPlaneUrl: string, token: string): string
     "sudo rm -f /etc/cloudable/device-credential",
     "sudo systemctl restart cloudable-agent",
   ].join(" && ");
+
+/**
+ * The line a person runs in Terminal on a Mac. It fetches the install script from this control
+ * plane (`GET /install/mac.sh`, no secrets in it) and runs it as root with the token. The
+ * script installs the agent, or replaces its token when the agent is there already.
+ */
+export const macInstallCommandFor = (controlPlaneUrl: string, token: string): string =>
+  `curl -fsSL '${controlPlaneUrl.replace(/\/+$/, "")}/install/mac.sh' | sudo sh -s -- '${token}'`;
+
+/** The enroll command for a device of this kind. A physical device is a Mac in Phase 1. */
+export const enrollCommandFor = (
+  controlPlaneUrl: string,
+  token: string,
+  kind: "cloud" | "physical" = "cloud",
+): string =>
+  kind === "physical"
+    ? macInstallCommandFor(controlPlaneUrl, token)
+    : linuxEnrollCommandFor(controlPlaneUrl, token);
+
+type Tx = Parameters<Parameters<PostgresJsDatabase<typeof schema>["transaction"]>[0]>[0];
+
+/**
+ * Inserts a new enroll token and its `device.enroll_token_created` event, inside the caller's
+ * transaction. Returns the row and the plain token, which is never stored.
+ */
+export const insertEnrollToken = async (
+  tx: Tx,
+  input: { orgId: string; deviceId: string; personId: string; now: Date; correlationId?: string },
+): Promise<{ row: TokenRow; token: string }> => {
+  const token = newEnrollToken();
+  const [inserted] = await tx
+    .insert(enrollTokens)
+    .values({
+      orgId: input.orgId,
+      deviceId: input.deviceId,
+      tokenHash: hashSecret(token),
+      createdByPersonId: input.personId,
+      createdAt: input.now,
+      expiresAt: new Date(input.now.getTime() + ENROLL_TOKEN_TTL_MS),
+    })
+    .returning();
+  if (!inserted) throw new Error("enroll token insert returned no row");
+  await tx.insert(events).values(
+    toEventRows([
+      buildEvent("device.enroll_token_created", {
+        orgId: input.orgId,
+        actorType: "person",
+        actorId: input.personId,
+        deviceId: input.deviceId,
+        correlationId: input.correlationId ?? ulid(),
+        payload: { tokenId: inserted.id, expiresAt: inserted.expiresAt.toISOString() },
+      }),
+    ]),
+  );
+  return { row: inserted, token };
+};
 
 export const createEnrollToken = (input: {
   deviceId: string;
@@ -121,7 +179,7 @@ export const createEnrollToken = (input: {
     const now = input.now ?? new Date();
     const [device] = yield* dbTry("reading device", () =>
       db
-        .select({ orgId: devices.orgId, state: devices.state })
+        .select({ orgId: devices.orgId, state: devices.state, kind: devices.kind })
         .from(devices)
         .where(eq(devices.id, input.deviceId))
         .limit(1),
@@ -133,41 +191,21 @@ export const createEnrollToken = (input: {
       return yield* Effect.fail(conflict("The device is archived. It cannot enroll."));
     }
 
-    const token = newEnrollToken();
-    const row = yield* dbTry("creating enroll token", () =>
-      db.transaction(async (tx) => {
-        const [inserted] = await tx
-          .insert(enrollTokens)
-          .values({
-            orgId: input.orgId,
-            deviceId: input.deviceId,
-            tokenHash: hashSecret(token),
-            createdByPersonId: input.personId,
-            createdAt: now,
-            expiresAt: new Date(now.getTime() + ENROLL_TOKEN_TTL_MS),
-          })
-          .returning();
-        if (!inserted) throw new Error("enroll token insert returned no row");
-        await tx.insert(events).values(
-          toEventRows([
-            buildEvent("device.enroll_token_created", {
-              orgId: input.orgId,
-              actorType: "person",
-              actorId: input.personId,
-              deviceId: input.deviceId,
-              correlationId: ulid(),
-              payload: { tokenId: inserted.id, expiresAt: inserted.expiresAt.toISOString() },
-            }),
-          ]),
-        );
-        return inserted;
-      }),
+    const { row, token } = yield* dbTry("creating enroll token", () =>
+      db.transaction((tx) =>
+        insertEnrollToken(tx, {
+          orgId: input.orgId,
+          deviceId: input.deviceId,
+          personId: input.personId,
+          now,
+        }),
+      ),
     );
 
     return {
       enrollToken: toTokenView(row, now),
       token,
-      command: enrollCommandFor(config.controlPlaneBaseUrl, token),
+      command: enrollCommandFor(config.controlPlaneBaseUrl, token, device.kind),
     };
   });
 

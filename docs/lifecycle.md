@@ -21,6 +21,14 @@ wire types in `packages/contracts/src/domains/archive.ts`.
                                                                              └───────────────────┘
 ```
 
+**A Mac** (a physical device, `docs/agents.md`, "macOS") uses the same states. It is born in
+`provisioning` when the owner or an admin adds it, and its agent's first check-in moves it to
+`running`, the same `markVerified` step a cloud device takes. Nothing provisions, stops,
+starts, snapshots or restores a Mac: those are cloud operations, and the cloud loops only read
+devices with a `cloud_devices` row. Archiving a Mac, offboarding its owner and reporting it lost
+are not built yet (step 5). Until then a Mac leaves service by uninstalling its agent and
+revoking its credential; its record stays.
+
 There is exactly one path back: **a restore onto an archived device un-archives it**
 (`domain/archive/perform-restore.ts`'s `claimDeviceForRestore` sets `provisioning` and
 clears `archivedAt`). Nothing else does, and nothing unattended is allowed to —

@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import type { AgentRelease, AgentUpdateObservation, AgentUpdateReport } from "@cloudable/contracts";
+import { type AgentTarget, agentTargetFor } from "./platform";
 import { type Downloader, sha256OfFile } from "./vulnerability-scan/scanner-install";
 
 export const UPDATE_EXIT = 75;
@@ -36,13 +37,46 @@ interface Journal {
   notBefore: number;
   attempts: number;
   observations: AgentUpdateObservation[];
+  /** The build that was staged. Absent in a journal written before Mac builds existed: Linux. */
+  target?: AgentTarget;
 }
+/**
+ * Apple Silicon runs only signed code. The Mac build that `bun build --compile` writes (Bun
+ * 1.3.6) carries a signature that no longer matches its contents, so macOS kills it on start.
+ * The agent signs it ad hoc with the Mac's own `/usr/bin/codesign`, after the checksum matched.
+ * An ad hoc signature proves nothing about who built it; the checksum against the control
+ * plane's manifest does that. The install script (`/install/mac.sh`) does the same. Linux: nothing.
+ */
+export async function signForMac(path: string, target: AgentTarget): Promise<void> {
+  if (!target.startsWith("darwin-")) return;
+  const proc = Bun.spawn(["/usr/bin/codesign", "--force", "--sign", "-", path], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const [stderr, code] = await Promise.all([
+    new Response(proc.stderr as ReadableStream).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`codesign failed (${code}): ${stderr.trim().slice(0, 200)}`);
+}
+
 /** Only executable and adjacent updater files are touched. Credentials and scanner state stay put. */
 export class AgentUpdater {
   readonly journal: string;
   readonly stage: string;
   readonly previous: string;
-  constructor(readonly binary: string) {
+  constructor(
+    readonly binary: string,
+    /**
+     * Makes a verified download runnable, right before it replaces the executable. On a Mac
+     * that is an ad hoc code signature (see `signForMac`). Replaced by tests.
+     */
+    private readonly makeRunnable: (
+      path: string,
+      target: AgentTarget,
+    ) => Promise<void> = signForMac,
+  ) {
     this.journal = `${binary}.update.json`;
     this.stage = `${binary}.download`;
     this.previous = `${binary}.previous`;
@@ -135,10 +169,8 @@ export class AgentUpdater {
     platform = process.platform,
   ): Promise<boolean> {
     if (!release) return false;
-    const target =
-      platform === "linux" && (arch === "x64" || arch === "arm64")
-        ? (`linux-${arch}` as const)
-        : null;
+    // linux-x64, linux-arm64 or darwin-arm64. Anything else never updates.
+    const target = agentTargetFor(platform, arch) ?? null;
     if (
       !target ||
       !/^[a-zA-Z0-9._-]{1,128}$/.test(release.releaseId) ||
@@ -192,6 +224,7 @@ export class AgentUpdater {
       chmodSync(this.stage, 0o755);
       this.sync(this.stage);
       j.phase = "staged";
+      j.target = target;
       this.save(j);
       return true;
     } catch (error) {
@@ -204,12 +237,19 @@ export class AgentUpdater {
   async activate(): Promise<void> {
     const j = this.read();
     if (!j || j.phase !== "staged") return;
-    const artifact = Object.values(j.release.artifacts).find((a) =>
-      a.downloadPath.endsWith(`linux-${process.arch}`),
-    );
+    const target = j.target ?? agentTargetFor("linux", process.arch);
+    const artifact = target ? j.release.artifacts[target] : undefined;
     if (!artifact || (await sha256OfFile(this.stage)) !== artifact.sha256) {
       rmSync(this.stage, { force: true });
       this.observe(j, "failed", "staged binary missing or checksum changed");
+      return;
+    }
+    try {
+      // After the checksum: it is the downloaded file that must match the release.
+      await this.makeRunnable(this.stage, target as AgentTarget);
+    } catch (error) {
+      rmSync(this.stage, { force: true });
+      this.observe(j, "failed", `could not prepare the staged binary: ${String(error)}`);
       return;
     }
     try {

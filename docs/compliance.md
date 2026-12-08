@@ -33,6 +33,11 @@ One check can evidence several controls; one control usually needs several check
 
 Checks 1–5 belong to other feature units and are registered into `COMPLIANCE_CHECKS` as they land — this file, `control-map.ts`, and every endpoint below iterate that array generically, so they work correctly with however many of them are actually registered (including zero).
 
+**Macs.** A Mac (a physical device) is in scope for checks 2, 6 and 9–14. Checks 3, 7 and 8 read
+what only a Linux cloud device has: a software inventory, a vulnerability scan, apt sources. They
+leave Macs out, in `appliesTo` and in `evaluate`, so an org whose only devices are Macs reads
+`not_applicable` for them, never a vacuous `pass`. See `docs/agents.md`, "macOS".
+
 **This is a starting set, not a ceiling.** A control with no registered check displays as `manual_action_required` or `not_covered` (see below) rather than silently omitting the control.
 
 ### Check #6 — "Devices are reporting" (this unit)
@@ -54,6 +59,10 @@ recorded as `device.stopped`, so its silence is expected. Once started, its agen
 a poll or two. See "Stopping and starting a device" in `docs/lifecycle.md`.
 
 The `createdAt` branch matters: a device defaults to `state = 'provisioning'`, `lastVerifiedAt = NULL` until the control agent's first successful poll. Without it, every device would fail this check for the first few minutes of its life, before the agent has had any chance to report. A device still stuck in `provisioning` past the threshold, with no report ever recorded, is correctly flagged — that's a real signal, not a startup artifact.
+
+**A Mac that sleeps is flagged too.** A closed laptop does not poll, so after five minutes it reads
+as not reporting, and clears on its next check-in. The finding is true (Cloudable cannot see it),
+but noisy for laptops. A longer window for physical devices is open for step 5.
 
 **Threshold**: `REPORTING_STALENESS_THRESHOLD_MINUTES = 5`, a named constant in `devices-reporting.ts`. The control agent polls roughly every 30s with exponential backoff up to a ~10 minute cap on failure. Five minutes is ~10x the happy-path poll interval — comfortably past a single missed poll or a short burst of jittered backoff, but well inside the ~10 minute cap, so a device that has genuinely gone dark is flagged before an auditor would notice on their own, rather than only after the cap is reached.
 
@@ -195,7 +204,7 @@ Three named exports:
   - `vulnerability_scan_status` is `disabled` (the org has scanning off), `current`, `overdue`, `never_scanned`, or `stopped` (the device is not running and has no current scan, so it cannot be scanned until it boots). `last_scan_at` is the finish time of the last completed scan, empty if there is none. `open_critical` and `open_high` count open findings. The same rules as the compliance check and the console; see `docs/vulnerability-scanning.md`.
   - `hardening_baseline` is the security baseline label the device's own agent last reported (`cis-ubuntu-l1-v1`), or `none`. See `docs/hardening.md` for what the label means, the exceptions, and the rest of the evidence table.
   - `encryption_status` is `"encrypted_at_rest"` for `provider: "azure"` devices (Azure managed disks are encrypted at rest by Storage Service Encryption unconditionally, never opted out of). Any other device says what its agent read: `"encrypted"` or `"not_encrypted"` (FileVault on a Mac). `"unknown"` when nothing can tell, as for Docker/Fake. `patch_status` is derived from the device's own `upgrade_attempts` history: `"up_to_date"` (latest attempt succeeded), `"upgrade_failed"` (latest attempt rolled back/aborted), or `"never_upgraded"` (no attempt on record) — this reflects OS-image patch level. Live OS patch state is in `pending_security_updates` and `security_updates_pending_since`, and the `os-patched` check.
-  - `drift_status` comes from the `no-undeclared-software` check (unit 8) when it's registered in `COMPLIANCE_CHECKS`: `"drifted"` if that check has an open finding for the device, `"clean"` otherwise. Reports `"unknown"` for every device if that check isn't registered yet, rather than guessing.
+  - `drift_status` comes from the `no-undeclared-software` check (unit 8) when it's registered in `COMPLIANCE_CHECKS`: `"drifted"` if that check has an open finding for the device, `"clean"` otherwise. Reports `"unknown"` for every device if that check isn't registered yet, rather than guessing. A Mac reads `"not_applicable"`: it reports no software inventory in Phase 1, so "clean" would claim a look that never happened.
 
 - `GET /api/v1/compliance/exports/vulnerabilities.csv` — one row per vulnerability finding, open and resolved, for every device in the org including archived ones: `device_id, device_name, vulnerability_id, package, ecosystem, installed_version, fixed_version, severity, status, first_seen_at, open_days, fix_available_since, last_seen_at, resolved_at`. For a resolved finding `open_days` is how long it took to fix. Resolved rows are kept for the org's event retention window.
 

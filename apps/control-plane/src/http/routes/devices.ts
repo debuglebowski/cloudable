@@ -137,7 +137,7 @@ const deviceSummaryFields = {
   posture: Schema.optional(postureViewSchema),
 };
 
-const deviceSummarySchema = Schema.Struct(deviceSummaryFields);
+export const deviceSummarySchema = Schema.Struct(deviceSummaryFields);
 
 // Logging tier resolves org → device, same chain as everything
 // else — `source` is "org" when the device has no override of its own,

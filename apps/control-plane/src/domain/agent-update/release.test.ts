@@ -44,3 +44,28 @@ test("missing artifact, invalid hash and unsafe filename fail closed", () => {
     ),
   ).toBeNull();
 });
+test("the Mac build is optional, and served from its own fixed path when present", () => {
+  expect(parseAgentManifest(manifest, () => true)?.artifacts["darwin-arm64"]).toBeUndefined();
+  const withMac = {
+    ...manifest,
+    artifacts: {
+      ...manifest.artifacts,
+      "darwin-arm64": { file: "cloudable-agent-darwin-arm64", sha256: "c".repeat(64) },
+    },
+  };
+  expect(parseAgentManifest(withMac, () => true)?.artifacts["darwin-arm64"]).toEqual({
+    sha256: "c".repeat(64),
+    downloadPath: "/_internal/binaries/cloudable-agent-darwin-arm64",
+  });
+  // Listed but broken or missing: fail closed, the same as a Linux build.
+  expect(
+    parseAgentManifest(
+      {
+        ...withMac,
+        artifacts: { ...withMac.artifacts, "darwin-arm64": { file: "x", sha256: "c".repeat(64) } },
+      },
+      () => true,
+    ),
+  ).toBeNull();
+  expect(parseAgentManifest(withMac, (file) => file !== "cloudable-agent-darwin-arm64")).toBeNull();
+});

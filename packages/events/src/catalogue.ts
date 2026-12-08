@@ -150,4 +150,7 @@ export const EVENT_TYPES = [
 
   // --- posture: security facts the agent reports (decision D9) ---
   "device.posture_changed",
+
+  // --- physical devices: a Mac a person holds (Mac plan, section 2) ---
+  "device.physical_created",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

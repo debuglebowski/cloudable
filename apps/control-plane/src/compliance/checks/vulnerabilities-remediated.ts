@@ -62,6 +62,9 @@ export type VulnerabilityFindingReason =
  *
  * "No findings" is not "no vulnerabilities". The scanner only knows vulnerabilities that are in
  * its database, in operating system packages. A passing check says the process is working.
+ *
+ * Cloud devices only. The scanner runs on Linux. A Mac is never scanned, and would
+ * otherwise fail as never scanned. Mac vulnerability scanning is not in Phase 1.
  */
 export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
   id: CHECK_ID,
@@ -73,7 +76,23 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
     Effect.gen(function* () {
       const db = yield* Db;
       const settings = yield* readVulnerabilityScanSettings(db, orgId).pipe(Effect.orDie);
-      return settings.enabled;
+      if (!settings.enabled) return false;
+      // Scanning on, but nothing it can scan (only Macs, or no devices): not applicable,
+      // rather than a pass for a check that looked at nothing.
+      const cloud = yield* Effect.tryPromise(() =>
+        db
+          .select({ id: devices.id })
+          .from(devices)
+          .where(
+            and(
+              eq(devices.orgId, orgId),
+              eq(devices.kind, "cloud"),
+              notInArray(devices.state, ARCHIVED_STATES),
+            ),
+          )
+          .limit(1),
+      ).pipe(Effect.orDie);
+      return cloud.length > 0;
     }),
 
   evaluate: ({ orgId }) =>
@@ -88,7 +107,13 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
         db
           .select({ id: devices.id, state: devices.state, createdAt: devices.createdAt })
           .from(devices)
-          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
+          .where(
+            and(
+              eq(devices.orgId, orgId),
+              eq(devices.kind, "cloud"),
+              notInArray(devices.state, ARCHIVED_STATES),
+            ),
+          ),
       ).pipe(Effect.orDie);
       const ids = fleet.map((device) => device.id);
 

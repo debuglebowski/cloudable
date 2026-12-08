@@ -1,15 +1,21 @@
 /** Releases are supplied by the deployed control plane, never a public latest feed. */
+export interface AgentReleaseArtifact {
+  readonly sha256: string;
+  readonly downloadPath: string;
+}
+
 export interface AgentRelease {
   readonly releaseId: string;
   readonly version: string;
+  /**
+   * One build per target. The two Linux builds are always there. `darwin-arm64` (decision D7)
+   * was added later, so it is optional: an agent reads only its own key, and older Linux
+   * agents never look at it.
+   */
   readonly artifacts: Readonly<
-    Record<
-      "linux-x64" | "linux-arm64",
-      {
-        readonly sha256: string;
-        readonly downloadPath: string;
-      }
-    >
+    Record<"linux-x64" | "linux-arm64", AgentReleaseArtifact> & {
+      "darwin-arm64"?: AgentReleaseArtifact;
+    }
   >;
 }
 export interface AgentUpdateObservation {

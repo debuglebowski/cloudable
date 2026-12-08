@@ -49,6 +49,9 @@ const stringArray = (value: unknown): string[] | null =>
  * catches a device that has gone quiet.
  *
  * `detailKey` is the device id — one finding per device, matching check #2.
+ *
+ * Cloud devices only. A physical device (a Mac) reports no software inventory in Phase 1,
+ * so there is nothing to compare. An org with only Macs is not applicable.
  */
 export const noUndeclaredSoftwareCheck: ComplianceCheck = {
   id: "no-undeclared-software",
@@ -67,7 +70,13 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
         db
           .select({ id: devices.id })
           .from(devices)
-          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES)))
+          .where(
+            and(
+              eq(devices.orgId, orgId),
+              eq(devices.kind, "cloud"),
+              notInArray(devices.state, ARCHIVED_STATES),
+            ),
+          )
           .limit(1),
       ).pipe(Effect.orDie);
       return rows.length > 0;
@@ -82,7 +91,13 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           db
             .select()
             .from(devices)
-            .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
+            .where(
+              and(
+                eq(devices.orgId, orgId),
+                eq(devices.kind, "cloud"),
+                notInArray(devices.state, ARCHIVED_STATES),
+              ),
+            ),
         ),
       );
 

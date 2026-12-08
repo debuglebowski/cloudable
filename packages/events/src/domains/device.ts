@@ -308,4 +308,14 @@ export type DeviceEvent =
           { from: string | number | boolean | null; to: string | number | boolean | null }
         >;
       };
+    })
+  | (EventEnvelope & {
+      /**
+       * The owner or an admin added a physical device for a person. Its own type, not a
+       * variant of `device.created`: that payload says where a cloud VM runs (provider,
+       * region, size, image), and a laptop has none of it. Serial and model are not known
+       * yet; the first posture report brings them (`device.posture_changed`).
+       */
+      type: "device.physical_created";
+      payload: { name: string; platform: "darwin" };
     });

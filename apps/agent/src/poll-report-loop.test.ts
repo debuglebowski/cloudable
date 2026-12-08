@@ -3,6 +3,18 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentUpdater } from "./agent-update";
+import { agentPlatformFor } from "./platform";
+import type { CachedPosture } from "./posture/collector";
+
+/**
+ * Every loop test runs the Linux agent's parts and never the OS's real posture commands. A
+ * real posture read runs `apt-get -s dist-upgrade` on a Linux runner and `softwareupdate` on a
+ * Mac, which made a cycle slow enough to fail timing-sensitive tests.
+ */
+const noPosture: CachedPosture = Object.assign(async () => undefined, {
+  invalidateUpdates() {},
+});
+const loopDeps = { readPosture: noPosture, platform: agentPlatformFor("linux") };
 
 // See wake.test.ts's comment on the same pattern: `config.ts` reads `CONTROL_PLANE_URL` (and
 // `MACHINE_TOKEN`) once, at the first import of anything that pulls it in — so there's
@@ -96,7 +108,7 @@ describe("runAgentLoop", () => {
     mock = startMockControlPlane(() => pollTimestamps.push(Date.now()));
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
 
     try {
       // The loop's very first cycle.
@@ -143,7 +155,7 @@ describe("runAgentLoop", () => {
     mock = startMockControlPlane(() => pollTimestamps.push(Date.now()));
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
 
     try {
       for (let i = 0; i < 300 && pollTimestamps.length < 1; i++) {
@@ -193,7 +205,7 @@ describe("runAgentLoop", () => {
     });
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ signal: controller.signal });
+    const loopPromise = loop.runAgentLoop({ ...loopDeps, signal: controller.signal });
 
     try {
       for (let i = 0; i < 300 && !reportInFlight; i++) {
@@ -359,7 +371,11 @@ describe("runAgentLoop: vulnerability scanning", () => {
     until: () => boolean,
   ) => {
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ signal: controller.signal, scanManager: manager });
+    const loopPromise = loop.runAgentLoop({
+      ...loopDeps,
+      signal: controller.signal,
+      scanManager: manager,
+    });
     try {
       await waitFor(until);
     } finally {
@@ -476,7 +492,11 @@ describe("runAgentLoop: vulnerability scanning", () => {
     });
 
     const controller = new AbortController();
-    const loopPromise = loop.runAgentLoop({ signal: controller.signal, scanManager: manager });
+    const loopPromise = loop.runAgentLoop({
+      ...loopDeps,
+      signal: controller.signal,
+      scanManager: manager,
+    });
     try {
       await waitFor(() => (mock?.polls.length ?? 0) >= 1 && (mock?.reports.length ?? 0) >= 1);
       for (const target of [2, 3]) {
@@ -580,6 +600,7 @@ for (const acknowledged of [true, false]) {
     try {
       await expect(
         loop.runAgentLoop({
+          ...loopDeps,
           signal: controller.signal,
           updater,
           scanManager: fakeScanManager({}).manager,
@@ -599,3 +620,84 @@ for (const acknowledged of [true, false]) {
     }
   });
 }
+
+test("on a Mac the loop is read-only: posture goes out, no package work runs", async () => {
+  const controller = new AbortController();
+  let reported: import("@cloudable/contracts").AgentReportRequest | undefined;
+  const server = Bun.serve({
+    port,
+    async fetch(req, srv) {
+      const path = new URL(req.url).pathname;
+      if (path.endsWith("/wake")) {
+        if (srv.upgrade(req)) return;
+        return new Response(null, { status: 400 });
+      }
+      if (path.endsWith("/attest"))
+        return Response.json({
+          bearerToken: "mac-token",
+          expiresAt: new Date(Date.now() + 900000).toISOString(),
+          orgId: "org",
+          deviceId: "device",
+        });
+      if (path.endsWith("/poll"))
+        return Response.json({
+          version: "v1",
+          packages: ["jq"],
+          settings: { vulnerabilityScan: { enabled: true } },
+          // A physical device is never sent any. If one arrives, it is closed, not run.
+          pendingActions: [{ id: "a1", op: "install", packageName: "jq", versionPin: null }],
+        });
+      if (path.endsWith("/report")) {
+        reported = (await req.json()) as import("@cloudable/contracts").AgentReportRequest;
+        controller.abort();
+        return Response.json({ acknowledged: true });
+      }
+      return new Response(null, { status: 404 });
+    },
+    websocket: { message() {} },
+  });
+  attestation.clearCachedSession();
+  const posture = {
+    collectedAt: "2026-12-08T00:00:00.000Z",
+    platform: "darwin" as const,
+    osName: "macOS",
+    osVersion: "27.2.1",
+    diskEncrypted: true,
+    firewallEnabled: true,
+    pendingUpdates: 0,
+    pendingSecurityUpdates: 0,
+    autoUpdatesEnabled: true,
+    sipEnabled: true,
+    gatekeeperEnabled: true,
+    screenLockEnabled: null,
+    serialNumber: "S",
+    model: "M",
+  };
+  try {
+    await expect(
+      loop.runAgentLoop({
+        signal: controller.signal,
+        platform: agentPlatformFor("darwin"),
+        readPosture: Object.assign(async () => posture, { invalidateUpdates() {} }),
+      }),
+    ).rejects.toThrow("agent loop aborted");
+    expect(reported?.posture).toEqual(posture);
+    expect(reported?.installedPackages).toEqual([]);
+    expect(reported?.openPorts).toEqual([]);
+    expect(reported?.actionResults).toEqual([
+      {
+        id: "a1",
+        outcome: "failed",
+        detail: "this device is read-only: the agent runs no package actions on it",
+      },
+    ]);
+    expect(reported?.volumeUsage).toBeUndefined();
+    expect(reported?.hardeningBaseline).toBeUndefined();
+    expect(reported?.scanner).toBeUndefined();
+    expect(reported?.aptSources).toBeUndefined();
+  } finally {
+    controller.abort();
+    server.stop(true);
+    attestation.clearCachedSession();
+  }
+});

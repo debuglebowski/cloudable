@@ -3,7 +3,7 @@ import type { DevicePosture, DevicePostureView, PostureFact } from "@cloudable/c
 import type { DomainEvent } from "@cloudable/events";
 import type * as schema from "@cloudable/schema";
 import { events, type StoredDevicePosture, devices, physicalDevices } from "@cloudable/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect } from "effect";
 import { toEventRows } from "../../services/EventBus";
@@ -93,7 +93,7 @@ export const nextSecurityUpdatesPendingSince = (
  * Stores a reported posture and records `device.posture_changed` when a recorded field
  * changed. One transaction with the device row locked, so two overlapping reports cannot
  * both record the same change. For a laptop it also keeps `physical_devices.model` and
- * `os_version` current.
+ * `os_version` current, and fills `serial_number` the first time.
  */
 export const recordReportedPosture = (
   db: PostgresJsDatabase<typeof schema>,
@@ -132,6 +132,14 @@ export const recordReportedPosture = (
           await tx
             .update(physicalDevices)
             .set({
+              // The serial is set once, by the first report that carries one. The hardware
+              // does not change under a device; a different serial later is a different
+              // laptop on the same credential, and stays visible in the posture.
+              ...(next.serialNumber !== null
+                ? {
+                    serialNumber: sql`COALESCE(${physicalDevices.serialNumber}, ${next.serialNumber})`,
+                  }
+                : {}),
               ...(next.model !== null ? { model: next.model } : {}),
               ...(next.osVersion !== null ? { osVersion: next.osVersion } : {}),
             })

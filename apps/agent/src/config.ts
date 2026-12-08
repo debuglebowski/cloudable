@@ -1,4 +1,8 @@
 import { DEVICE_CREDENTIAL_PATH } from "@cloudable/contracts";
+import { loadEnvFile } from "./env-file";
+
+// Under launchd the agent reads its own env file (`env-file.ts`). Under systemd this does nothing.
+loadEnvFile();
 
 function required(name: string): string {
   const v = process.env[name];

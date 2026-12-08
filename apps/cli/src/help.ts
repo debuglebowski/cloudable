@@ -233,6 +233,19 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
       },
       {
+        name: "add-mac",
+        summary: "Add a Mac and print the command that installs its agent",
+        options: [
+          { flag: "--owner <email|id>", description: "Whose Mac it is (default: you)" },
+          { flag: "--name <name>", description: "Device name (default: a generated one)" },
+        ],
+        notes: [
+          "You can add a Mac for yourself. An admin can add one for anyone. Recorded.",
+          "Apple Silicon only. The agent reads the Mac's security settings and changes nothing.",
+          "The command holds a single-use token that works for 7 days. It is printed once.",
+        ],
+      },
+      {
         name: "enroll-tokens",
         summary: "Single-use keys that let a device prove who it is",
         subcommands: [

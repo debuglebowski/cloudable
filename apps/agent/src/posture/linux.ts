@@ -1,7 +1,7 @@
 /**
  * Posture on Linux. The agent runs as root, so every command here can read what it needs.
- * Every command is an argv array, never a shell string, and runs with `LC_ALL=C` so its
- * output is in the English this parser expects.
+ * Every command is an argv array, never a shell string, runs with `LC_ALL=C` so its
+ * output is in the English this parser expects, and has a time limit (`command.ts`).
  *
  * - OS: `/etc/os-release`.
  * - Firewall: `ufw status`, else an nftables or iptables input chain that drops or rejects
@@ -15,30 +15,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { CommandResult, CommandRunner } from "../installed-packages";
 import type { PendingUpdates, PostureCollector, PostureFacts } from "./collector";
+import { cLocaleRunner, cLocaleRunnerWithTimeout } from "./command";
+
+export { cLocaleRunner } from "./command";
+
+/** A full upgrade simulation reads every package list. Slow on a small VM, never this slow. */
+const APT_SIMULATION_TIMEOUT_MS = 5 * 60 * 1000;
 
 const OS_RELEASE_PATH = "/etc/os-release";
 const UNATTENDED_UPGRADE_BINARY = "/usr/bin/unattended-upgrade";
-
-/** Runs a command in the C locale. Null when the binary cannot be started. */
-export const cLocaleRunner: CommandRunner = {
-  async run(binary, args) {
-    try {
-      const proc = Bun.spawn([binary, ...args], {
-        stdout: "pipe",
-        stderr: "pipe",
-        env: { ...process.env, LC_ALL: "C", LANG: "C" },
-      });
-      const [stdout, stderr, exitCode] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      return { stdout, stderr, exitCode };
-    } catch {
-      return null;
-    }
-  },
-};
 
 /** `KEY=value` lines, quotes removed. */
 export function parseOsRelease(text: string): { osName: string | null; osVersion: string | null } {
@@ -193,6 +178,7 @@ export interface LinuxPostureDeps {
 
 export function linuxPostureCollector(deps: LinuxPostureDeps = {}): PostureCollector {
   const runner = deps.runner ?? cLocaleRunner;
+  const updatesRunner = deps.runner ?? cLocaleRunnerWithTimeout(APT_SIMULATION_TIMEOUT_MS);
   const readFile = deps.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
   const fileExists = deps.fileExists ?? existsSync;
 
@@ -231,7 +217,7 @@ export function linuxPostureCollector(deps: LinuxPostureDeps = {}): PostureColle
 
     async readPendingUpdates(): Promise<PendingUpdates> {
       // `-s` simulates. NoLocking lets it run while apt holds its lock for something else.
-      const result = await runner.run("apt-get", [
+      const result = await updatesRunner.run("apt-get", [
         "-s",
         "-o",
         "Debug::NoLocking=true",

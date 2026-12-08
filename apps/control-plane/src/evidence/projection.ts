@@ -398,6 +398,8 @@ function summarize(row: RawEventRow): string {
         ? `The device reported its security posture for the first time: ${fields}.`
         : `The device's security posture changed: ${fields}.`;
     }
+    case "device.physical_created":
+      return `Physical device "${event.payload.name}" (${event.payload.platform}) was added and waits for its agent's first check-in.`;
     case "device.profile_assigned":
       return `Device moved from ${event.payload.previousProfileId ? `profile ${event.payload.previousProfileId}` : "no profile"} to ${event.payload.profileId ? `profile ${event.payload.profileId}` : "no profile"}.`;
 
@@ -509,6 +511,7 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "device.credential_issued":
     case "device.credential_revoked":
     case "device.posture_changed":
+    case "device.physical_created":
       return undefined;
 
     default:

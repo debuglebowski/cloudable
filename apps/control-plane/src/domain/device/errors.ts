@@ -116,6 +116,8 @@ export class PackageActionRejected extends Schema.TaggedError<PackageActionRejec
       "reason_required",
       // Uninstalling a package set to Ensure: Cloudable would put it straight back.
       "ensured_package",
+      // A physical device (a Mac): Phase 1 changes nothing on it. Added later, additive.
+      "read_only_device",
     ),
     message: Schema.String,
     requestId: Schema.String,

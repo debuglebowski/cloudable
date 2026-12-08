@@ -387,29 +387,36 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           );
         }
 
+        // A physical device (a Mac) is read-only in Phase 1: its agent reports no software
+        // inventory, so none is stored. An empty list stored as one would read as "we looked
+        // and found nothing", and become the device's baseline.
+        const isCloud = (device.kind ?? "cloud") === "cloud";
+
         // Persist the inventory. The baseline — what the image shipped with —
         // fills itself on the first report that arrives and is never rewritten;
         // see `recordReportedPackages` for why this is not keyed off
         // `wasFirstSeen`.
-        yield* deviceService
-          .recordReportedPackages({
-            deviceId: device.id,
-            installedPackages: payload.installedPackages,
-            manuallyInstalledPackages: payload.manuallyInstalledPackages,
-            declaredPackageVersions: payload.declaredPackageVersions,
-            availablePackageVersions: payload.availablePackageVersions,
-            observedAt: now,
-          })
-          .pipe(
-            // Logged, not swallowed. A report that silently fails to store
-            // anything leaves the packages table looking like a device that
-            // never spoke, which is indistinguishable from a real problem.
-            Effect.catchAll((error) =>
-              Effect.logWarning(
-                `report: failed to store reported packages for ${device.id}: ${String(error.cause ?? error)}`,
+        if (isCloud) {
+          yield* deviceService
+            .recordReportedPackages({
+              deviceId: device.id,
+              installedPackages: payload.installedPackages,
+              manuallyInstalledPackages: payload.manuallyInstalledPackages,
+              declaredPackageVersions: payload.declaredPackageVersions,
+              availablePackageVersions: payload.availablePackageVersions,
+              observedAt: now,
+            })
+            .pipe(
+              // Logged, not swallowed. A report that silently fails to store
+              // anything leaves the packages table looking like a device that
+              // never spoke, which is indistinguishable from a real problem.
+              Effect.catchAll((error) =>
+                Effect.logWarning(
+                  `report: failed to store reported packages for ${device.id}: ${String(error.cause ?? error)}`,
+                ),
               ),
-            ),
-          );
+            );
+        }
 
         // Close out the actions this agent just ran, then give up on anything
         // it collected and never mentioned. The agent tells us what happened;
@@ -468,6 +475,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         // its finished actions are stored. The agent reports state; deciding what that state
         // calls for is the control plane's (invariant 12). Logged, not fatal: the next report
         // decides again.
+        // `ensurePackages` itself does nothing for a device that is not a cloud device.
         yield* deviceService
           .ensurePackages({ deviceId: device.id, orgId: identity.orgId, now })
           .pipe(

@@ -7,6 +7,8 @@ export interface DeviceRecord {
   readonly id: string;
   readonly orgId: string;
   readonly state: string;
+  /** `cloud` or `physical`. Optional so a record built by hand stays valid; absent reads as cloud. */
+  readonly kind?: "cloud" | "physical";
   readonly lastVerifiedAt: Date | null;
   /** The scanner and version the agent last reported. Optional so a record built by hand stays valid. */
   readonly scanner?: string | null;

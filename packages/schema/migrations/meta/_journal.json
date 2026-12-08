@@ -295,6 +295,13 @@
       "when": 1796720506211,
       "tag": "0041_device_posture",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796722511300,
+      "tag": "0042_physical_serial_nullable",
+      "breakpoints": true
     }
   ]
 }

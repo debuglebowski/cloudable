@@ -85,6 +85,10 @@ export const HANDLERS: Readonly<Record<string, CommandHandler>> = {
     const { runDevicesPackagesSetCommand } = await import("./devices");
     await runDevicesPackagesSetCommand(rest);
   },
+  "devices add-mac": async (rest) => {
+    const { runDevicesAddMacCommand } = await import("./enrollment");
+    await runDevicesAddMacCommand(rest);
+  },
   "devices enroll-tokens create": async (rest) => {
     const { runEnrollTokensCreateCommand } = await import("./enrollment");
     await runEnrollTokensCreateCommand(rest);

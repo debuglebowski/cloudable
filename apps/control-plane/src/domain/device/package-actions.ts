@@ -4,7 +4,7 @@ import type {
   PackageActionTrigger,
   PendingPackageActionView,
 } from "@cloudable/contracts";
-import { devicePackageActions } from "@cloudable/schema";
+import { devicePackageActions, devices } from "@cloudable/schema";
 import type * as schema from "@cloudable/schema";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -18,10 +18,37 @@ export class PackageActionError extends Data.TaggedError("PackageActionError")<{
     | "baseline_package"
     | "already_pending"
     | "device_not_found"
+    | "read_only_device"
     | "write_failed";
   message: string;
   cause?: unknown;
 }> {}
+
+/**
+ * Package work runs only on a cloud device. A physical one (a Mac) is read-only in Phase 1:
+ * its agent reports, and nothing on it changes. One check here, so a person's request, an
+ * approved install and an *Ensure* setting are all refused the same way.
+ */
+export const readOnlyDeviceError = (
+  db: DbHandle,
+  deviceId: string,
+): Effect.Effect<PackageActionError | null, PackageActionError> =>
+  Effect.tryPromise({
+    try: () =>
+      db.select({ kind: devices.kind }).from(devices).where(eq(devices.id, deviceId)).limit(1),
+    catch: (cause) =>
+      new PackageActionError({ reason: "write_failed", message: "reading the device", cause }),
+  }).pipe(
+    Effect.map(([row]) =>
+      row && row.kind !== "cloud"
+        ? new PackageActionError({
+            reason: "read_only_device",
+            message:
+              "This is a physical device. Cloudable does not install or remove packages on it.",
+          })
+        : null,
+    ),
+  );
 
 /**
  * How long a collected action may go without a result before it is given up on.
@@ -140,6 +167,9 @@ export const enqueuePackageAction = (
         }),
       );
     }
+
+    const readOnly = yield* readOnlyDeviceError(db, input.deviceId);
+    if (readOnly) return yield* Effect.fail(readOnly);
 
     if (input.isBaselinePackage) {
       return yield* Effect.fail(

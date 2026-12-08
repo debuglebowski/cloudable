@@ -309,6 +309,13 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
       "A security fact the agent reports changed: disk encryption, firewall, OS name or version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock, serial or model. `changes` holds each changed field as `from` and `to`; null means the agent could not read it. `initial` marks the device's first posture.",
   },
 
+  // Tier 1: a device entering the inventory is evidence, the same as `device.created`.
+  "device.physical_created": {
+    tier: 1,
+    description:
+      "The owner or an admin added a physical device (a Mac) for a person. It has a name and a platform, and waits in provisioning until its agent first checks in. The cloud counterpart is `device.created`.",
+  },
+
   // --- access --- (certificates, denials, and elevation are always
   // audited at tier 1; routine session start/end is tier 2)
   "access.certificate_issued": {

@@ -22,6 +22,8 @@ const CHECK_ID = "no-unapproved-apt-sources";
  * produces no finding: an older agent, or no apt.
  *
  * `detailKey` is the device id, one finding per device, like "no undeclared software".
+ *
+ * Cloud devices only: apt is Linux. A Mac has no apt sources, so it is not in scope.
  */
 export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
   id: CHECK_ID,
@@ -36,7 +38,13 @@ export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
         db
           .select({ id: devices.id })
           .from(devices)
-          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES)))
+          .where(
+            and(
+              eq(devices.orgId, orgId),
+              eq(devices.kind, "cloud"),
+              notInArray(devices.state, ARCHIVED_STATES),
+            ),
+          )
           .limit(1),
       ).pipe(Effect.orDie);
       return rows.length > 0;
@@ -50,7 +58,13 @@ export const noUnapprovedAptSourcesCheck: ComplianceCheck = {
           db
             .select({ id: devices.id, undeclared: devices.undeclaredAptSources })
             .from(devices)
-            .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
+            .where(
+              and(
+                eq(devices.orgId, orgId),
+                eq(devices.kind, "cloud"),
+                notInArray(devices.state, ARCHIVED_STATES),
+              ),
+            ),
         ),
       );
 

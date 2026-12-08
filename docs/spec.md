@@ -147,7 +147,7 @@ Per device: package manifest, persistent paths, access methods enabled, logging 
 **Kinds.** A device is a `cloud` VM or a `physical` laptop (`devices.kind`, fixed at creation). The `devices` table holds what every kind shares: owner, org, profile, name, state, check-ins, agent state, installed software and the reported security facts. Shared rules (owner, archive, events, compliance checks) work on it. What only one kind has lives in its own table, one row per device, keyed by the device's id:
 
 - `cloud_devices`: provider, region, size, image, the cloud resource id, the last failed cloud operation's message, and the device's own measurement of its disks (used to size a snapshot).
-- `physical_devices`: serial number, model, OS version, who enrolled it, and when it was reported lost. Nothing writes it yet; it is there for Mac support.
+- `physical_devices`: serial number, model, OS version, who enrolled it, and when it was reported lost. Adding a Mac writes the row; the agent's first posture fills serial, model and OS version. The serial is null until then, because the person adds the Mac before its agent has run.
 
 The API shows the same split: a device carries `kind` and a `cloud` section, null for a laptop. Code that only acts on a VM (provisioning, power, resize, snapshots, restore, reimage, status refresh, offboarding's stop and archive) reads cloud devices only.
 
@@ -174,6 +174,35 @@ Two separate daemons. Different trust levels, different failure domains.
 - Reverse tunnel over an outbound connection for interactive sessions
 - **The control plane can see web terminal traffic.** Browser TLS terminates at the control plane (see §11.1).
 - **Must terminate live sessions on policy change**, not merely refuse new ones
+
+### 8.3 Macs: agent first, not MDM yet
+
+A Mac gets the same control agent, built for `darwin-arm64`, run by launchd. In Phase 1 it only
+reports: disk encryption, firewall, OS version and pending updates, automatic updates, SIP,
+Gatekeeper, screen lock, serial and model. It changes nothing on the Mac. Why this and not Apple
+MDM first:
+
+- **The evidence comes from reading, not from control.** The checks an auditor asks about for a
+  laptop (encrypted, patched, firewall on, locks itself) are all readable by a root daemon. MDM
+  would let Cloudable *set* them; Phase 1 only needs to *prove* them, and flag what fails.
+- **One agent, one protocol, one set of rules.** Attestation, enroll tokens, the report, derived
+  events (invariant 12) and the checks are the ones cloud devices already use. MDM would bring a
+  second channel (APNs, profiles, a push certificate) with its own trust model and its own audit
+  trail to reconcile with ours.
+- **No inbound path** (invariant 7). The agent polls. MDM is driven by Apple push to the device,
+  which is inbound in effect, and needs an Apple-issued push certificate per deployment. For a
+  self-hosted, open-source product that is a setup step every operator would have to own.
+- **Invariants 4, 5 and 10 hold trivially.** A read-only agent cannot drift-correct or install.
+  An MDM that enforces settings is exactly the "auto-correcting" Cloudable refuses unless a
+  recorded setting covers it; that needs its own design, not a side effect of the transport.
+- **Cheap to start, easy to grow.** Installing is one `curl … | sudo sh` line with a single-use
+  token, and needs no notarization (curl sets no quarantine flag). A signed `.pkg`, and MDM for
+  the settings an org wants enforced, can come later on top of the same device record.
+
+What it costs: a person with admin rights can stop or remove the agent, and Cloudable only
+notices by silence (the "devices reporting" check). Screen lock is readable only while someone
+is logged in at the console (D10). Both are acceptable for evidence; neither is acceptable for
+enforcement, which is why enforcement waits for MDM.
 
 See `docs/agents.md` for implementation detail.
 

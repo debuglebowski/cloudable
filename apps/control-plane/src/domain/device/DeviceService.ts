@@ -1143,8 +1143,9 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
     const ensurePackages = (input: { deviceId: string; orgId: string; now: Date }) =>
       Effect.gen(function* () {
         const device = yield* fetchDevice(input.deviceId, input.orgId);
-        // An archived device is governed by nothing; it gets nothing installed either.
-        if (device.archivedAt !== null) return [];
+        // An archived device is governed by nothing; it gets nothing installed either. A
+        // physical device (a Mac) is read-only in Phase 1: Ensure settings do not reach it.
+        if (device.archivedAt !== null || device.kind !== "cloud") return [];
         const chain = yield* chainFor(device);
         const rows = (yield* fetchManifestRows(chain)).map(toManifestRow);
         const manifest = resolveManifest(rows, chain);

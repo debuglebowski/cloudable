@@ -26,10 +26,10 @@ import { listInstalledPackages, listManuallyInstalledPackages } from "./installe
 
 /** npm/pipx/cargo/Nix packages and versions, asked for at most every five minutes. See `global-tools.ts`. */
 const listUserPackagesCached = cachedUserPackages();
+/** What a read-only OS reports for npm/pipx/cargo/Nix: nothing. See `platform.ts`. */
+const NO_USER_PACKAGES = new Map<string, string | undefined>();
 /** What the npm/pipx/cargo/Nix registries offer, asked for at most hourly, in the background. */
 const availableUserVersions = cachedAvailableUserVersions();
-/** Security posture, read at most every few minutes; pending updates every few hours. */
-const readPosture = cachedPosture(postureCollectorFor(process.platform));
 
 /** The org's nixpkgs snapshot from the poll's `settings.nix`, when one is set. */
 export function nixSnapshotFrom(
@@ -41,9 +41,14 @@ export function nixSnapshotFrom(
   return typeof snapshot === "string" ? snapshot : undefined;
 }
 import { listOpenPorts } from "./open-ports";
-import { cachedPosture, postureCollectorFor } from "./posture/collector";
+import { type AgentPlatform, agentPlatformFor } from "./platform";
+import { type CachedPosture, cachedPosture, postureCollectorFor } from "./posture/collector";
 import { readAllVolumeUsage } from "./volume-usage";
-import { type ScanManager, createScanManager } from "./vulnerability-scan/scan-manager";
+import {
+  type ScanManager,
+  createScanManager,
+  disabledScanManager,
+} from "./vulnerability-scan/scan-manager";
 import { httpDownloader } from "./vulnerability-scan/scanner-install";
 import { connectWake } from "./wake";
 import type { AgentReportRequest, AgentReportResponse, DesiredStateResponse } from "./wire-types";
@@ -172,13 +177,26 @@ export async function runAgentLoop(
     /** Replaced by tests. The real one downloads from the control plane and runs the scanner. */
     scanManager?: ScanManager;
     updater?: AgentUpdater;
+    /**
+     * Security posture, read at most every few minutes; pending updates every few hours, in the
+     * background. Replaced by tests, so a loop test never runs the OS's real commands.
+     */
+    readPosture?: CachedPosture;
+    /** What runs on this OS. Defaults to the real one. See `platform.ts`. */
+    platform?: AgentPlatform;
   } = {},
 ): Promise<never> {
+  const platform = options.platform ?? agentPlatformFor(process.platform);
+  const readPosture = options.readPosture ?? cachedPosture(postureCollectorFor(process.platform));
   // Vulnerability scanning. It remembers the org's scan settings from the last poll that sent
   // them, so a 304 (no body) does not make it forget them, and it does its slow work in the
   // background so a scan never holds up this loop. See `vulnerability-scan/scan-manager.ts`.
+  // Off where the OS has no scanner build (macOS): see `platform.ts`.
   const scanManager =
-    options.scanManager ?? createScanManager({ download: httpDownloader(config.controlPlaneUrl) });
+    options.scanManager ??
+    (platform.vulnerabilityScan
+      ? createScanManager({ download: httpDownloader(config.controlPlaneUrl) })
+      : disabledScanManager());
   const updater =
     options.updater ??
     (process.argv.includes("--agent-worker") ? new AgentUpdater(process.execPath) : undefined);
@@ -248,7 +266,8 @@ export async function runAgentLoop(
           aptRepositoriesDue = true;
         }
 
-        const aptPresent = await hasApt();
+        // No apt, no package work where the OS is read-only (macOS). See `platform.ts`.
+        const aptPresent = platform.packages && (await hasApt());
         // Before the package actions, so a package from a just-approved repository
         // can install in the same cycle.
         if (aptRepositoriesDue || aptRepositories.length > 0) {
@@ -274,7 +293,16 @@ export async function runAgentLoop(
 
         // A candidate must confirm its check-in before starting a potentially long package
         // operation. Otherwise the startup watchdog could interrupt dpkg mid-install.
-        if (pendingActions.length > 0 && updater?.read()?.phase !== "starting") {
+        if (!platform.packages && pendingActions.length > 0) {
+          // The control plane sends a read-only device no package work. If some arrives, it
+          // is closed as failed rather than left hanging. Nothing on the device changes.
+          actionResults = pendingActions.map((action) => ({
+            id: action.id,
+            outcome: "failed" as const,
+            detail: "this device is read-only: the agent runs no package actions on it",
+          }));
+          pendingActions = [];
+        } else if (pendingActions.length > 0 && updater?.read()?.phase !== "starting") {
           console.log(`poll: applying ${pendingActions.length} package action(s)`);
           // cargo-auditable before a cargo build, so the tool it installs can be scanned.
           if (
@@ -309,18 +337,18 @@ export async function runAgentLoop(
           repoVersions,
           posture,
         ] = await Promise.all([
-          listInstalledPackages(),
-          listUserPackagesCached(),
-          listManuallyInstalledPackages(),
-          listOpenPorts(),
-          listRunningAccessMethods(),
+          platform.packages ? listInstalledPackages() : Promise.resolve([]),
+          platform.packages ? listUserPackagesCached() : Promise.resolve(NO_USER_PACKAGES),
+          platform.packages ? listManuallyInstalledPackages() : Promise.resolve(null),
+          platform.procScans ? listOpenPorts() : Promise.resolve([]),
+          platform.procScans ? listRunningAccessMethods() : Promise.resolve([]),
           // Only the allowed set — versions exist to check pins, and only
           // declared entries carry pins.
-          declaredPackageVersions(allowedPackages),
+          platform.packages ? declaredPackageVersions(allowedPackages) : Promise.resolve({}),
           // What the repository offers for the same set, so the control plane can
           // update an *Ensure latest version* package. Read from existing lists.
-          availablePackageVersions(allowedPackages),
-          // Never throws; undefined where this OS has no collector yet.
+          platform.packages ? availablePackageVersions(allowedPackages) : Promise.resolve({}),
+          // Never throws; undefined where this OS has no collector.
           readPosture(),
         ]);
         // One inventory: apt names bare, other managers' packages as `<manager>:<name>`.
@@ -331,11 +359,11 @@ export async function runAgentLoop(
         };
         const allRepoVersions = {
           ...repoVersions,
-          ...availableUserVersions(allowedPackages, nixSnapshot),
+          ...(platform.packages ? availableUserVersions(allowedPackages, nixSnapshot) : {}),
         };
         // Synchronous and cheap (two statfs calls), so it stays out of the Promise.all.
-        const volumeUsage = readAllVolumeUsage();
-        const hardeningBaseline = readHardeningBaseline();
+        const volumeUsage = platform.volumeUsage ? readAllVolumeUsage() : {};
+        const hardeningBaseline = platform.hardeningBaseline ? readHardeningBaseline() : undefined;
         const installedScanner = scanManager.installedScanner();
         const scanTools = scanManager.installedScanTools();
         const vulnerabilityScan = scanManager.pendingReport();

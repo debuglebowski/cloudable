@@ -4,8 +4,11 @@
 // An enroll token lets one device prove who it is, once. The device gets its own credential
 // in exchange and uses that from then on. The owner or an admin manages both. Every change is
 // recorded. The plain token is printed once, by `create`, and never listed.
+//
+// `cloudable devices add-mac` adds a Mac (a physical device) and its first enroll token.
 // ---------------------------------------------------------------------------
 import type {
+  AddPhysicalDeviceResponse,
   CreateEnrollTokenResponse,
   DeviceCredentialView,
   DeviceEnrollmentResponse,
@@ -15,7 +18,7 @@ import { parseArgs, readSpec, required } from "./args";
 import { authenticatedApiRequest, postJson } from "./http-client";
 import { printEmpty, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
-import { deviceId } from "./resolve";
+import { deviceId, personId } from "./resolve";
 
 const enrollmentOf = (id: string) =>
   authenticatedApiRequest<DeviceEnrollmentResponse>(`/api/v1/devices/${id}/enrollment`);
@@ -40,6 +43,29 @@ export async function runEnrollTokensCreateCommand(argv: ReadonlyArray<string>):
   console.log("On the device, as an admin user, run:\n");
   console.log(`  ${created.command}\n`);
   console.log("The agent then gets its own device credential and stops needing the token.");
+}
+
+export async function runDevicesAddMacCommand(argv: ReadonlyArray<string>): Promise<void> {
+  const args = parseArgs(argv, readSpec({ values: ["owner", "name"] }));
+  const owner = args.flags.owner ? await personId(args.flags.owner) : undefined;
+  const added = await authenticatedApiRequest<AddPhysicalDeviceResponse>(
+    "/api/v1/devices/physical",
+    postJson({
+      platform: "darwin",
+      ...(owner ? { ownerPersonId: owner } : {}),
+      ...(args.flags.name ? { name: args.flags.name } : {}),
+    }),
+  );
+  if (args.booleans.has("json")) {
+    printJson(added);
+    return;
+  }
+  console.log(`Added Mac ${added.device.name} (${added.device.id}).`);
+  console.log(`Its enroll token works once, until ${shortTime(added.enrollToken.expiresAt)}.`);
+  console.log("This is the only time the command is shown. On the Mac, in Terminal, run:\n");
+  console.log(`  ${added.command}\n`);
+  console.log("It asks for the Mac user's password (sudo). The agent then checks in and");
+  console.log("reports the Mac's security settings. It changes nothing on the Mac.");
 }
 
 export async function runEnrollTokensListCommand(argv: ReadonlyArray<string>): Promise<void> {

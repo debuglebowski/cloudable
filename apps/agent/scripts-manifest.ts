@@ -15,7 +15,9 @@ function buildCommit(): string {
 }
 const commit = buildCommit();
 const artifacts = Object.fromEntries(
-  ["linux-x64", "linux-arm64"].map((target) => {
+  // darwin-arm64 is the Mac agent (decision D7). The control plane treats it as optional, but
+  // every image build makes it, so a missing file here is a build error.
+  ["linux-x64", "linux-arm64", "darwin-arm64"].map((target) => {
     const file = `cloudable-agent-${target}`;
     return [
       target,

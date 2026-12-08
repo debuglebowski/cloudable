@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HttpApiBuilder, HttpRouter, HttpServerResponse } from "@effect/platform";
 import { Effect } from "effect";
@@ -30,6 +31,9 @@ const TARGETS: Record<string, string> = {
   "agent-manifest.json": "agent-manifest.json",
   "cloudable-agent-linux-x64": "cloudable-agent-linux-x64",
   "cloudable-agent-linux-arm64": "cloudable-agent-linux-arm64",
+  // The Mac agent (Apple Silicon only, decision D7). Fetched by the Mac install script
+  // (`/install/mac.sh`) and by the Mac agent's own self-update.
+  "cloudable-agent-darwin-arm64": "cloudable-agent-darwin-arm64",
   "cloudable-tunnel-daemon-linux-x64": "cloudable-tunnel-daemon-linux-x64",
   "cloudable-tunnel-daemon-linux-arm64": "cloudable-tunnel-daemon-linux-arm64",
   // The vulnerability scanner. Not fetched by cloud-init like the rest: an agent downloads it
@@ -40,6 +44,24 @@ const TARGETS: Record<string, string> = {
   // cargo-auditable, for scope os_and_tools. Same rules as the scanner.
   [CARGO_AUDITABLE_BINARY_FILES["linux-x64"]]: CARGO_AUDITABLE_BINARY_FILES["linux-x64"],
   [CARGO_AUDITABLE_BINARY_FILES["linux-arm64"]]: CARGO_AUDITABLE_BINARY_FILES["linux-arm64"],
+};
+
+/**
+ * The Mac install script (`install-mac.sh`, next to this file), as served at
+ * `GET /install/mac.sh`. Read once. It holds no secret; the enroll token is its argument.
+ */
+const MAC_INSTALL_SCRIPT = readFileSync(path.join(import.meta.dir, "install-mac.sh"), "utf8");
+const URL_PLACEHOLDER = "__CLOUDABLE_CONTROL_PLANE_URL__";
+
+/**
+ * The script with this control plane's URL in it, or null when the URL could break out of the
+ * single quotes it sits in. A URL never needs a quote, a backslash, a space or `$`; refusing one
+ * is cheaper than escaping it.
+ */
+export const macInstallScriptFor = (controlPlaneUrl: string): string | null => {
+  const url = controlPlaneUrl.replace(/\/+$/, "");
+  if (!/^https?:\/\/[^\s'"`\\$]+$/.test(url)) return null;
+  return MAC_INSTALL_SCRIPT.replaceAll(URL_PLACEHOLDER, url);
 };
 
 export const BinariesRouteLive = HttpApiBuilder.Router.use((router) =>
@@ -55,6 +77,24 @@ export const BinariesRouteLive = HttpApiBuilder.Router.use((router) =>
         }
         return yield* HttpServerResponse.file(path.join(config.agentBinariesDir, filename), {
           contentType: "application/octet-stream",
+        });
+      }),
+    );
+    // The Mac agent installer (Mac plan, section 2). Unauthenticated for the same reason as the
+    // binaries: the Mac running it has no credential yet, and the script holds no secret.
+    yield* router.get(
+      "/install/mac.sh",
+      Effect.gen(function* () {
+        const script = macInstallScriptFor(config.controlPlaneBaseUrl);
+        if (script === null) {
+          return yield* HttpServerResponse.text(
+            "the control plane URL cannot go into a shell script\n",
+            { status: 500 },
+          );
+        }
+        return yield* HttpServerResponse.text(script, {
+          contentType: "text/x-shellscript; charset=utf-8",
+          headers: { "cache-control": "no-store" },
         });
       }),
     );

@@ -169,8 +169,31 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
     test("does not apply while scanning is off, and applies once it is on", async () => {
       const off = await seedOrg({ enabled: false });
       const on = await seedOrg();
+      await seedDevice(off);
+      await seedDevice(on);
       expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId: off }))).toBe(false);
       expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId: on }))).toBe(true);
+    });
+
+    test("does not apply to an org whose only device is a Mac, which is never scanned", async () => {
+      const orgId = await seedOrg();
+      const [mac] = await db
+        .insert(devices)
+        .values({
+          orgId,
+          name: `mac-${crypto.randomUUID().slice(0, 8)}`,
+          kind: "physical",
+          state: "running",
+          createdAt: ago(60 * DAY),
+        })
+        .returning();
+      expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId }))).toBe(false);
+      const cloudId = await seedDevice(orgId);
+      expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId }))).toBe(true);
+      // Both never scanned, past the grace: only the cloud device is a finding.
+      const flagged = (await evaluate(orgId)).map((f) => f.deviceId);
+      expect(flagged).toEqual([cloudId]);
+      expect(flagged).not.toContain(mac?.id);
     });
 
     test("passes for a running device with a recent scan and nothing overdue", async () => {

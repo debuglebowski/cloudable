@@ -1,0 +1,57 @@
+/**
+ * What the agent does on each OS. One binary per OS and CPU, one place that says which parts
+ * run where. Linux is the cloud device: everything. macOS is a person's laptop, read-only in
+ * Phase 1: it attests, polls, reports posture and updates itself, and nothing else.
+ *
+ * Skipped on a Mac, and why:
+ * - Packages (apt, Nix, npm/pipx/cargo inventory, package actions, apt repositories): Phase 1
+ *   changes nothing on a Mac. The control plane sends no package work to a physical device.
+ * - Vulnerability scan: the bundled scanner is a Linux build, and scans OS packages.
+ * - Tunnel signal: there is no tunnel daemon on a Mac. No terminal, files or SSH to a laptop.
+ * - Hardening baseline: the stamp comes from the Linux hardening script at first boot.
+ * - Volume usage: it sizes cloud snapshots. A laptop has none.
+ * - Open ports and access methods: read from `/proc`, which a Mac does not have.
+ */
+export interface AgentPlatform {
+  readonly packages: boolean;
+  readonly vulnerabilityScan: boolean;
+  readonly tunnelSignal: boolean;
+  readonly hardeningBaseline: boolean;
+  readonly volumeUsage: boolean;
+  readonly procScans: boolean;
+}
+
+const EVERYTHING: AgentPlatform = {
+  packages: true,
+  vulnerabilityScan: true,
+  tunnelSignal: true,
+  hardeningBaseline: true,
+  volumeUsage: true,
+  procScans: true,
+};
+
+const READ_ONLY: AgentPlatform = {
+  packages: false,
+  vulnerabilityScan: false,
+  tunnelSignal: false,
+  hardeningBaseline: false,
+  volumeUsage: false,
+  procScans: false,
+};
+
+export function agentPlatformFor(platform: NodeJS.Platform): AgentPlatform {
+  return platform === "darwin" ? READ_ONLY : EVERYTHING;
+}
+
+/** The binary this machine runs, as the release manifest names it. Undefined when there is none. */
+export type AgentTarget = "linux-x64" | "linux-arm64" | "darwin-arm64";
+
+export function agentTargetFor(
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+): AgentTarget | undefined {
+  if (platform === "linux" && (arch === "x64" || arch === "arm64")) return `linux-${arch}`;
+  // Apple Silicon only (decision D7).
+  if (platform === "darwin" && arch === "arm64") return "darwin-arm64";
+  return undefined;
+}

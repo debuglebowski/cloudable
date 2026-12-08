@@ -72,7 +72,12 @@ const DesiredState = Schema.Struct({
     Schema.Struct({
       version: Schema.String,
       releaseId: Schema.String,
-      artifacts: Schema.Struct({ "linux-x64": ReleaseArtifact, "linux-arm64": ReleaseArtifact }),
+      artifacts: Schema.Struct({
+        "linux-x64": ReleaseArtifact,
+        "linux-arm64": ReleaseArtifact,
+        // Added for the Mac agent. Optional: an image may be built without it.
+        "darwin-arm64": Schema.optional(ReleaseArtifact),
+      }),
     }),
   ),
   version: Schema.String,

@@ -1,10 +1,12 @@
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
+import { InvalidDeviceRequestError } from "../../domain/device/errors";
 import {
   EnrollmentConflictError,
   EnrollmentNotFoundError,
 } from "../../domain/enrollment/enrollment";
 import { CurrentUserAuthentication } from "../middleware/auth";
+import { deviceSummarySchema } from "./devices";
 
 /**
  * Enroll tokens and device credentials for one device (decision D8). The owner or an admin.
@@ -36,19 +38,35 @@ const deviceCredentialSchema = Schema.Struct({
 
 const deviceIdPath = Schema.Struct({ id: Schema.UUID });
 
+const enrollTokenCreatedFields = {
+  enrollToken: enrollTokenSchema,
+  token: Schema.String,
+  command: Schema.String,
+};
+
 export const EnrollmentGroup = HttpApiGroup.make("enrollment")
+  .add(
+    // Adds a Mac (Mac plan, section 2; decision D5) and its first enroll token. A member adds
+    // one for themselves; an admin for any person in the org. Shows the plain token once.
+    // A static path: no `POST /:id` exists for it to collide with.
+    HttpApiEndpoint.post("addPhysical", "/physical")
+      .setPayload(
+        Schema.Struct({
+          platform: Schema.Literal("darwin"),
+          ownerPersonId: Schema.optional(Schema.UUID),
+          name: Schema.optional(Schema.String),
+        }),
+      )
+      .addSuccess(Schema.Struct({ device: deviceSummarySchema, ...enrollTokenCreatedFields }), {
+        status: 201,
+      })
+      .addError(InvalidDeviceRequestError, { status: 422 }),
+  )
   .add(
     // Shows the plain token once. It works once, for 7 days.
     HttpApiEndpoint.post("createToken", "/:id/enroll-tokens")
       .setPath(deviceIdPath)
-      .addSuccess(
-        Schema.Struct({
-          enrollToken: enrollTokenSchema,
-          token: Schema.String,
-          command: Schema.String,
-        }),
-        { status: 201 },
-      )
+      .addSuccess(Schema.Struct(enrollTokenCreatedFields), { status: 201 })
       .addError(EnrollmentNotFoundError, { status: 404 })
       .addError(EnrollmentConflictError, { status: 409 }),
   )

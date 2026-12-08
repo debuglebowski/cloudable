@@ -18,6 +18,7 @@ import { isDbReachable } from "../../testing/db-reachable";
 import { accessRevokedOnOffboardingCheck } from "./access-revoked";
 import { activeOwnerCheck } from "./active-owner";
 import { elevatedAccessApprovedCheck } from "./elevated-access-approved";
+import { noUnapprovedAptSourcesCheck } from "./no-unapproved-apt-sources";
 import { noUndeclaredSoftwareCheck } from "./no-undeclared-software";
 import { retentionHonouredCheck } from "./retention-honoured";
 
@@ -113,6 +114,24 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
     await seedLiveDevice(org.id);
 
     expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(true);
+  });
+
+  test("software and apt checks: not applicable for an org whose only device is a Mac", async () => {
+    const org = await seedOrg();
+    await db.insert(schema.devices).values({
+      orgId: org.id,
+      name: "mac",
+      kind: "physical",
+      state: "running",
+    });
+
+    expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(false);
+    expect(await appliesTo(noUnapprovedAptSourcesCheck, org.id)).toBe(false);
+
+    await seedLiveDevice(org.id);
+
+    expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(true);
+    expect(await appliesTo(noUnapprovedAptSourcesCheck, org.id)).toBe(true);
   });
 
   test("elevated-access-approved: not applicable for an org that has never granted elevated access, applicable once it has", async () => {

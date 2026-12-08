@@ -212,6 +212,21 @@ const CASES: readonly Case[] = [
     body: () => ({ targetImage: "ubuntu-24.04", snapshotScope: "shallow" }),
     allow: OWNER_OR_ADMIN,
   },
+  // --- adding a Mac (decision D5): anyone for themselves, an admin for anyone ---
+  {
+    endpoint: "enrollment.addPhysical",
+    method: "POST",
+    path: () => "/api/v1/devices/physical",
+    body: () => ({ platform: "darwin" }),
+    allow: EVERYONE,
+  },
+  {
+    endpoint: "enrollment.addPhysical",
+    method: "POST",
+    path: () => "/api/v1/devices/physical",
+    body: (f) => ({ platform: "darwin", ownerPersonId: f.people.owner }),
+    allow: OWNER_OR_ADMIN,
+  },
   // --- enrollment (decision D8): the owner or an admin ---
   {
     endpoint: "enrollment.createToken",

@@ -1,15 +1,17 @@
 # Agents
 
-Two separate daemons run on a Cloudable device. Different trust levels,
+Two separate daemons run on a Cloudable cloud device. Different trust levels,
 different failure domains. This doc covers the **control agent**
 in full — it's this repo's `apps/agent` — and the **tunnel daemon** at a
-high level only; nothing in `apps/agent` implements it.
+high level only; nothing in `apps/agent` implements it. A Mac runs the control agent
+only, read-only; see "macOS" below.
 
 ## Control agent
 
 Systemd service (`apps/agent/systemd/cloudable-agent.service`), pull-only,
-no inbound access ever. One binary, compiled per-arch via
-`bun build --compile` (`apps/agent/package.json`'s `build`/`build:arm64`).
+no inbound access ever. One binary, compiled per target via
+`bun build --compile` (`apps/agent/package.json`'s `build`/`build:arm64`, and
+`build:darwin-arm64` for the Mac). On a Mac it is a launchd daemon instead.
 
 On boot it attests its identity, then loops: poll for work, perform any package
 actions it was handed, report observed state, sleep, repeat.
@@ -299,9 +301,9 @@ covered by the invariant as written.
 
 | Component | Put on the device by | Asked for by | Recorded as |
 | :--- | :--- | :--- | :--- |
-| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/`. On a device without cloud-init, the owner or an admin installs it and runs the enroll command | Creating the device | The device's creation events; `device.first_seen` carries the agent version; `device.enroll_token_used` for an enrolled device |
-| Tunnel daemon | cloud-init at provisioning, same route | Creating the device | The device's creation events |
-| Vulnerability scanner (Trivy) | The agent, after a poll says scanning is on | An admin turning vulnerability scanning on for the org | `org.setting_changed` for `security.vulnerabilityScan.enabled`, with who and when; `device.scanner_installed` for each device, on install and on every update |
+| Control agent | cloud-init at provisioning, downloaded from `/_internal/binaries/`. On a device without cloud-init, the owner or an admin installs it and runs the enroll command. On a Mac, the owner or an admin adds the Mac in Cloudable and runs the printed command on it, which runs `/install/mac.sh` | Creating the device, or adding the Mac | The device's creation events (`device.physical_created` for a Mac); `device.first_seen` carries the agent version; `device.enroll_token_used` for an enrolled device |
+| Tunnel daemon | cloud-init at provisioning, same route. Not on a Mac | Creating the device | The device's creation events |
+| Vulnerability scanner (Trivy) | The agent, after a poll says scanning is on. Not on a Mac | An admin turning vulnerability scanning on for the org | `org.setting_changed` for `security.vulnerabilityScan.enabled`, with who and when; `device.scanner_installed` for each device, on install and on every update |
 | cargo-auditable | The agent, right before a cargo install, and at a scan when the device user has cargo | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `device.scanner_installed` (scanner `cargo-auditable`) on install and every update |
 | vulnix | Nix, asked by the agent at a scan, when the device user has Nix packages | An admin setting the scan scope to `os_and_tools` | `org.setting_changed` for `security.vulnerabilityScan.scope`; `device.scanner_installed` (scanner `vulnix`) on install and every update |
 
@@ -338,17 +340,17 @@ Every report carries the device's security posture (decision D9): one OS-neutral
 `DevicePosture` in `packages/contracts/src/domains/posture.ts`. Read-only. Nothing on the device
 changes because of it.
 
-| Field | Linux source | Mac source (next step) |
+| Field | Linux source | Mac source |
 | :--- | :--- | :--- |
 | `platform` | `linux` | `darwin` |
 | `osName`, `osVersion` | `/etc/os-release`, `NAME` and `VERSION_ID` | `sw_vers` |
-| `diskEncrypted` | Always null. Azure encrypts below the VM, out of the agent's sight | `fdesetup status` |
-| `firewallEnabled` | `ufw status` active, else an nftables or iptables input chain that drops or rejects by default | `socketfilterfw --getglobalstate` |
-| `pendingUpdates`, `pendingSecurityUpdates` | `apt-get -s dist-upgrade`, a simulation. Security means a `-security` pocket | `softwareupdate -l` |
-| `autoUpdatesEnabled` | unattended-upgrades installed, and `APT::Periodic::Update-Package-Lists` and `Unattended-Upgrade` on | SoftwareUpdate preferences |
-| `sipEnabled`, `gatekeeperEnabled` | null | `csrutil status`, `spctl --status` |
-| `screenLockEnabled` | null | Needs a spike (D10). Null until then |
-| `serialNumber`, `model` | null | `system_profiler` |
+| `diskEncrypted` | Always null. Azure encrypts below the VM, out of the agent's sight | `fdesetup status`: "FileVault is On". Still encrypting counts as off |
+| `firewallEnabled` | `ufw status` active, else an nftables or iptables input chain that drops or rejects by default | `socketfilterfw --getglobalstate`: any state but 0 is on |
+| `pendingUpdates`, `pendingSecurityUpdates` | `apt-get -s dist-upgrade`, a simulation. Security means a `-security` pocket | `softwareupdate --list`, at most once a day. It never downloads or installs. Security means a macOS update within the running major version, a Security Response or Improvement, or Safari. A major upgrade and other software (Xcode tools) are pending but not security |
+| `autoUpdatesEnabled` | unattended-upgrades installed, and `APT::Periodic::Update-Package-Lists` and `Unattended-Upgrade` on | `com.apple.SoftwareUpdate` preferences, managed ones first: check, download, critical and config-data installs not turned off, and `AutomaticallyInstallMacOSUpdates` on |
+| `sipEnabled`, `gatekeeperEnabled` | null | `csrutil status`, `spctl --status`. A custom SIP configuration counts as off |
+| `screenLockEnabled` | null | `sysadminctl -screenLock status`, run as the person at the console (`launchctl asuser`). Null when nobody is logged in at the console, or the read fails (D10) |
+| `serialNumber`, `model` | null | `system_profiler SPHardwareDataType` |
 
 - **Null means "could not read"**, never "off". A container without ufw, nft or iptables reports
   a null firewall, not a false one.
@@ -356,7 +358,14 @@ changes because of it.
   hours, and again after a package action. The agent never runs `apt-get update` for this. It
   reads the lists Ubuntu already refreshes daily, so the count is as fresh as those lists.
 - **One interface per OS.** `apps/agent/src/posture/collector.ts` picks the collector for the
-  OS. `linux.ts` is the only one so far. The Mac collector slots in there.
+  OS: `linux.ts` or `darwin.ts`. Each command runs as an argv array (no shell), with
+  `LC_ALL=C` and a timeout (30 seconds; `softwareupdate` 10 minutes, `apt-get -s` 5). A command
+  that fails or times out gives null for its facts.
+- **Never blocks a report.** The slow pending-updates read runs in the background. A report waits
+  for it at most 5 seconds and otherwise goes out with the last count (null the first time).
+- **Try it on a device.** `cloudable-agent posture` prints the posture as JSON and exits. It
+  needs no control plane and no root, but a Mac's screen lock reads only for the person at the
+  console.
 - **Sanitised before sending.** A string over 128 characters is cut, a count that is not a
   whole number from 0 to 100,000 becomes null. The report schema rejects the whole report on a
   bad value, so one odd reading must not cost the device its check-in.
@@ -371,7 +380,8 @@ What the control plane does with it (`apps/control-plane/src/domain/device/postu
 - Keeps `security_updates_pending_since`: set at the first report that shows a pending
   security update, cleared at the first that shows none, kept when the count is null. The
   "OS patched" check reads it. A column, so it survives the event retention sweep.
-- For a laptop, copies `model` and `osVersion` to `physical_devices`.
+- For a laptop, copies `model` and `osVersion` to `physical_devices`, and `serialNumber` the
+  first time. The serial is never overwritten: the posture still shows a later different one.
 - When it reads a posture, it adds two facts the agent cannot see on an Azure device: the disk
   is encrypted (managed disks always are) and the firewall is on (the devices subnet's network
   security group denies all inbound; `docs/hardening.md`, `host-firewall`). Their source is
@@ -642,12 +652,135 @@ child that immediately failed on a missing env var.
 See `docs/access.md` for the web terminal / file session / SSH certificate model
 this daemon serves, including the wire frames and size limits.
 
+## macOS
+
+A Mac is a physical device (decision D6): a laptop a person holds. Apple Silicon only
+(decision D7). Phase 1 is read-only. The agent attests, polls and reports its posture. It
+changes nothing on the Mac.
+
+### What runs, and what does not
+
+`apps/agent/src/platform.ts` decides per OS. On a Mac:
+
+| Part | On a Mac |
+| :--- | :--- |
+| Attest, poll, report, backoff, self-update | Same as Linux |
+| Posture | `posture/darwin.ts`, see "Posture" |
+| Tunnel daemon, tunnel-signal channel | Not installed, not run. No web terminal or SSH to a Mac |
+| Packages: apt, Nix, user packages, package actions | Not run. The report sends an empty inventory. An action that still arrives is reported back as failed, and nothing is installed |
+| Apt repositories, open-port and access-method scans | Not run |
+| Hardening baseline, volume usage | Not read |
+| Vulnerability scanner | Not installed, not run |
+
+The control plane treats the Mac the same way (`devices.kind = 'physical'`):
+
+- It refuses package actions with `read_only_device`, before any approval is asked for.
+  Ensure settings queue nothing.
+- It stores no software inventory from a Mac, so "never reported" stays distinct from
+  "reported nothing", and no baseline is taken.
+- The Linux-only checks leave Macs out: no undeclared software, no unapproved apt sources,
+  vulnerabilities fixed on time. See `docs/compliance.md`.
+- Nothing provisions or reconciles it: the cloud loops only read devices with a `cloud_devices`
+  row.
+
+### Adding a Mac
+
+The owner adds a Mac for themselves, or an admin adds one for any active person in the org
+(decision D5). One person can have several Macs; the one-device rule is for cloud devices.
+
+- Console: step 5. API: `POST /api/v1/devices/physical` with `{ "platform": "darwin" }`, and
+  optionally `ownerPersonId` and `name`. CLI: `cloudable devices add-mac [--owner <email|id>]
+  [--name <name>]`.
+- One transaction writes the device (kind `physical`, state `provisioning`), its
+  `physical_devices` row (`enrolled_by_person_id`), a single-use enroll token, and the events
+  `device.physical_created`, `device.owner_assigned` and `device.enroll_token_created`.
+- The response shows the token once, and the command to run on the Mac:
+
+  ```sh
+  curl -fsSL '<control plane>/install/mac.sh' | sudo sh -s -- '<enroll token>'
+  ```
+
+- On the agent's first attest the token is spent and the Mac gets its own credential
+  (`device.enroll_token_used`, `device.credential_issued`). Its first check-in moves the device
+  to `running` (`device.first_seen`). Its first posture fills `serial_number`, `model` and
+  `os_version` in `physical_devices`. No `device.enrolled` event: those three cover it.
+- A lost or wiped Mac: create a new enroll token for the same device
+  (`cloudable devices enroll-tokens create`), which prints the Mac command again.
+
+### The install script
+
+`GET /install/mac.sh` (`apps/control-plane/src/http/routes/install-mac.sh`), served without
+authentication, like the binaries. It holds no secret: the token is its argument. The control
+plane fills in its own URL, and refuses to serve the script if that URL has a quote, a space,
+a backslash or `$`. The script:
+
+1. Checks macOS, Apple Silicon, root, and the token's shape (`cet_` and base64url).
+2. Downloads `agent-manifest.json` and the `darwin-arm64` build from `/_internal/binaries/`,
+   and checks the build's SHA-256 against the manifest. A mismatch installs nothing.
+3. Signs it ad hoc with `/usr/bin/codesign` (see "Code signing").
+4. Stops a running agent, installs the binary to `/opt/cloudable/agent`, and drops a half-done
+   self-update (`agent.download`, and a journal still before activation).
+5. Writes `/etc/cloudable/agent.env` (directory 0700, file 0600): `CONTROL_PLANE_URL` and
+   `MACHINE_TOKEN`. A new token removes `/etc/cloudable/device-credential`, so the agent
+   enrolls again.
+6. Writes `/Library/LaunchDaemons/com.cloudable.agent.plist` and starts it with
+   `launchctl bootstrap system`.
+
+It runs from a `main` function called on its last line, so a download cut short runs nothing.
+Running it again is safe. With the same or a new token it reinstalls; with no token, and an env
+file already there, it reinstalls and keeps the Mac's credential.
+
+curl sets no quarantine flag on what it downloads, so Gatekeeper never sees the binary and no
+notarization is needed (checked on macOS 27.2: only `com.apple.provenance`, which blocks
+nothing). The script removes `com.apple.quarantine` anyway, in case something else set it. A
+signed and notarized `.pkg` comes later.
+
+### launchd
+
+`apps/agent/launchd/com.cloudable.agent.plist` is the canonical plist; the install script holds
+an exact copy, and `install-mac.test.ts` fails if they differ.
+
+- Runs `/opt/cloudable/agent` as root, at load, and again whenever it exits (`KeepAlive`, at
+  most every 10 seconds).
+- launchd has no `EnvironmentFile`. The plist sets only `CLOUDABLE_AGENT_ENV_FILE`, and the agent
+  reads that file itself (`apps/agent/src/env-file.ts`: `KEY=value` lines, quotes, comments;
+  nothing expanded or run). A variable already set wins.
+- stdout and stderr go to `/var/log/cloudable-agent.log` (0640). Not rotated yet: the agent logs
+  little, mostly errors and backoff.
+
+### Code signing
+
+Apple Silicon runs only signed code. The Mac build that Bun 1.3.6 writes carries a signature
+that does not match its contents, so macOS kills it at start (exit 137). That is true for a
+native and a cross-compiled build alike. The Mac therefore signs the build ad hoc itself
+(`codesign --force --sign -`), after the SHA-256 matched: the install script, and the agent's
+self-update before it activates a new build. An ad hoc signature says nothing about who built
+the binary; the checksum against the control plane's manifest does that.
+
+### Uninstall
+
+As an admin user on the Mac:
+
+```sh
+sudo launchctl bootout system/com.cloudable.agent
+sudo rm -f /Library/LaunchDaemons/com.cloudable.agent.plist
+sudo rm -rf /opt/cloudable /etc/cloudable
+sudo rm -f /var/log/cloudable-agent.log
+```
+
+That stops reporting. The device stays in Cloudable, and the "devices reporting" check flags it
+once it is quiet. Revoke its credential (`cloudable devices credentials revoke`) so a copy of
+`/etc/cloudable` cannot report as it. Archiving and offboarding a Mac are step 5.
+
 ## Automatic control-agent updates
 
-The control-plane image carries both agent architectures and `agent-manifest.json`.
+The control-plane image carries both Linux agent architectures, the Mac build and
+`agent-manifest.json`.
 The manifest contains the agent's short commit version, an immutable release identity
 (SHA-256 over the build commit and artifact hashes), and filenames/SHA-256 for
-`linux-x64` and `linux-arm64`. The public allowlisted binaries endpoint publishes
+`linux-x64`, `linux-arm64` and `darwin-arm64`. The two Linux entries are required. The Mac one
+is optional to a control plane reading a manifest, so a manifest from before Mac builds still
+works; a present but broken one invalidates the manifest like any other. The public allowlisted binaries endpoint publishes
 these files, including the manifest. Cloud-init verifies the agent checksum before
 installing it. Build both binaries, then run `bun apps/agent/scripts-manifest.ts`
 when preparing a bundle outside Docker; Docker does this automatically.
@@ -663,14 +796,17 @@ The compiled agent starts a supervisor and an outbound worker. The worker report
 normally while waiting a deterministic per-device/release delay of up to 15 minutes
 from first seeing a release. Offline devices do nothing until they return and
 poll; returning devices also stagger rather than joining a catch-up stampede.
-The same installed version is a no-op. Only Linux x64/arm64 targets are accepted.
+The same installed version is a no-op. Only Linux x64/arm64 and Mac arm64 targets are accepted.
+The agent picks its own build from the OS and CPU it runs on, and records that target in its
+journal when it stages a download, so activation installs what was checked.
 
 After a successful normal report, a due update downloads to `<binary>.download`
 on the executable's filesystem. Downloads have a size cap, timeout, no redirects,
 and must match both the streamed and on-disk SHA-256. The worker exits only after
 the verified stage and journal have been flushed. The supervisor rechecks the
-checksum, durably copies the current executable to `<binary>.previous`, atomically
-renames the stage over the executable, and starts a new worker. It confirms startup
+checksum, on a Mac signs the stage ad hoc (see "macOS"), durably copies the current
+executable to `<binary>.previous`, atomically renames the stage over the executable, and
+starts a new worker. A stage that cannot be signed is removed and the update recorded as failed. It confirms startup
 only after the new version completes an authenticated poll/report cycle. The
 supervisor stays running during replacement; systemd need not be restarted.
 Neither tunnel daemon nor identity, service environment, configuration, scanner

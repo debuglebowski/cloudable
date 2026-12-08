@@ -262,11 +262,15 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
               : posture.diskEncrypted.value === false
                 ? "not_encrypted"
                 : "unknown",
-          driftedDeviceIds === null
-            ? "unknown"
-            : driftedDeviceIds.has(device.id)
-              ? "drifted"
-              : "clean",
+          // A Mac reports no software inventory in Phase 1, so the drift check does not look
+          // at it. "clean" would claim a look that never happened.
+          device.kind !== "cloud"
+            ? "not_applicable"
+            : driftedDeviceIds === null
+              ? "unknown"
+              : driftedDeviceIds.has(device.id)
+                ? "drifted"
+                : "clean",
           // Real, not guessed: reflects the device's own upgrade-attempt
           // history (`upgrade_attempts`). This is the *image* patch level (was
           // the last attempt to move to a newer OS image a success). Live OS

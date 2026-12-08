@@ -21,7 +21,12 @@ import { EventBus } from "../../services/EventBus";
 import { DeviceService } from "./DeviceService";
 import { PackageActionRejected } from "./errors";
 import { devicePackageActionRequestedEvent } from "./events";
-import { type ActionRow, type PackageActionError, enqueuePackageAction } from "./package-actions";
+import {
+  type ActionRow,
+  type PackageActionError,
+  enqueuePackageAction,
+  readOnlyDeviceError,
+} from "./package-actions";
 
 export interface PackageInstallPayload {
   readonly packageName: string;
@@ -123,6 +128,11 @@ export const requestPackageAction = (input: {
         ),
       );
     }
+    // Before any approval is asked for: an approver must never be asked about a Mac install.
+    const readOnly = yield* readOnlyDeviceError(yield* Db, input.deviceId).pipe(
+      Effect.mapError((error) => toRejected(error, requestId)),
+    );
+    if (readOnly) return yield* Effect.fail(toRejected(readOnly, requestId));
     const deviceService = yield* DeviceService;
     const view = yield* deviceService
       .packagesView(input.deviceId, input.orgId)

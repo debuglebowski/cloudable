@@ -297,3 +297,9 @@ test("the enroll command writes the env file, drops an old credential and restar
   expect(command).toContain("sudo rm -f /etc/cloudable/device-credential");
   expect(command.endsWith("sudo systemctl restart cloudable-agent")).toBe(true);
 });
+
+test("a Mac's enroll command runs the install script with the token", () => {
+  expect(enrollCommandFor("https://cp.example.com/", "cet_abc", "physical")).toBe(
+    "curl -fsSL 'https://cp.example.com/install/mac.sh' | sudo sh -s -- 'cet_abc'",
+  );
+});

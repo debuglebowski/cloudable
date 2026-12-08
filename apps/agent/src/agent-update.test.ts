@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRelease } from "@cloudable/contracts";
-import { AgentUpdater } from "./agent-update";
+import { AgentUpdater, signForMac } from "./agent-update";
 import type { Downloader } from "./vulnerability-scan/scanner-install";
 
 const dirs: string[] = [];
@@ -28,12 +28,12 @@ function release(version = "new"): AgentRelease {
     },
   };
 }
-function fixture() {
+function fixture(makeRunnable?: ConstructorParameters<typeof AgentUpdater>[1]) {
   const dir = mkdtempSync(join(tmpdir(), "cloudable-update-"));
   dirs.push(dir);
   const binary = join(dir, "agent");
   writeFileSync(binary, "old", { mode: 0o755 });
-  return new AgentUpdater(binary);
+  return new AgentUpdater(binary, makeRunnable);
 }
 const download: Downloader = async (path, dest) => {
   const data = path.endsWith("arm64") ? "new-arm64" : "new-x64";
@@ -75,6 +75,86 @@ describe("agent updates", () => {
       expect(readFileSync(u.binary, "utf8")).toBe("old");
     });
   }
+  test("a Mac stages and activates the darwin-arm64 build, and only that", async () => {
+    const macRelease = (): AgentRelease => ({
+      ...release(),
+      artifacts: {
+        ...release().artifacts,
+        "darwin-arm64": {
+          sha256: hash("new-darwin"),
+          downloadPath: "/_internal/binaries/cloudable-agent-darwin-arm64",
+        },
+      },
+    });
+    const paths: string[] = [];
+    const dl: Downloader = async (path, dest) => {
+      paths.push(path);
+      writeFileSync(dest, "new-darwin");
+      return { sha256: hash("new-darwin"), bytes: 10 };
+    };
+    const signed: string[] = [];
+    const u = fixture(async (path, target) => {
+      // Signed after the checksum matched, before it replaces the executable.
+      expect(readFileSync(path, "utf8")).toBe("new-darwin");
+      expect(readFileSync(u.binary, "utf8")).toBe("old");
+      signed.push(target);
+    });
+    await u.prepare(macRelease(), "old", "m", dl, 0, "arm64", "darwin");
+    expect(await u.prepare(macRelease(), "old", "m", dl, 900_001, "arm64", "darwin")).toBe(true);
+    expect(paths).toEqual(["/_internal/binaries/cloudable-agent-darwin-arm64"]);
+    expect(u.read()?.target).toBe("darwin-arm64");
+    await u.activate();
+    expect(signed).toEqual(["darwin-arm64"]);
+    expect(readFileSync(u.binary, "utf8")).toBe("new-darwin");
+    expect(u.report("old").status).toBe("starting");
+
+    // A release without a Mac build, or an Intel Mac: no update, nothing downloaded.
+    const v = fixture();
+    expect(await v.prepare(release(), "old", "m", dl, 1e10, "arm64", "darwin")).toBe(false);
+    expect(await v.prepare(macRelease(), "old", "m", dl, 1e10, "x64", "darwin")).toBe(false);
+    expect(paths).toHaveLength(1);
+  });
+  test("a Mac build that cannot be signed is not activated", async () => {
+    const u = fixture(async () => {
+      throw new Error("codesign failed (1): boom");
+    });
+    const j = {
+      release: {
+        ...release(),
+        artifacts: {
+          ...release().artifacts,
+          "darwin-arm64": {
+            sha256: hash("new-darwin"),
+            downloadPath: "/_internal/binaries/cloudable-agent-darwin-arm64",
+          },
+        },
+      },
+      oldVersion: "old",
+      phase: "staged",
+      notBefore: 0,
+      attempts: 1,
+      observations: [],
+      target: "darwin-arm64",
+    };
+    writeFileSync(u.journal, JSON.stringify(j));
+    writeFileSync(u.stage, "new-darwin");
+    await u.activate();
+    expect(readFileSync(u.binary, "utf8")).toBe("old");
+    expect(existsSync(u.stage)).toBe(false);
+    expect(u.report("old").status).toBe("failed");
+  });
+  test("signForMac leaves a Linux build alone", async () => {
+    await signForMac("/nonexistent", "linux-x64");
+  });
+  test.if(process.platform === "darwin")("signForMac signs a real binary on a Mac", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cloudable-sign-"));
+    dirs.push(dir);
+    const copy = join(dir, "true");
+    writeFileSync(copy, readFileSync("/usr/bin/true"), { mode: 0o755 });
+    await signForMac(copy, "darwin-arm64");
+    expect(Bun.spawnSync(["/usr/bin/codesign", "--verify", copy]).exitCode).toBe(0);
+    await expect(signForMac(join(dir, "missing"), "darwin-arm64")).rejects.toThrow("codesign");
+  });
   test("rejects checksum mismatch, deletes stage, and never retries that release", async () => {
     const u = fixture();
     let calls = 0;

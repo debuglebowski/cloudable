@@ -1,15 +1,30 @@
-import { config } from "./config";
-import { runAgentLoop } from "./poll-report-loop";
-import { runTunnelSignalLoop } from "./tunnel/signal-listener";
+import { agentPlatformFor } from "./platform";
+
+// `cloudable-agent posture`: read this device's posture once, print it as JSON, exit. Read-only,
+// needs no control plane and no env file, and changes nothing. For checking what the agent sees
+// on a device, e.g. a Mac before enrolling it.
+if (process.argv.slice(2).includes("posture")) {
+  const { cachedPosture, postureCollectorFor } = await import("./posture/collector");
+  const posture = await cachedPosture(postureCollectorFor(process.platform), {
+    // Wait for the slow pending-updates read too: this runs once, by hand.
+    updatesWaitMs: 15 * 60 * 1000,
+  })();
+  console.log(JSON.stringify(posture ?? null, null, 2));
+  process.exit(0);
+}
 
 if (process.argv.includes("--agent-worker") || process.execPath.endsWith("bun")) {
-  startWorker();
+  await startWorker();
 } else {
   const { supervise } = await import("./agent-supervisor");
   await supervise();
 }
 
-function startWorker(): void {
+async function startWorker(): Promise<void> {
+  // Imported here, not at the top: `config.ts` needs `CONTROL_PLANE_URL`, and the `posture`
+  // command above runs without one.
+  const { config } = await import("./config");
+  const { runAgentLoop } = await import("./poll-report-loop");
   console.log(`cloudable-agent starting, control plane: ${config.controlPlaneUrl}`);
 
   runAgentLoop().catch((error) => {
@@ -17,12 +32,16 @@ function startWorker(): void {
     process.exit(1);
   });
 
+  // No tunnel daemon on a Mac, so nothing to signal. See `platform.ts`.
+  if (!agentPlatformFor(process.platform).tunnelSignal) return;
+
   // The tunnel-signal listener runs as its own independent long-poll loop, concurrently with
   // the ~30s poll/report cycle above — see tunnel/signal-listener.ts's header comment for why
   // this is a separate channel from `wake`. Still logs rather than acting on a signal: the real
   // reverse-tunnel implementation is the separate `apps/tunnel-daemon` binary (its own
   // persistent outbound connection + PTY session manager, not this process) — this loop's job
   // is just to prove the signal itself reaches the agent — see test/agent-connectivity/.
+  const { runTunnelSignalLoop } = await import("./tunnel/signal-listener");
   runTunnelSignalLoop({
     onSessionWaiting: (sessionId) =>
       console.log(`tunnel-signal: session ${sessionId} waiting — connect now`),

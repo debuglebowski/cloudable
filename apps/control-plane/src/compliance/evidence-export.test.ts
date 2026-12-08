@@ -311,4 +311,22 @@ describe("evidence-export (live DB)", () => {
       ),
     ).toBe(true);
   });
+
+  test("assetInventoryCsv says drift is not applicable to a Mac, not clean", async () => {
+    const orgId = await freshOrg();
+    const mac = mustFirst(
+      await db
+        .insert(devices)
+        .values({ orgId, name: "asset-mac", kind: "physical", state: "running" })
+        .returning(),
+    );
+    const csv = await Effect.runPromise(
+      Effect.provide(assetInventoryCsv(orgId), Layer.succeed(Db, db)),
+    );
+    const row = csv
+      .trim()
+      .split("\r\n")
+      .find((l) => l.startsWith(`${mac.id},`));
+    expect(row?.split(",")[5]).toBe("not_applicable");
+  });
 });
