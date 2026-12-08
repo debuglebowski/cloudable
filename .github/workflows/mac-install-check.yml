@@ -22,9 +22,10 @@ on:
       - ".github/workflows/mac-install-check.yml"
   workflow_dispatch:
 
+# A run takes several minutes and main moves often. Let it finish; the next waits.
 concurrency:
   group: mac-install-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
