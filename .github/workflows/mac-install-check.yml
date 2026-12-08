@@ -1,0 +1,87 @@
+name: Mac install check
+
+# The Mac path end to end, on a real Apple Silicon Mac (a GitHub-hosted runner, which has
+# passwordless sudo): the control plane from source, a Mac added through the API, the install
+# command it returns run for real (`/install/mac.sh`, launchd, codesign), enrollment and the
+# posture, running the installer again, a self-update to a newer agent, reporting the Mac lost,
+# and the uninstall steps from docs/agents.md.
+#
+# The steps live in scripts/mac-install-check.sh, one phase per step below. Never run that
+# script on your own Mac: it installs a launchd daemon and writes to /opt, /etc and /Library.
+#
+# No Docker on macOS runners, so Postgres runs straight on the runner.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/agent/**"
+      - "apps/control-plane/**"
+      - "packages/**"
+      - "scripts/mac-install-check.sh"
+      - "docs/agents.md"
+      - ".github/workflows/mac-install-check.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mac-install-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac-install:
+    name: install, enroll, update and revoke on a real Mac
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: postgres://cloudable:cloudable@127.0.0.1:5442/cloudable
+      WORK: ${{ runner.temp }}/mac-install-check
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      - name: Start Postgres
+        run: |
+          brew list postgresql@16 >/dev/null 2>&1 || brew install --quiet postgresql@16
+          pg_bin="$(brew --prefix postgresql@16)/bin"
+          echo "$pg_bin" >> "$GITHUB_PATH"
+          mkdir -p "$WORK"
+          "$pg_bin/initdb" -U cloudable --auth=trust -D "$RUNNER_TEMP/pgdata" >/dev/null
+          "$pg_bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -o "-p 5442 -k $RUNNER_TEMP" \
+            -l "$RUNNER_TEMP/postgres.log" -w start
+          "$pg_bin/createdb" -h 127.0.0.1 -p 5442 -U cloudable cloudable
+
+      - name: Migrate database
+        run: bun run --cwd packages/schema db:migrate
+
+      - name: Build the Mac agent (v1 and v2)
+        run: scripts/mac-install-check.sh build
+
+      - name: Start the control plane and add a Mac
+        run: scripts/mac-install-check.sh start
+
+      - name: Run the install command
+        run: scripts/mac-install-check.sh install
+
+      - name: Enrollment, first check-in and posture
+        run: scripts/mac-install-check.sh enroll
+
+      - name: Install again (same token, then a new one)
+        run: scripts/mac-install-check.sh reinstall
+
+      - name: Self-update to v2
+        run: scripts/mac-install-check.sh update
+
+      - name: Report the Mac lost
+        run: scripts/mac-install-check.sh lost
+
+      - name: Uninstall (docs/agents.md)
+        run: scripts/mac-install-check.sh uninstall
+
+      - name: Agent and control-plane logs
+        if: failure()
+        run: scripts/mac-install-check.sh logs

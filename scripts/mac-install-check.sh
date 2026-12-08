@@ -1,0 +1,351 @@
+#!/bin/bash
+# The Mac install path, end to end, on a real Mac: `.github/workflows/mac-install-check.yml`.
+# Runs as a normal user with passwordless sudo (a GitHub-hosted macOS runner). It installs a
+# launchd daemon and writes to /opt, /etc and /Library, so never run it on your own Mac.
+#
+# Usage: mac-install-check.sh <phase>. Phases run in order, each as its own workflow step, and
+# share state through files in $WORK:
+#
+#   build      build two Mac agents from this commit: v1 to install, v2 to update to
+#   start      start the control plane on v1, sign in as the default admin, add a Mac
+#   install    run the install command the API returned, check what it put on the Mac
+#   enroll     wait for enrollment, the first check-in and the posture
+#   reinstall  same token again (keeps the credential), then a new token (enrolls again)
+#   update     restart the control plane on v2, wait for the agent to update itself
+#   lost       report the Mac lost, wait for the agent's next attest to be refused
+#   uninstall  run the uninstall steps from docs/agents.md, check nothing is left
+#   logs       print the agent and control-plane logs
+#
+# Needs: DATABASE_URL (migrated), WORK (an empty directory), and bun, jq, psql on PATH.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+: "${WORK:?set WORK to a scratch directory}"
+: "${DATABASE_URL:?set DATABASE_URL to a migrated database}"
+PORT="${PORT:-4780}"
+CP="http://127.0.0.1:$PORT"
+ADMIN_EMAIL=admin@mac-install-check.local
+ADMIN_PASSWORD=mac-install-check-password
+JAR="$WORK/cookies"
+STATE="$WORK/state"
+CP_LOG="$WORK/control-plane.log"
+AGENT=/opt/cloudable/agent
+AGENT_LOG=/var/log/cloudable-agent.log
+CREDENTIAL=/etc/cloudable/device-credential
+LABEL=com.cloudable.agent
+
+step() { echo "==> $*"; }
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+# Remembers a value for later phases.
+save() { echo "$1='$2'" >>"$STATE"; }
+[ -f "$STATE" ] && . "$STATE"
+
+# wait_for <what> <seconds> <command...>: runs the command every 3 seconds until it succeeds.
+wait_for() {
+  local what=$1 timeout=$2
+  shift 2
+  local deadline=$((SECONDS + timeout))
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || fail "timed out after ${timeout}s waiting for $what"
+    sleep 3
+  done
+}
+
+# api <method> <path> [json body]: the console API as the signed-in admin. Prints the body.
+api() {
+  local args=(-sS --fail-with-body -b "$JAR" -X "$1" "$CP$2")
+  [ $# -ge 3 ] && args+=(-H 'content-type: application/json' --data "$3")
+  curl "${args[@]}"
+}
+
+sign_in() {
+  rm -f "$JAR"
+  curl -sS --fail-with-body -c "$JAR" -H 'content-type: application/json' -H "Origin: $CP" \
+    --data "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    "$CP/api/auth/sign-in/email" >/dev/null
+}
+
+device() { api GET "/api/v1/devices/$DEVICE_ID"; }
+
+# sql <query>: one value per line, from the control plane's database.
+sql() { psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "$1"; }
+
+# count_events <type> [extra where clause]
+count_events() {
+  sql "select count(*) from events where device_id = '$DEVICE_ID' and type = '$1' ${2:-}"
+}
+
+# has_events <at least> <type> [extra where clause]
+has_events() { [ "$(count_events "$2" "${3:-}")" -ge "$1" ]; }
+
+# device_has <jq condition>
+device_has() { device | jq -e "$1" >/dev/null; }
+
+credential_hash() { sudo shasum -a 256 "$CREDENTIAL" 2>/dev/null | awk '{ print $1 }'; }
+
+credential_replaced() {
+  local hash
+  hash="$(credential_hash)"
+  [ -n "$hash" ] && [ "$hash" != "$FIRST_CREDENTIAL" ]
+}
+
+agent_running() { sudo launchctl print "system/$LABEL" 2>/dev/null | grep -q 'state = running'; }
+
+# The newest check-in time, so a later one can be told apart.
+last_verified() { device | jq -r '.lastVerifiedAt // ""'; }
+checked_in_since() { [ "$(last_verified)" \> "$1" ]; }
+
+# Runs a command the API returned, after checking it is the Mac install line and nothing else.
+run_install_command() {
+  local command=$1
+  [[ "$command" =~ ^curl\ -fsSL\ \'$CP/install/mac\.sh\'\ \|\ sudo\ sh\ -s\ --\ \'cet_[A-Za-z0-9_-]+\'$ ]] ||
+    fail "unexpected install command: $command"
+  bash -c "$command"
+}
+
+assert_mode() {
+  local path=$1 want=$2
+  local got
+  got="$(sudo stat -f '%Lp %Su %Sg' "$path")"
+  [ "$got" = "$want" ] || fail "$path is '$got', want '$want'"
+}
+
+start_control_plane() {
+  local binaries=$1
+  step "starting the control plane, agent builds from $binaries"
+  (
+    cd "$ROOT/apps/control-plane"
+    # A short agent session, so a refused credential shows within minutes instead of 15.
+    AGENT_BINARIES_DIR="$binaries" PORT="$PORT" \
+      CONTROL_PLANE_BASE_URL="$CP" BETTER_AUTH_URL="$CP" \
+      DEFAULT_ADMIN_EMAIL="$ADMIN_EMAIL" DEFAULT_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+      AGENT_SESSION_TTL_SECONDS=120 \
+      nohup bun run src/server.ts >>"$CP_LOG" 2>&1 &
+    echo $! >"$WORK/control-plane.pid"
+  )
+  wait_for "the control plane" 90 curl -fs -o /dev/null "$CP/api/v1/health"
+}
+
+stop_control_plane() {
+  local pid
+  pid="$(cat "$WORK/control-plane.pid")"
+  kill "$pid"
+  while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+}
+
+# Builds the Mac agent with the given commit as its version, plus the manifest the control
+# plane reads, into $WORK/<name>. The manifest needs both Linux entries; nothing here runs
+# them, so placeholders stand in when no Linux build is there.
+build_release() {
+  local name=$1 commit=$2
+  local dist="$ROOT/apps/agent/dist"
+  GIT_COMMIT="$commit" bun run --cwd "$ROOT/apps/agent" build:darwin-arm64
+  for target in linux-x64 linux-arm64; do
+    [ -f "$dist/cloudable-agent-$target" ] || echo placeholder >"$dist/cloudable-agent-$target"
+  done
+  GIT_COMMIT="$commit" bun "$ROOT/apps/agent/scripts-manifest.ts"
+  mkdir -p "$WORK/$name"
+  cp "$dist/agent-manifest.json" "$dist"/cloudable-agent-* "$WORK/$name/"
+  jq . "$WORK/$name/agent-manifest.json"
+}
+
+phase_build() {
+  local commit
+  commit="$(git -C "$ROOT" rev-parse HEAD)"
+  step "building v1 ($commit)"
+  build_release v1 "$commit"
+  # Any other version will do: the agent updates whenever the control plane offers a
+  # release that is not the one it runs.
+  step "building v2"
+  build_release v2 "upd${commit}"
+  save V1 "$(jq -r .version "$WORK/v1/agent-manifest.json")"
+  save V2 "$(jq -r .version "$WORK/v2/agent-manifest.json")"
+}
+
+phase_start() {
+  start_control_plane "$WORK/v1"
+  sign_in
+  step "adding a Mac"
+  api POST /api/v1/devices/physical '{"platform":"darwin","name":"ci-mac"}' >"$WORK/add-mac.json"
+  jq '{device: .device | {id, name, kind, state}, command: (.command | sub("cet_.*"; "cet_…"))}' \
+    "$WORK/add-mac.json"
+  save DEVICE_ID "$(jq -r .device.id "$WORK/add-mac.json")"
+  jq -r .command "$WORK/add-mac.json" >"$WORK/install-command"
+}
+
+phase_install() {
+  step "running the install command"
+  run_install_command "$(cat "$WORK/install-command")"
+
+  step "checking the install"
+  [ -x "$AGENT" ] || fail "$AGENT missing"
+  sudo codesign -v "$AGENT" || fail "$AGENT is not validly signed"
+  codesign -dv "$AGENT" 2>&1 | grep -q 'Signature=adhoc' || fail "$AGENT is not signed ad hoc"
+  assert_mode /etc/cloudable "700 root wheel"
+  assert_mode /etc/cloudable/agent.env "600 root wheel"
+  assert_mode /Library/LaunchDaemons/$LABEL.plist "644 root wheel"
+  # The plist the script wrote is the canonical one.
+  diff "$ROOT/apps/agent/launchd/$LABEL.plist" /Library/LaunchDaemons/$LABEL.plist ||
+    fail "the installed plist differs from apps/agent/launchd/$LABEL.plist"
+  wait_for "launchd to run the agent" 30 agent_running
+  sudo launchctl print "system/$LABEL" | grep -E '^\s*(state|pid|program|last exit code) ='
+}
+
+phase_enroll() {
+  step "waiting for enrollment"
+  wait_for "the device credential" 120 sudo test -f "$CREDENTIAL"
+  assert_mode "$CREDENTIAL" "600 root wheel"
+  wait_for "the first check-in" 120 device_has '.state == "running"'
+  wait_for "the first posture" 120 device_has '.posture.reported != null'
+
+  local detail
+  detail="$(device)"
+  step "physical device"
+  echo "$detail" | jq '.physical'
+  step "posture"
+  echo "$detail" | jq '.posture'
+  echo "$detail" | jq -e '.kind == "physical"' >/dev/null || fail "kind is not physical"
+  echo "$detail" | jq -e '.physical.serialNumber and .physical.model and .physical.osVersion' >/dev/null ||
+    fail "serial, model or OS version missing"
+  echo "$detail" | jq -e '.posture.reported.platform == "darwin"' >/dev/null || fail "posture platform is not darwin"
+  [ "$(echo "$detail" | jq -r .posture.reported.osVersion)" = "$(sw_vers -productVersion)" ] ||
+    fail "posture OS version is not $(sw_vers -productVersion)"
+  [ "$(echo "$detail" | jq -r .physical.serialNumber)" = "$(system_profiler SPHardwareDataType | sed -n 's/.*Serial Number (system): //p')" ] ||
+    fail "serial number differs from system_profiler"
+  # Nobody is logged in at a runner's console, so the screen lock cannot be read (D10).
+  echo "$detail" | jq -e '.posture.reported.screenLockEnabled == null' >/dev/null ||
+    fail "screen lock should be null with nobody at the console"
+  echo "$detail" | jq -e ".agentUpdate.installedVersion == \"$V1\"" >/dev/null || fail "installed version is not $V1"
+
+  for type in device.physical_created device.enroll_token_created device.enroll_token_used \
+    device.credential_issued device.first_seen device.posture_changed; do
+    [ "$(count_events "$type")" -ge 1 ] || fail "no $type event"
+  done
+  [ "$(count_events device.credential_issued)" = 1 ] || fail "want exactly one device.credential_issued"
+  save FIRST_CREDENTIAL "$(credential_hash)"
+}
+
+phase_reinstall() {
+  # docs/agents.md, "The install script": running it again is safe; with the same token it
+  # reinstalls, and only a new token removes the credential.
+  step "running the install command again, same token (already spent)"
+  local before
+  before="$(last_verified)"
+  run_install_command "$(cat "$WORK/install-command")"
+  wait_for "launchd to run the agent" 30 agent_running
+  [ "$(credential_hash)" = "$FIRST_CREDENTIAL" ] || fail "the credential changed on a reinstall with the same token"
+  wait_for "a check-in after the reinstall" 120 checked_in_since "$before"
+  [ "$(count_events device.credential_issued)" = 1 ] || fail "a reinstall with the same token enrolled again"
+  [ "$(count_events agent.attestation_failed)" = 0 ] || fail "the reinstall caused a refused attest"
+
+  step "new enroll token"
+  api POST "/api/v1/devices/$DEVICE_ID/enroll-tokens" >"$WORK/new-token.json"
+  run_install_command "$(jq -r .command "$WORK/new-token.json")"
+  wait_for "a second credential" 120 has_events 2 device.credential_issued
+  wait_for "the new credential on disk" 60 credential_replaced
+  assert_mode "$CREDENTIAL" "600 root wheel"
+  [ "$(count_events device.credential_revoked "and payload->>'reason' = 'replaced'")" = 1 ] ||
+    fail "the old credential was not revoked as replaced"
+  [ "$(count_events device.enroll_token_used)" = 2 ] || fail "want two device.enroll_token_used"
+  before="$(last_verified)"
+  wait_for "a check-in on the new credential" 120 checked_in_since "$before"
+  api GET "/api/v1/devices/$DEVICE_ID/enrollment" |
+    jq '{tokens: [.enrollTokens[] | {usedAt, revokedAt}], credentials: [.credentials[] | {createdAt, revokedAt}]}'
+}
+
+phase_update() {
+  local journal=$AGENT.update.json
+  step "restarting the control plane on v2 ($V2)"
+  stop_control_plane
+  start_control_plane "$WORK/v2"
+  sign_in
+  device | jq -e ".desiredAgentRelease.version == \"$V2\"" >/dev/null || fail "the control plane does not offer $V2"
+
+  step "waiting for the agent to update itself to $V2"
+  # The agent waits a per-device delay of up to 15 minutes before it downloads. The only
+  # shortcut taken: once it has scheduled the update, its due time is moved to now. The
+  # agent rewrites the journal on every report, so this repeats until the download starts.
+  local deadline=$((SECONDS + 600)) phase=""
+  while :; do
+    if sudo test -f "$journal"; then
+      phase="$(sudo jq -r .phase "$journal")"
+      if [ "$phase" = scheduled ] && [ "$(sudo jq -r '.release.version' "$journal")" = "$V2" ]; then
+        sudo jq -c '.notBefore = 0' "$journal" | sudo tee "$journal.ci" >/dev/null
+        sudo mv -f "$journal.ci" "$journal"
+      fi
+    fi
+    if device | jq -e ".agentUpdate.installedVersion == \"$V2\" and .agentUpdate.status == \"succeeded\"" >/dev/null; then
+      break
+    fi
+    [ "$SECONDS" -lt "$deadline" ] || {
+      sudo cat "$journal" || true
+      fail "the agent did not update to $V2 (journal phase: $phase)"
+    }
+    sleep 3
+  done
+  device | jq '.agentUpdate'
+
+  step "checking the updated agent"
+  sudo codesign -v "$AGENT" || fail "the updated agent is not validly signed"
+  [ "$(sudo shasum -a 256 "$AGENT" | awk '{ print $1 }')" != "$(shasum -a 256 "$WORK/v1/cloudable-agent-darwin-arm64" | awk '{ print $1 }')" ] ||
+    fail "the agent binary did not change"
+  agent_running || fail "launchd no longer runs the agent"
+  sudo test -f "$AGENT.previous" || fail "no backup of the previous agent"
+  local before
+  before="$(last_verified)"
+  wait_for "a check-in on $V2" 120 checked_in_since "$before"
+  for status in attempted succeeded; do
+    wait_for "a device.agent_update $status event" 90 has_events 1 device.agent_update \
+      "and payload->>'status' = '$status' and payload->>'newVersion' = '$V2'"
+  done
+  [ "$(count_events device.agent_update "and payload->>'status' in ('failed', 'rolled_back')")" = 0 ] ||
+    fail "the update recorded a failure or rollback"
+}
+
+phase_lost() {
+  step "reporting the Mac lost"
+  api POST "/api/v1/devices/$DEVICE_ID/report-lost" | jq '{state: .device.state, lostAt: .device.physical.lostAt, revoked}'
+  # Reporting the owner's own device lost also signs the owner out everywhere.
+  sign_in
+  step "waiting for the agent's next attest to be refused"
+  wait_for "agent.attestation_failed" 300 has_events 1 agent.attestation_failed
+  sql "select occurred_at, payload from events where device_id = '$DEVICE_ID' and type = 'agent.attestation_failed' order by id"
+  wait_for "the refusal in the agent log" 60 sudo grep -q 'attestation rejected' "$AGENT_LOG"
+  sudo grep 'attestation rejected' "$AGENT_LOG" | tail -3
+  [ "$(count_events device.reported_lost)" = 1 ] || fail "no device.reported_lost event"
+}
+
+phase_uninstall() {
+  sudo cp "$AGENT_LOG" "$WORK/agent.log"
+  sudo chmod 644 "$WORK/agent.log"
+  step "uninstalling with the steps in docs/agents.md"
+  awk '/^### Uninstall/ { f = 1 } f && /^```sh/ { c = 1; next } c && /^```/ { exit } c' \
+    "$ROOT/docs/agents.md" >"$WORK/uninstall.sh"
+  cat "$WORK/uninstall.sh"
+  [ -s "$WORK/uninstall.sh" ] || fail "no uninstall steps found in docs/agents.md"
+  bash -eux "$WORK/uninstall.sh"
+  if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then fail "launchd still has $LABEL"; fi
+  for path in /Library/LaunchDaemons/$LABEL.plist /opt/cloudable /etc/cloudable "$AGENT_LOG"; do
+    if sudo test -e "$path"; then fail "$path is still there"; fi
+  done
+  pgrep -f /opt/cloudable/agent && fail "an agent process is still running"
+  stop_control_plane
+}
+
+phase_logs() {
+  step "agent log"
+  if sudo test -f "$AGENT_LOG"; then sudo tail -n 200 "$AGENT_LOG"; else tail -n 200 "$WORK/agent.log" 2>/dev/null || true; fi
+  step "launchd"
+  sudo launchctl print "system/$LABEL" 2>&1 | head -40 || true
+  step "control-plane log"
+  tail -n 300 "$CP_LOG" 2>/dev/null || true
+}
+
+case "${1:-}" in
+  build | start | install | enroll | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
+  *) fail "usage: $0 build|start|install|enroll|reinstall|update|lost|uninstall|logs" ;;
+esac
