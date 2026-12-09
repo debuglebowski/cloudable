@@ -169,6 +169,26 @@ when on, `drift` when off, `outline` when unknown. A fact Azure guarantees says 
 The devices list has a Posture column with one badge from the same data: OK, Issues or Unknown.
 Which facts fail a check is the Compliance tab's job, not the card's.
 
+**Macs.** A Mac is a device on the same list and the same page, with a "Mac" badge.
+`devices/device-kind.ts` holds what differs: labels ("Waiting for first check-in" before the agent
+first reports), the tabs a Mac gets (Properties, plus Compliance and Activity for an admin), and
+`canDo`, which hides every action `deviceActionAppliesTo` says is cloud only.
+
+- **Add a Mac** (`devices/add-mac-dialog.tsx`), on the devices page. A member adds one for
+  themselves, an admin picks the owner. The answer shows the enroll command once.
+- **Device page.** In place of profile and cloud fields, the Properties card shows what the
+  agent reported (serial, model, macOS version), who added it and when. The posture card adds the
+  Mac rows. No stop, start, restart, resize, upgrade, files, terminal, snapshots, manifest,
+  sessions or vulnerability tab, and the page does not fetch snapshots.
+- **Report lost, Mark found** (`devices/lost-mac-dialogs.tsx`). A "Lost" badge on the list and
+  the page. Reporting your own Mac lost signs you out. While lost, no new enroll token. Once found,
+  the Enrollment card says the Mac needs a new token.
+- **Archive** (`devices/archive-device-dialog.tsx`), the owner only. No snapshot. The Mac stays
+  behind "Show archived".
+
+`apps/e2e/tests/mac-devices.spec.ts` drives all of it through the console, with the agent's side
+spoken over HTTP, and saves a screenshot of each screen under `apps/e2e/test-results/mac-screens`.
+
 Two small icon-naming conventions, both under `src/components/`: `page-header-icon.tsx`'s
 `PageHeaderIcon` is the small square before every page's `<h1>` (colored for the two true object
 types, Devices/People, matching their sidebar nav icon; plain muted for everything else), and

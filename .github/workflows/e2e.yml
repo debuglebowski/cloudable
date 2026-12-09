@@ -1,0 +1,83 @@
+name: E2E
+
+# The Playwright suite in apps/e2e: the real console against the real control plane and a
+# Postgres service. Playwright starts both servers itself (apps/e2e/playwright.config.ts,
+# `webServer`), so this only sets up the database, the browser and the snapshot image.
+#
+# Screenshots of the Mac screens (apps/e2e/tests/mac-devices.spec.ts) and any failure traces
+# are uploaded as the `e2e-results` artifact.
+on:
+  push:
+    branches: [main]
+    paths: &e2e-paths
+      - "apps/console/**"
+      - "apps/control-plane/**"
+      - "apps/e2e/**"
+      - "packages/**"
+      - "bun.lock"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    paths: *e2e-paths
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: console end to end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cloudable
+          POSTGRES_PASSWORD: cloudable
+          POSTGRES_DB: cloudable
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U cloudable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cloudable:cloudable@localhost:5442/cloudable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      - name: Apply database migrations
+        run: bun run --cwd packages/schema db:migrate
+
+      # The snapshot-browsing specs read a real ext4 image (see .env.example). The control plane
+      # Playwright starts inherits this variable, and so do the specs.
+      - name: Unpack the snapshot fixture image
+        run: |
+          gunzip -c apps/control-plane/src/snapshot-fs/__fixtures__/home.img.gz > "$RUNNER_TEMP/home.img"
+          echo "FAKE_SNAPSHOT_IMAGE_PATH=$RUNNER_TEMP/home.img" >> "$GITHUB_ENV"
+
+      - name: Install Chromium for Playwright
+        working-directory: apps/e2e
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run the e2e suite
+        working-directory: apps/e2e
+        run: ./node_modules/.bin/playwright test
+
+      - name: Upload screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-results
+          path: apps/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

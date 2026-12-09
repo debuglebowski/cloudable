@@ -51,6 +51,7 @@ let email = "";
 let orgId = "";
 let personId = "";
 let authUserId = "";
+let orphanedSnapshotId = "";
 /** Device ids by role. Every test drives a device's own Snapshots tab now: the Archive
  * page is a read-only fleet overview and carries no actions at all. */
 const ids: Record<keyof typeof NAMES, string> = {
@@ -114,21 +115,26 @@ test.beforeAll(async () => {
       disks: unknown[],
       trigger: "archive" | "manual" = "archive",
     ) => {
-      await db.insert(schema.snapshots).values({
-        orgId,
-        deviceId,
-        trigger,
-        retentionDays: 30,
-        expiresAt: new Date(Date.now() + 20 * 86_400_000),
-        capturedDisks: disks as never,
-      });
+      const [row] = await db
+        .insert(schema.snapshots)
+        .values({
+          orgId,
+          deviceId,
+          trigger,
+          retentionDays: 30,
+          expiresAt: new Date(Date.now() + 20 * 86_400_000),
+          capturedDisks: disks as never,
+        })
+        .returning();
+      if (!row) throw new Error("seed failed");
+      return row.id;
     };
 
     const disk = [{ kind: "data", externalId: `e2e-${randomUUID()}`, sizeBytes: 1024 }];
     ids.owned = (await device(NAMES.owned, personId)).id;
     await snapshot(ids.owned, disk);
     ids.orphaned = (await device(NAMES.orphaned, null)).id;
-    await snapshot(ids.orphaned, disk);
+    orphanedSnapshotId = await snapshot(ids.orphaned, disk);
     ids.empty = (await device(NAMES.empty, personId)).id;
     await snapshot(ids.empty, []);
     ids.live = (await device(NAMES.live, personId, true)).id;
@@ -235,11 +241,19 @@ test("an offboarded device's snapshot is refused, with what to do about it", asy
   // The case the gate exists for: offboarding cleared the owner, so nobody may look. The
   // signed-in person is an admin, and that does not help: admins have no access to anyone
   // else's device (ADMIN_ACCESS_POLICY defaults to never).
+  //
+  // The console hides Browse files where nobody may connect, so the button is gone. The
+  // control plane still refuses, with the reason, for anyone who asks directly.
   const row = await snapshotRow(page, ids.orphaned);
-  await row.getByRole("button", { name: "Browse files" }).click();
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: "Browse files" })).toHaveCount(0);
 
-  await expect(page).not.toHaveURL(/\/inspections\//);
-  await expect(page.getByText(/nobody can look at its snapshots/)).toBeVisible();
+  const refused = await page.request.post(
+    `${e2eConfig.controlPlaneUrl}/api/v1/archive/snapshots/${orphanedSnapshotId}/inspections`,
+    { headers: { Origin: e2eConfig.consoleUrl } },
+  );
+  expect(refused.status()).toBe(403);
+  expect(await refused.text()).toMatch(/nobody can look at its snapshots/);
 });
 
 test("a snapshot that captured nothing greys the action out rather than hiding it", async ({
