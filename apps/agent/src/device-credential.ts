@@ -10,8 +10,13 @@
 //    exactly as before. Only when no credential is stored: a device that enrolled never falls
 //    back to a join token, so revoking its credential really stops it.
 //
+// An enroll token works once. Once spent (or refused), the agent remembers it, by hash, next to
+// the credential file and never presents it again. Without that, a lost Mac that stays online
+// would send its old token on every retry and add a second failure event each time.
+//
 // The credential file is root-only. The tunnel daemon reads the same file.
 // ---------------------------------------------------------------------------
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DEVICE_CREDENTIAL_PREFIX, ENROLL_TOKEN_PREFIX } from "@cloudable/contracts";
@@ -58,13 +63,47 @@ export function storeCredential(path: string, credential: string): void {
   renameSync(temp, path);
 }
 
+/** Where the agent keeps the hash of the last enroll token it spent. Beside the credential. */
+export const spentTokenPath = (credentialPath: string): string => `${credentialPath}.spent-token`;
+
+/** The hash the spent-token file holds. Never the token itself. */
+export const tokenHash = (token: string): string =>
+  createHash("sha256").update(token).digest("hex");
+
+/** Whether `token` is the enroll token recorded as spent. A missing or unreadable file means no. */
+export function isSpentToken(path: string, token: string): boolean {
+  try {
+    return readFileSync(path, "utf8").trim() === tokenHash(token);
+  } catch {
+    return false;
+  }
+}
+
+/** Records `token` as spent, root-only, the same way as the credential. */
+export function storeSpentToken(path: string, token: string): void {
+  storeCredential(path, tokenHash(token));
+}
+
 export interface AttestDeps {
   /** One `POST /attest`. Throws `AttestationRejectedError` on a 401. */
   readonly post: (method: AttestMethod, credential: string) => Promise<AttestResponse>;
   readonly machineToken: string;
   readonly readStored: () => string | undefined;
   readonly store: (credential: string) => void;
+  /** Whether this enroll token was already spent or refused. */
+  readonly isSpent: (token: string) => boolean;
+  /** Remembers an enroll token as spent or refused. May throw; the caller only logs it. */
+  readonly markSpent: (token: string) => void;
   readonly log: (message: string) => void;
+}
+
+/** Marks the token spent, logging rather than failing if that cannot be written. */
+function markSpentSafely(deps: AttestDeps, token: string): void {
+  try {
+    deps.markSpent(token);
+  } catch (error) {
+    deps.log(`could not record the spent enroll token: ${String(error)}`);
+  }
 }
 
 /** Attests by the rules at the top of this file. Returns the response and the method used. */
@@ -79,7 +118,11 @@ export async function attestWithDeviceSecret(
         method: "device_credential",
       };
     } catch (error) {
-      if (!(error instanceof AttestationRejectedError) || !isEnrollToken(deps.machineToken)) {
+      if (
+        !(error instanceof AttestationRejectedError) ||
+        !isEnrollToken(deps.machineToken) ||
+        deps.isSpent(deps.machineToken)
+      ) {
         throw error;
       }
       deps.log(
@@ -89,7 +132,18 @@ export async function attestWithDeviceSecret(
   }
 
   if (isEnrollToken(deps.machineToken)) {
-    const response = await deps.post("enroll_token", deps.machineToken);
+    if (deps.isSpent(deps.machineToken)) {
+      // Spent or refused before. Asking again only adds a failure event on the control plane.
+      throw new AttestationRejectedError("enroll_token_spent");
+    }
+    let response: AttestResponse;
+    try {
+      response = await deps.post("enroll_token", deps.machineToken);
+    } catch (error) {
+      if (error instanceof AttestationRejectedError) markSpentSafely(deps, deps.machineToken);
+      throw error;
+    }
+    markSpentSafely(deps, deps.machineToken);
     if (response.deviceCredential !== undefined) {
       try {
         deps.store(response.deviceCredential);

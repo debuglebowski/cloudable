@@ -3,8 +3,11 @@ import { config } from "./config";
 import {
   AttestationRejectedError,
   attestWithDeviceSecret,
+  isSpentToken,
   readStoredCredential,
+  spentTokenPath,
   storeCredential,
+  storeSpentToken,
 } from "./device-credential";
 import { ApiError, apiRequest } from "./http-client";
 import type { AttestMethod, AttestRequest, AttestResponse } from "./wire-types";
@@ -34,6 +37,9 @@ async function postAttest(method: AttestMethod, credential: string): Promise<Att
  */
 let issuedThisRun: string | undefined;
 
+/** Enroll tokens spent or refused in this process, kept in memory too in case the file write fails. */
+const spentThisRun = new Set<string>();
+
 /** Managed identity as before; otherwise a stored device credential, an enroll token, or the legacy join token (`device-credential.ts`). */
 async function attestOnce(): Promise<AttestResponse> {
   if (config.attestationMethod === "managed_identity") {
@@ -46,6 +52,12 @@ async function attestOnce(): Promise<AttestResponse> {
     store: (credential) => {
       issuedThisRun = credential;
       storeCredential(config.credentialPath, credential);
+    },
+    isSpent: (token) =>
+      spentThisRun.has(token) || isSpentToken(spentTokenPath(config.credentialPath), token),
+    markSpent: (token) => {
+      spentThisRun.add(token);
+      storeSpentToken(spentTokenPath(config.credentialPath), token);
     },
     log: (message) => console.error(`attestation: ${message}`),
   });

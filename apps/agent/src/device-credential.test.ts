@@ -32,6 +32,7 @@ function harness(options: {
 }) {
   const calls: Array<[AttestMethod, string]> = [];
   const logs: string[] = [];
+  const spent = new Set<string>();
   let stored = options.stored;
   const deps: AttestDeps = {
     machineToken: options.machineToken,
@@ -43,6 +44,10 @@ function harness(options: {
     store: (credential) => {
       if (options.storeFails) throw new Error("read-only file system");
       stored = credential;
+    },
+    isSpent: (token) => spent.has(token),
+    markSpent: (token) => {
+      spent.add(token);
     },
     log: (message) => logs.push(message),
   };
@@ -86,6 +91,58 @@ describe("attestWithDeviceSecret", () => {
     expect((await attestWithDeviceSecret(h.deps)).method).toBe("enroll_token");
     expect(h.stored()).toBe(CREDENTIAL);
     expect(h.logs.join("\n")).toContain("credential_revoked");
+  });
+
+  test("a revoked credential does not re-send the enroll token it was issued for", async () => {
+    let enrolls = 0;
+    const h = harness({
+      machineToken: ENROLL,
+      answer: (method) => {
+        if (method === "enroll_token") {
+          enrolls += 1;
+          if (enrolls > 1) throw new AttestationRejectedError("enroll_token_used");
+          return response({ deviceCredential: CREDENTIAL });
+        }
+        throw new AttestationRejectedError("credential_revoked");
+      },
+    });
+    expect((await attestWithDeviceSecret(h.deps)).method).toBe("enroll_token");
+    // Lost: the credential is revoked. Every retry sends the credential only, never the token.
+    for (let i = 0; i < 3; i++) {
+      await expect(attestWithDeviceSecret(h.deps)).rejects.toBeInstanceOf(AttestationRejectedError);
+    }
+    expect(h.calls.map(([method]) => method)).toEqual([
+      "enroll_token",
+      "device_credential",
+      "device_credential",
+      "device_credential",
+    ]);
+  });
+
+  test("a refused enroll token is not sent again", async () => {
+    const h = harness({
+      machineToken: ENROLL,
+      answer: () => {
+        throw new AttestationRejectedError("enroll_token_revoked");
+      },
+    });
+    await expect(attestWithDeviceSecret(h.deps)).rejects.toBeInstanceOf(AttestationRejectedError);
+    await expect(attestWithDeviceSecret(h.deps)).rejects.toThrow("enroll_token_spent");
+    expect(h.calls).toEqual([["enroll_token", ENROLL]]);
+  });
+
+  test("a network failure during enroll does not mark the token spent", async () => {
+    let attempts = 0;
+    const h = harness({
+      machineToken: ENROLL,
+      answer: () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("ECONNREFUSED");
+        return response({ deviceCredential: CREDENTIAL });
+      },
+    });
+    await expect(attestWithDeviceSecret(h.deps)).rejects.toThrow("ECONNREFUSED");
+    expect((await attestWithDeviceSecret(h.deps)).method).toBe("enroll_token");
   });
 
   test("a revoked credential never falls back to a legacy join token", async () => {

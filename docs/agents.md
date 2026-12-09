@@ -83,6 +83,9 @@ to that row's org and device.
 
 1. A stored device credential.
 2. Else, or when the control plane rejects that credential, an enroll token in `MACHINE_TOKEN`.
+   Only a token it has not used yet. Once a token is spent or refused, the agent keeps its hash in
+   `/etc/cloudable/device-credential.spent-token` and never sends it again. So a revoked or lost
+   device sends one refused attempt per retry, not two.
 3. Else the legacy join token in `MACHINE_TOKEN`. Only when no credential is stored: a device that
    enrolled never falls back to a join token, so revoking its credential really stops it.
 
