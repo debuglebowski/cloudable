@@ -73,9 +73,12 @@ type Revoking =
 export function DeviceEnrollmentCard({
   deviceId,
   archived,
+  lost = false,
 }: {
   deviceId: string;
   archived: boolean;
+  /** A Mac reported lost. The control plane refuses a new token until it is marked found. */
+  lost?: boolean;
 }) {
   const query = useDeviceEnrollment(deviceId, true);
   const create = useCreateEnrollToken(deviceId);
@@ -100,8 +103,14 @@ export function DeviceEnrollmentCard({
         <div className="flex justify-end">
           <Button
             size="sm"
-            disabled={archived || create.isPending}
-            title={archived ? "An archived device cannot enroll." : undefined}
+            disabled={archived || lost || create.isPending}
+            title={
+              archived
+                ? "An archived device cannot enroll."
+                : lost
+                  ? "The Mac is reported lost. Mark it found first."
+                  : undefined
+            }
             onClick={() =>
               create.mutate(undefined, {
                 onSuccess: setCreated,
@@ -115,6 +124,17 @@ export function DeviceEnrollmentCard({
         {query.isError && (
           <p className="text-sm text-destructive">Couldn't load enroll tokens and credentials.</p>
         )}
+        {/* Enrolled once, then cut off (revoked, or a Mac reported lost): say how back in. */}
+        {!archived &&
+          !lost &&
+          credentials.length > 0 &&
+          !credentials.some((row) => row.status === "active") &&
+          !tokens.some((row) => row.status === "active") && (
+            <p className="rounded-md bg-muted/50 px-3 py-2 text-sm">
+              The device has no working credential, so its agent cannot check in. Create an enroll
+              token and run its command on the device to enroll it again.
+            </p>
+          )}
         <Table>
           <TableHeader>
             <TableRow>

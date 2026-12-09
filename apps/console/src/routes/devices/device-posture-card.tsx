@@ -70,7 +70,7 @@ export function DevicePostureCard({ posture }: { posture: DevicePostureView }) {
     since !== null
       ? `pending since ${new Date(since).toLocaleDateString()}`
       : reported?.pendingUpdates
-        ? `${reported.pendingUpdates} updates in total`
+        ? `${reported.pendingUpdates} ${reported.pendingUpdates === 1 ? "update" : "updates"} in total`
         : undefined;
 
   const isMac = reported?.platform === "darwin";

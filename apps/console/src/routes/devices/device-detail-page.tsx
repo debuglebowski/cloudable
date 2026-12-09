@@ -113,12 +113,14 @@ function PropertyRow({
   value: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    // min-w-0 and break-words: a long email wraps inside its column instead of running out of
+    // the card.
+    <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <TableHeaderIcon icon={icon} />
         {label}
       </dt>
-      <dd className="text-sm">{value}</dd>
+      <dd className="break-words text-sm">{value}</dd>
     </div>
   );
 }
@@ -282,7 +284,8 @@ export function DeviceDetailPage() {
   // Compliance evidence and the audit log are admin-only, so a member's own device page
   // does not ask for them.
   const checksQuery = useComplianceChecks(isAdmin);
-  const snapshotsQuery = useDeviceSnapshots(deviceId);
+  // Only a cloud device has snapshots. Waits for the device, so a Mac never asks.
+  const snapshotsQuery = useDeviceSnapshots(deviceId, deviceQuery.data?.kind === "cloud");
   const { inspect, isPending: inspectPending } = useInspectSnapshot();
   // Legal hold moved here from the Archive page, which could only ever reach the one
   // snapshot archiving took. Retention applies to every snapshot, so the control belongs
@@ -633,6 +636,7 @@ export function DeviceDetailPage() {
             <DeviceEnrollmentCard
               deviceId={device.id}
               archived={ARCHIVED_DEVICE_STATES.has(device.state)}
+              lost={isLost(device)}
             />
           )}
         </TabsContent>

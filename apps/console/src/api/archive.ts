@@ -132,11 +132,13 @@ export function useArchivedSnapshots() {
 }
 
 /** One device's full snapshot history (every trigger), sharing `useArchivedSnapshots()`'s
- * cache entry via `select` rather than issuing a second fetch — backs a device's Snapshots tab. */
-export function useDeviceSnapshots(deviceId: string) {
+ * cache entry via `select` rather than issuing a second fetch — backs a device's Snapshots tab.
+ * `enabled` false skips the fetch: a Mac has no snapshots, so its page does not ask. */
+export function useDeviceSnapshots(deviceId: string, enabled = true) {
   return useQuery({
     queryKey: archiveKeys.snapshots(),
     queryFn: fetchArchivedSnapshots,
+    enabled,
     select: (snapshots) => snapshots.filter((s) => s.deviceId === deviceId),
   });
 }

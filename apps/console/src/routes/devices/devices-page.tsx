@@ -191,7 +191,7 @@ export function DevicesPage() {
                         <Link
                           to="/devices/$deviceId"
                           params={{ deviceId: device.id }}
-                          className="flex items-center gap-1.5 font-medium text-primary hover:underline"
+                          className="flex items-center gap-1.5 whitespace-nowrap font-medium text-primary hover:underline"
                         >
                           {device.kind === "physical" ? (
                             <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
@@ -213,7 +213,14 @@ export function DevicesPage() {
                       ) : (
                         <div className="flex items-center gap-2">
                           <PersonAvatar name={ownerEmail(device.ownerPersonId)} />
-                          <span className="truncate">{ownerEmail(device.ownerPersonId)}</span>
+                          {/* Capped so a long email truncates instead of squeezing the columns
+                              after it into wrapped badges. */}
+                          <span
+                            className="max-w-64 truncate"
+                            title={ownerEmail(device.ownerPersonId)}
+                          >
+                            {ownerEmail(device.ownerPersonId)}
+                          </span>
                         </div>
                       )}
                     </TableCell>
@@ -221,6 +228,7 @@ export function DevicesPage() {
                       <Badge
                         variant={DEVICE_STATE_BADGE_VARIANT[device.state]}
                         dot={device.state === "stopped"}
+                        className="whitespace-nowrap"
                         title={
                           device.state === "error" && device.cloud?.lastError
                             ? device.cloud?.lastError
@@ -248,7 +256,9 @@ export function DevicesPage() {
                           )}
                         </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground">not yet verified</span>
+                        <span className="text-xs text-muted-foreground">
+                          {device.kind === "physical" ? "no check-in yet" : "not yet verified"}
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>
