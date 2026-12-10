@@ -16,7 +16,8 @@
     "test:docker-provisioning": "bun test ./src/services/ProvisioningService.docker.integration-check.ts",
     "test:ensure-settles": "bun test ./test/ensure-settles.integration-check.ts",
     "test:linux-posture": "bun test ./test/linux-posture.integration-check.ts",
-    "test:agent-compat": "bun test ./test/agent-compat.integration-check.ts"
+    "test:agent-compat": "bun test ./test/agent-compat.integration-check.ts",
+    "test:migration-upgrade": "bun test --timeout 900000 ./test/migration-upgrade.integration-check.ts"
   },
   "dependencies": {
     "@azure/arm-compute": "25.1.1",

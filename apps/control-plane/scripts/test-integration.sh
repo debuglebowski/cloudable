@@ -23,6 +23,9 @@
 #   agent. `test:linux-posture` runs it, and CI runs it in docker-provisioning-check.yml.
 # - test/agent-compat.integration-check.ts needs old agent binaries built from an old commit.
 #   `test:agent-compat` runs it, and CI runs it in agent-compat-check.yml.
+# - test/migration-upgrade.integration-check.ts needs a checkout of an old commit and runs
+#   for minutes. `test:migration-upgrade` runs it, and CI runs it in
+#   migration-upgrade-check.yml.
 #
 # Two `bun test` runs, not one: the second set starts its own databases and should not
 # share a process (or `config`) with the first.
@@ -37,7 +40,8 @@ check_files=$(find ./src ./test -name '*.integration-check.ts' \
   ! -name 'ProvisioningService.docker.integration-check.ts' \
   ! -name 'ensure-settles.integration-check.ts' \
   ! -name 'linux-posture.integration-check.ts' \
-  ! -name 'agent-compat.integration-check.ts')
+  ! -name 'agent-compat.integration-check.ts' \
+  ! -name 'migration-upgrade.integration-check.ts')
 
 # shellcheck disable=SC2086
 bun test ./src/services/reconcile-diff.integration.ts $db_files

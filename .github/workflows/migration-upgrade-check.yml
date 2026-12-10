@@ -1,0 +1,86 @@
+name: Migration upgrade check
+
+# Migrations 0038-0042 deploy onto a database the old code filled, not only onto an empty one.
+# Every other check migrates an empty database to head. Production holds data the pre-rename
+# code wrote, so this boots the OLD control plane (built from OLD_REF), drives it over its API
+# to fill a database at 0037, then boots this commit's control plane on it, which migrates on
+# boot as a deploy does. It then compares every row before and after, uses the data through
+# the new API, has the old devices' join tokens attest, boots a second time, and times 0038 on
+# a big generated event table. The check itself:
+# `apps/control-plane/test/migration-upgrade.integration-check.ts`.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/schema/**"
+      - "apps/control-plane/**"
+      - ".github/workflows/migration-upgrade-check.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: migration-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The last commit before the machine -> device rename (e975c4a): what production runs.
+  OLD_REF: 7a44aa5f4c3b65ddd02949d3491e9e2cc22becbb
+
+jobs:
+  migration-upgrade:
+    name: old data through 0038-0042
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The check creates and drops its own databases on this server. Same version as
+    # production (infra/terraform/control-plane, `postgres_version`).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cloudable
+          POSTGRES_PASSWORD: cloudable
+          POSTGRES_DB: cloudable
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U cloudable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cloudable:cloudable@localhost:5442/cloudable
+      OLD_TREE: ${{ github.workspace }}/old
+      # Fail rather than skip when Postgres or the old tree is missing.
+      MIGRATION_UPGRADE_CHECK_REQUIRED: "1"
+      MIGRATION_UPGRADE_LOG_DIR: ${{ github.workspace }}/migration-upgrade-logs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Checkout old ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.OLD_REF }}
+          path: old
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      # Its own install: the old tree has its own lockfile. The check runs its control plane.
+      - name: Install old dependencies
+        working-directory: old
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Old data through the new migrations
+        run: bun run --cwd apps/control-plane test:migration-upgrade
+
+      - name: Print logs
+        if: failure()
+        run: |
+          for f in migration-upgrade-logs/*; do
+            echo "::group::$f"
+            tail -c 20000 "$f"
+            echo "::endgroup::"
+          done
