@@ -1,5 +1,6 @@
 import {
   HARDENING_BASELINE_PATTERN,
+  KERNEL_RELEASE_MAX,
   MAX_REPORTED_FINDINGS,
   POSTURE_COUNT_MAX,
   POSTURE_STRING_MAX,
@@ -135,6 +136,8 @@ const VulnerabilityScanReport = Schema.Struct({
   ),
   // The scan request this scan answers. Absent on a scheduled scan and from an older agent.
   requestId: Schema.optional(Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9_-]{1,64}$/))),
+  // The running kernel at scan time. Absent from an older agent and on a Mac.
+  kernelRelease: Schema.optional(Schema.String.pipe(Schema.maxLength(KERNEL_RELEASE_MAX))),
 });
 
 /** Mirrors `InstalledScanner`. */
@@ -185,6 +188,7 @@ const DevicePosture = Schema.Struct({
   screenLockEnabled: postureFlag,
   serialNumber: postureText,
   model: postureText,
+  kernelRelease: postureText,
 });
 
 const ReportPayload = Schema.Struct({

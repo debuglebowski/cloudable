@@ -280,6 +280,7 @@ describe.skipIf(!dockerReachable || !dbReachable)(
       const tools = {
         whichTools: await inContainer("sh", "-c", "command -v apt-get apt-config ufw iptables"),
         osRelease: await inContainer("cat", "/etc/os-release"),
+        uname: await inContainer("uname", "-r"),
         ufw: await inContainer("ufw", "status"),
         nft: await inContainer("nft", "list", "ruleset"),
         iptables: await inContainer("iptables", "-S", "INPUT"),
@@ -333,6 +334,8 @@ describe.skipIf(!dockerReachable || !dbReachable)(
         expect(reported.platform).toBe("linux");
         expect(reported.osName).toBe(expected.osName);
         expect(reported.osVersion).toBe(expected.osVersion);
+        // The running kernel, as `uname -r` prints it. The vulnerability check reads it.
+        expect(reported.kernelRelease).toBe(tools.uname.stdout.trim());
         expect(typeof reported.firewallEnabled).toBe("boolean");
         expect(reported.firewallEnabled).toBe(expected.firewallEnabled);
         expect(Number.isInteger(reported.pendingUpdates)).toBe(true);

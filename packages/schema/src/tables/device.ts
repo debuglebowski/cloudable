@@ -19,6 +19,8 @@ export interface StoredDevicePosture {
   screenLockEnabled: boolean | null;
   serialNumber: string | null;
   model: string | null;
+  /** `uname -r`. Absent from a posture stored before agents reported it. */
+  kernelRelease?: string | null;
 }
 
 /**

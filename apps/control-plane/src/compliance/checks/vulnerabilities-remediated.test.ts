@@ -19,6 +19,8 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import { Db } from "../../db/layer";
 import { recordVulnerabilityScan } from "../../domain/vulnerability-scan/ingest";
+import { deviceVulnerabilityView } from "../../domain/vulnerability-scan/queries";
+import { readVulnerabilityScanSettings } from "../../domain/vulnerability-scan/settings";
 import { insertCloudDevices } from "../../test-support/cloud-device";
 import { connectAndMigrate } from "../../test-support/db";
 import { isDbReachable } from "../../testing/db-reachable";
@@ -142,12 +144,13 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
         severity: "critical" | "high" | "medium" | "low";
         fixAvailableAgo: number | null;
         resolved?: boolean;
+        packageName?: string;
       },
     ) =>
       db.insert(deviceVulnerabilities).values({
         deviceId,
         vulnerabilityId: options.id ?? `CVE-${crypto.randomUUID().slice(0, 8)}`,
-        packageName: "openssl",
+        packageName: options.packageName ?? "openssl",
         installedVersion: "3.0.2",
         fixedVersion: options.fixAvailableAgo === null ? null : "3.0.3",
         severity: options.severity,
@@ -158,6 +161,162 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       });
 
     const evaluate = (orgId: string) => run(vulnerabilitiesRemediatedCheck.evaluate({ orgId }));
+
+    /** What the device's agent last reported as its running kernel (`uname -r`). */
+    const setRunningKernel = (deviceId: string, kernelRelease: string | null) =>
+      db
+        .update(devices)
+        .set({
+          posture: {
+            collectedAt: new Date().toISOString(),
+            platform: "linux",
+            osName: "Ubuntu",
+            osVersion: "24.04",
+            diskEncrypted: null,
+            firewallEnabled: null,
+            pendingUpdates: null,
+            pendingSecurityUpdates: null,
+            autoUpdatesEnabled: null,
+            sipEnabled: null,
+            gatekeeperEnabled: null,
+            screenLockEnabled: null,
+            serialNumber: null,
+            model: null,
+            kernelRelease,
+          },
+        })
+        .where(eq(devices.id, deviceId));
+
+    // golden-comet's previous kernel, kept by Ubuntu as a boot fallback.
+    const PREVIOUS_KERNEL_PACKAGES = [
+      "linux-azure-7.0-cloud-tools-7.0.0-1017",
+      "linux-azure-7.0-headers-7.0.0-1017",
+      "linux-azure-7.0-tools-7.0.0-1017",
+      "linux-cloud-tools-7.0.0-1017",
+      "linux-headers-7.0.0-1017",
+      "linux-modules-7.0.0-1017-azure",
+      "linux-tools-7.0.0-1017",
+      "linux-image-7.0.0-1017-azure",
+    ];
+    const seedPreviousKernelFindings = async (deviceId: string) => {
+      for (const packageName of PREVIOUS_KERNEL_PACKAGES) {
+        await seedFinding(deviceId, {
+          severity: "critical",
+          fixAvailableAgo: 60 * DAY,
+          packageName,
+        });
+        await seedFinding(deviceId, { severity: "high", fixAvailableAgo: 60 * DAY, packageName });
+      }
+    };
+
+    describe("a kernel that is installed but not running", () => {
+      test("its overdue fixes do not fail the check (golden-comet)", async () => {
+        const orgId = await seedOrg();
+        const deviceId = await seedDevice(orgId);
+        await seedScan(deviceId);
+        await setRunningKernel(deviceId, "7.0.0-1020-azure");
+        await seedPreviousKernelFindings(deviceId);
+        // The running kernel's packages and kernel-neutral ones, none overdue.
+        await seedFinding(deviceId, {
+          severity: "critical",
+          fixAvailableAgo: 2 * DAY,
+          packageName: "linux-modules-7.0.0-1020-azure",
+        });
+        await seedFinding(deviceId, {
+          severity: "high",
+          fixAvailableAgo: null,
+          packageName: "linux-libc-dev",
+        });
+        expect(await evaluate(orgId)).toEqual([]);
+      });
+
+      test("booting into that kernel makes them count", async () => {
+        const orgId = await seedOrg();
+        const deviceId = await seedDevice(orgId);
+        await seedScan(deviceId);
+        await setRunningKernel(deviceId, "7.0.0-1020-azure");
+        await seedPreviousKernelFindings(deviceId);
+        expect(await evaluate(orgId)).toEqual([]);
+
+        await setRunningKernel(deviceId, "7.0.0-1017-azure");
+        const findings = await evaluate(orgId);
+        expect(findings).toHaveLength(1);
+        expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
+        expect(findings[0]?.detail.overdueFixes).toBe(PREVIOUS_KERNEL_PACKAGES.length * 2);
+        expect(findings[0]?.detail.notRunningKernel).toEqual({ open: 0, overdueFixes: 0 });
+      });
+
+      test("an agent that does not report its kernel has nothing left out", async () => {
+        const orgId = await seedOrg();
+        const deviceId = await seedDevice(orgId);
+        await seedScan(deviceId);
+        await seedPreviousKernelFindings(deviceId);
+        const findings = await evaluate(orgId);
+        expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
+        expect(findings[0]?.detail.runningKernel).toBeNull();
+      });
+
+      test("the device view keeps them open and lists them apart", async () => {
+        const orgId = await seedOrg();
+        const deviceId = await seedDevice(orgId);
+        await seedScan(deviceId);
+        await setRunningKernel(deviceId, "7.0.0-1020-azure");
+        await seedPreviousKernelFindings(deviceId);
+        await seedFinding(deviceId, {
+          severity: "high",
+          fixAvailableAgo: null,
+          packageName: "linux-libc-dev",
+        });
+        const settings = await Effect.runPromise(readVulnerabilityScanSettings(db, orgId));
+        const view = await Effect.runPromise(
+          deviceVulnerabilityView(db, { orgId, deviceId, settings, now: new Date() }),
+        );
+        const n = PREVIOUS_KERNEL_PACKAGES.length;
+        expect(view?.runningKernel).toBe("7.0.0-1020-azure");
+        expect(view?.open.counts).toMatchObject({ critical: n, high: n + 1 });
+        expect(view?.open.notRunningKernel).toEqual({
+          counts: { critical: n, high: n, medium: 0, low: 0, unknown: 0 },
+          fixable: 2 * n,
+        });
+        const marked = view?.findings.filter((finding) => finding.notRunningKernel) ?? [];
+        expect(marked).toHaveLength(2 * n);
+        expect(
+          view?.findings.find((finding) => finding.packageName === "linux-libc-dev")
+            ?.notRunningKernel,
+        ).toBe(false);
+      });
+
+      test("kernel-neutral packages always count, and the detail shows what was left out", async () => {
+        const orgId = await seedOrg();
+        const deviceId = await seedDevice(orgId);
+        await seedScan(deviceId);
+        await setRunningKernel(deviceId, "7.0.0-1020-azure");
+        await seedPreviousKernelFindings(deviceId);
+        await seedFinding(deviceId, {
+          id: "CVE-LIBC",
+          severity: "high",
+          fixAvailableAgo: 60 * DAY,
+          packageName: "linux-libc-dev",
+        });
+        await seedFinding(deviceId, {
+          severity: "low",
+          fixAvailableAgo: null,
+          packageName: "linux-tools-7.0.0-1017",
+        });
+        const findings = await evaluate(orgId);
+        expect(findings).toHaveLength(1);
+        expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
+        expect(findings[0]?.detail.overdueFixes).toBe(1);
+        expect(findings[0]?.detail.overdue).toEqual([
+          expect.objectContaining({ vulnerabilityId: "CVE-LIBC" }),
+        ]);
+        expect(findings[0]?.detail.runningKernel).toBe("7.0.0-1020-azure");
+        expect(findings[0]?.detail.notRunningKernel).toEqual({
+          open: PREVIOUS_KERNEL_PACKAGES.length * 2 + 1,
+          overdueFixes: PREVIOUS_KERNEL_PACKAGES.length * 2,
+        });
+      });
+    });
     const reasonsOf = (finding: { detail: Record<string, unknown> }) => finding.detail.reasons;
 
     test("is a high severity check evidencing vulnerability management", () => {

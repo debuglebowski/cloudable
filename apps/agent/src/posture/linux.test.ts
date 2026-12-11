@@ -259,7 +259,8 @@ describe("linux collector", () => {
         "apt-config dump": ok(APT_CONFIG_AUTO),
         "apt-get -s -o Debug::NoLocking=true dist-upgrade": ok(APT_SIMULATE),
       }),
-      readFile: () => UBUNTU_2404_OS_RELEASE,
+      readFile: (path) =>
+        path === "/proc/sys/kernel/osrelease" ? "7.0.0-1020-azure\n" : UBUNTU_2404_OS_RELEASE,
       fileExists: (path) => path === "/usr/bin/unattended-upgrade",
     });
     expect(await collector.readFacts()).toEqual({
@@ -273,6 +274,7 @@ describe("linux collector", () => {
       screenLockEnabled: null,
       serialNumber: null,
       model: null,
+      kernelRelease: "7.0.0-1020-azure",
     });
     expect(await collector.readPendingUpdates()).toEqual({
       pendingUpdates: 3,
@@ -292,6 +294,7 @@ describe("linux collector", () => {
     expect(facts.osName).toBeNull();
     expect(facts.firewallEnabled).toBeNull();
     expect(facts.autoUpdatesEnabled).toBeNull();
+    expect(facts.kernelRelease).toBeNull();
   });
 });
 

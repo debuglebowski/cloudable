@@ -12,8 +12,10 @@ import { Db } from "../db/layer";
 import type { ComplianceSeverity } from "../domain/compliance/types";
 import { effectivePosture } from "../domain/device/posture";
 import {
+  isOpenInNotRunningKernel,
   latestCompletedScans,
   openFindingsFor,
+  runningKernelOf,
   toLastCompleted,
 } from "../domain/vulnerability-scan/queries";
 import { readVulnerabilityScanSettings } from "../domain/vulnerability-scan/settings";
@@ -231,6 +233,10 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
         "security_updates_pending_since",
         "auto_updates",
         "posture_reported_at",
+        // The running kernel, and the open findings in a kernel that is installed but not
+        // running (shown, but not counted by the check). Appended.
+        "running_kernel",
+        "open_in_not_running_kernel",
       ],
       rows.map((device) => {
         const posture = effectivePosture({
@@ -307,6 +313,12 @@ export const assetInventoryCsv = (orgId: string): Effect.Effect<string, never, D
           posture.securityUpdatesPendingSince ?? "",
           onOff(reported?.autoUpdatesEnabled),
           posture.reportedAt ?? "",
+          runningKernelOf(reported) ?? "",
+          openFindings.filter(
+            (row) =>
+              row.deviceId === device.id &&
+              isOpenInNotRunningKernel(row, runningKernelOf(reported)),
+          ).length,
         ];
       }),
     );
@@ -329,6 +341,7 @@ export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, 
         .select({
           deviceId: devices.id,
           deviceName: devices.name,
+          posture: devices.posture,
           finding: deviceVulnerabilities,
         })
         .from(deviceVulnerabilities)
@@ -353,8 +366,11 @@ export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, 
         "fix_available_since",
         "last_seen_at",
         "resolved_at",
+        // `yes` for an open finding in a kernel that is installed but not running. It does not
+        // count towards the check. Appended.
+        "kernel_not_running",
       ],
-      rows.map(({ deviceId, deviceName, finding }) => [
+      rows.map(({ deviceId, deviceName, posture, finding }) => [
         deviceId,
         deviceName,
         finding.vulnerabilityId,
@@ -369,6 +385,7 @@ export const vulnerabilitiesCsv = (orgId: string): Effect.Effect<string, never, 
         finding.fixAvailableSince?.toISOString() ?? "",
         finding.lastSeenAt.toISOString(),
         finding.resolvedAt?.toISOString() ?? "",
+        isOpenInNotRunningKernel(finding, runningKernelOf(posture ?? null)) ? "yes" : "",
       ]),
     );
   });

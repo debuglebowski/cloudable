@@ -5,6 +5,7 @@ export * from "./domains/compliance";
 export * from "./domains/access";
 export * from "./domains/vulnerability-scan";
 export * from "./domains/vulnerability-scan-schedule";
+export * from "./domains/vulnerability-kernel";
 export * from "./domains/roles";
 
 export * from "./domains/approvals";

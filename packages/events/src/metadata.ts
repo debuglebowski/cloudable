@@ -306,7 +306,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   "device.posture_changed": {
     tier: 1,
     description:
-      "A security fact the agent reports changed: disk encryption, firewall, OS name or version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock, serial or model. `changes` holds each changed field as `from` and `to`; null means the agent could not read it. `initial` marks the device's first posture.",
+      "A security fact the agent reports changed: disk encryption, firewall, OS name or version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock, serial, model, or the running kernel (`kernelRelease`, so a reboot into another kernel is on record). `changes` holds each changed field as `from` and `to`; null means the agent could not read it. `initial` marks the device's first posture.",
   },
 
   // Tier 1: a device entering the inventory is evidence, the same as `device.created`.

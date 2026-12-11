@@ -46,6 +46,12 @@ export interface DevicePosture {
   readonly screenLockEnabled: boolean | null;
   readonly serialNumber: string | null;
   readonly model: string | null;
+  /**
+   * The running kernel, `uname -r` (`7.0.0-1020-azure`). Linux only; a Mac sends null.
+   * Optional: an older agent never sends it, and a posture stored before it lacks it. The
+   * vulnerability check reads it to tell a kernel that is installed but not running.
+   */
+  readonly kernelRelease?: string | null;
 }
 
 /** The posture fields that hold a boolean. */
@@ -59,7 +65,13 @@ export const POSTURE_BOOLEAN_FIELDS = [
 ] as const;
 
 /** The posture fields that hold a string. Each at most `POSTURE_STRING_MAX` characters. */
-export const POSTURE_STRING_FIELDS = ["osName", "osVersion", "serialNumber", "model"] as const;
+export const POSTURE_STRING_FIELDS = [
+  "osName",
+  "osVersion",
+  "serialNumber",
+  "model",
+  "kernelRelease",
+] as const;
 
 /** The posture fields that hold a count. */
 export const POSTURE_COUNT_FIELDS = ["pendingUpdates", "pendingSecurityUpdates"] as const;

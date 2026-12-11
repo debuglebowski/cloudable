@@ -4,8 +4,10 @@ import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import type { ComplianceCheck, ComplianceFinding } from "../../domain/compliance/types";
 import {
+  isOpenInNotRunningKernel,
   latestCompletedScans,
   openFindingsFor,
+  runningKernelOf,
   toLastCompleted,
 } from "../../domain/vulnerability-scan/queries";
 import {
@@ -50,6 +52,11 @@ export type VulnerabilityFindingReason =
  *   Vulnerabilities with no fix are shown everywhere else but never fail this: there is nothing
  *   the admin can do about them. Medium and Low never fail it either. Applies to every device
  *   that is not archived, running or not, because the vulnerability is on the disk either way.
+ *   One exception: a finding in a package of a kernel that is installed but not running (Ubuntu
+ *   keeps the previous kernel as a boot fallback) does not count. Its code is on disk but not
+ *   running. It stays open and visible, and the finding detail counts it. Judged against the
+ *   kernel the device's posture says runs now, so booting into that kernel makes it count. A
+ *   device whose agent does not report its kernel has nothing excluded.
  * - `scan_overdue`, `never_scanned`, `database_stale`: the scan itself is not keeping up. These
  *   apply to RUNNING devices only. A stopped device cannot be scanned, so it is not failed for
  *   it. It scans after its next boot, and `devices-reporting` is the check that notices it has
@@ -105,7 +112,12 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
 
       const fleet = yield* Effect.tryPromise(() =>
         db
-          .select({ id: devices.id, state: devices.state, createdAt: devices.createdAt })
+          .select({
+            id: devices.id,
+            state: devices.state,
+            createdAt: devices.createdAt,
+            posture: devices.posture,
+          })
           .from(devices)
           .where(
             and(
@@ -132,16 +144,19 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
       for (const device of fleet) {
         const reasons: VulnerabilityFindingReason[] = [];
         const lastScan = toLastCompleted(completed.get(device.id));
-        const overdue = overdueFixes(
-          (openByDevice.get(device.id) ?? []).map((row) => ({
+        const runningKernel = runningKernelOf(device.posture);
+        const deviceOpen = openByDevice.get(device.id) ?? [];
+        // Findings in a kernel that is installed but not running are shown, not counted.
+        const notRunning = deviceOpen.filter((row) => isOpenInNotRunningKernel(row, runningKernel));
+        const counted = deviceOpen.filter((row) => !isOpenInNotRunningKernel(row, runningKernel));
+        const toCheckInput = (rows: typeof deviceOpen) =>
+          rows.map((row) => ({
             vulnerabilityId: row.vulnerabilityId,
             severity: row.severity,
             fixedVersion: row.fixedVersion,
             fixAvailableSince: row.fixAvailableSince,
-          })),
-          settings.remediationDays,
-          now,
-        );
+          }));
+        const overdue = overdueFixes(toCheckInput(counted), settings.remediationDays, now);
         if (overdue.length > 0) reasons.push("fix_overdue");
 
         if (device.state === "running") {
@@ -180,6 +195,14 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
             remediationDays: settings.remediationDays,
             overdueFixes: overdue.length,
             overdue: overdue.slice(0, OVERDUE_SAMPLE),
+            runningKernel,
+            // Open findings in a kernel that is installed but not running, and how many of them
+            // would be overdue. Not in `overdueFixes`; listed in the vulnerabilities export.
+            notRunningKernel: {
+              open: notRunning.length,
+              overdueFixes: overdueFixes(toCheckInput(notRunning), settings.remediationDays, now)
+                .length,
+            },
           },
         });
       }

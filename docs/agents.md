@@ -369,6 +369,7 @@ changes because of it.
 | `sipEnabled`, `gatekeeperEnabled` | null | `csrutil status`, `spctl --status`. A custom SIP configuration counts as off |
 | `screenLockEnabled` | null | `sysadminctl -screenLock status`, run as the person at the console (`launchctl asuser`). Null when nobody is logged in at the console, or the read fails (D10) |
 | `serialNumber`, `model` | null | `system_profiler SPHardwareDataType` |
+| `kernelRelease` | `/proc/sys/kernel/osrelease`, the same as `uname -r` (`7.0.0-1020-azure`). The vulnerability check uses it to tell a kernel that is installed but not running (`docs/vulnerability-scanning.md`) | null |
 
 - **Null means "could not read"**, never "off". A container without ufw, nft or iptables reports
   a null firewall, not a false one.

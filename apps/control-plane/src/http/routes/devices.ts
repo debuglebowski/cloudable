@@ -104,6 +104,8 @@ const reportedPostureSchema = Schema.Struct({
   screenLockEnabled: Schema.NullOr(Schema.Boolean),
   serialNumber: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
+  // Absent from a posture stored before agents reported it.
+  kernelRelease: Schema.optional(Schema.NullOr(Schema.String)),
 });
 const postureViewSchema = Schema.Struct({
   reported: Schema.NullOr(reportedPostureSchema),

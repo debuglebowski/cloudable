@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/table";
 import {
   NOT_A_GUARANTEE,
+  NOT_RUNNING_KERNEL_EXPLANATION,
   SCAN_STATUS_BADGE_VARIANT,
   SCAN_STATUS_EXPLANATION,
   SCAN_STATUS_LABEL,
@@ -232,10 +233,22 @@ export function DeviceVulnerabilitiesTab({
     return <p className="text-sm text-destructive">Couldn't load vulnerabilities.</p>;
   }
 
-  const data = query.data;
+  return <DeviceVulnerabilitiesView deviceId={deviceId} device={device} data={query.data} />;
+}
+
+/** The tab once its data is loaded. Its own component so it can be rendered in a test. */
+export function DeviceVulnerabilitiesView({
+  deviceId,
+  device,
+  data,
+}: {
+  deviceId: string;
+  device: ScanNowDevice;
+  data: DeviceVulnerabilitiesResponse;
+}) {
   if (data.status === "disabled" && !data.lastScan) return <DisabledState />;
 
-  const { open, resolved } = splitFindings(data.findings);
+  const { open, notRunningKernel, resolved } = splitFindings(data.findings);
   const blocker = scanNowBlocker({
     allowed: device.canScan,
     deviceState: device.state,
@@ -297,7 +310,17 @@ export function DeviceVulnerabilitiesTab({
             </Fact>
             <Fact label="Open findings">
               {totalCount(data.open.counts)} open, {data.open.fixable} with a fix
+              {notRunningKernel.length > 0 && (
+                <span className="block text-xs text-muted-foreground">
+                  {notRunningKernel.length} in a kernel that is not running
+                </span>
+              )}
             </Fact>
+            {data.runningKernel && (
+              <Fact label="Running kernel">
+                <span className="font-mono text-xs">{data.runningKernel}</span>
+              </Fact>
+            )}
           </dl>
 
           {data.dbStale && (
@@ -320,6 +343,17 @@ export function DeviceVulnerabilitiesTab({
 
       {open.length > 0 ? (
         <OpenFindingsTable findings={open} />
+      ) : notRunningKernel.length > 0 ? (
+        <Card>
+          <CardContent className="pt-4">
+            <EmptyState
+              icon={ShieldCheck}
+              title="No known vulnerabilities in the running system"
+              description="The open findings below are all in a kernel that is not running. It does not mean the device is secure."
+              className="py-8"
+            />
+          </CardContent>
+        </Card>
       ) : data.status !== "never_scanned" || data.lastScan ? (
         <Card>
           <CardContent className="pt-4">
@@ -332,6 +366,17 @@ export function DeviceVulnerabilitiesTab({
           </CardContent>
         </Card>
       ) : null}
+
+      {notRunningKernel.length > 0 && (
+        <CollapsibleSection
+          label="In a kernel that is not running"
+          count={notRunningKernel.length}
+          description={NOT_RUNNING_KERNEL_EXPLANATION}
+          defaultOpen={false}
+        >
+          <OpenFindingsTable findings={notRunningKernel} />
+        </CollapsibleSection>
+      )}
 
       {resolved.length > 0 && (
         <CollapsibleSection label="Resolved findings" count={resolved.length} defaultOpen={false}>

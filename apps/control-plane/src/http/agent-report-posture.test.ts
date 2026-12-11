@@ -170,7 +170,11 @@ describe.skipIf(!reachable)("posture through POST /report (requires Postgres)", 
 
     // First posture: stored, one event marked initial.
     expect((await report(f.bearer, { posture: POSTURE })).status).toBe(200);
-    expect((await stored(f.deviceId))?.posture).toEqual(POSTURE as never);
+    // An agent from before the kernel was reported: stored as not read.
+    expect((await stored(f.deviceId))?.posture).toEqual({
+      ...POSTURE,
+      kernelRelease: null,
+    } as never);
     let recorded = await postureEvents(f.deviceId);
     expect(recorded).toHaveLength(1);
     expect(recorded[0]?.actorType).toBe("agent");
@@ -212,6 +216,27 @@ describe.skipIf(!reachable)("posture through POST /report (requires Postgres)", 
     const since = (await stored(f.deviceId))?.since;
     expect(since).toBeInstanceOf(Date);
 
+    // A newer agent names the running kernel: stored and recorded, so a reboot into another
+    // kernel is evidence too.
+    expect(
+      (
+        await report(f.bearer, {
+          posture: {
+            ...POSTURE,
+            firewallEnabled: true,
+            pendingSecurityUpdates: 3,
+            kernelRelease: "7.0.0-1020-azure",
+          },
+        })
+      ).status,
+    ).toBe(200);
+    recorded = await postureEvents(f.deviceId);
+    expect(recorded).toHaveLength(3);
+    expect(recorded[2]?.payload).toEqual({
+      initial: false,
+      changes: { kernelRelease: { from: null, to: "7.0.0-1020-azure" } },
+    });
+
     // An older agent sends no posture: accepted, and the stored posture is left alone.
     expect((await report(f.bearer)).status).toBe(200);
     const kept = await stored(f.deviceId);
@@ -225,6 +250,7 @@ describe.skipIf(!reachable)("posture through POST /report (requires Postgres)", 
     expect(view.diskEncrypted).toEqual({ value: true, source: "azure_platform" });
     expect(view.firewallEnabled).toEqual({ value: true, source: "agent" });
     expect((view.reported as Record<string, unknown>).osName).toBe("Ubuntu");
+    expect((view.reported as Record<string, unknown>).kernelRelease).toBe("7.0.0-1020-azure");
     expect(view.securityUpdatesPendingSince).toBe(since?.toISOString());
 
     const list = await call("GET", "/api/v1/devices", { bearer: f.owner });

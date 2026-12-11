@@ -240,7 +240,7 @@ describe("evidence-export (live DB)", () => {
     const [header, ...lines] = csv.trim().split("\r\n");
 
     expect(header).toBe(
-      "device_id,device_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high,kind,os_name,os_version,serial_number,model,disk_encryption_source,firewall,firewall_source,pending_security_updates,security_updates_pending_since,auto_updates,posture_reported_at",
+      "device_id,device_name,owner,state,encryption_status,drift_status,patch_status,hardening_baseline,vulnerability_scan_status,last_scan_at,open_critical,open_high,kind,os_name,os_version,serial_number,model,disk_encryption_source,firewall,firewall_source,pending_security_updates,security_updates_pending_since,auto_updates,posture_reported_at,running_kernel,open_in_not_running_kernel",
     );
     expect(lines).toHaveLength(3);
 
@@ -249,14 +249,14 @@ describe("evidence-export (live DB)", () => {
     // No posture reported and no platform guarantee: every posture fact reads unknown.
     expect(
       line(neverUpgraded.id)?.endsWith(
-        ",never_upgraded,none,disabled,,0,0,cloud,,,,,,unknown,,,,unknown,",
+        ",never_upgraded,none,disabled,,0,0,cloud,,,,,,unknown,,,,unknown,,,0",
       ),
     ).toBe(true);
     expect(line(upToDate.id)).toContain(",encrypted_at_rest,");
     // Azure without a posture yet: encryption and firewall come from the platform.
     expect(
       line(upToDate.id)?.endsWith(
-        ",up_to_date,cis-ubuntu-l1-v1,disabled,,0,0,cloud,,,,,azure_platform,on,azure_platform,,,unknown,",
+        ",up_to_date,cis-ubuntu-l1-v1,disabled,,0,0,cloud,,,,,azure_platform,on,azure_platform,,,unknown,,,0",
       ),
     ).toBe(true);
     expect(line(upgradeFailed.id)).toContain(",unknown,");
@@ -291,6 +291,7 @@ describe("evidence-export (live DB)", () => {
           screenLockEnabled: null,
           serialNumber: "SN-1",
           model: "Standard_D2s_v5",
+          kernelRelease: "7.0.0-1020-azure",
         },
         postureReportedAt: reportedAt,
         securityUpdatesPendingSince: pendingSince,
@@ -307,7 +308,7 @@ describe("evidence-export (live DB)", () => {
     expect(row).toContain(",encrypted,");
     expect(
       row?.endsWith(
-        `,cloud,Ubuntu,24.04,SN-1,Standard_D2s_v5,agent,off,agent,3,${pendingSince.toISOString()},on,${reportedAt.toISOString()}`,
+        `,cloud,Ubuntu,24.04,SN-1,Standard_D2s_v5,agent,off,agent,3,${pendingSince.toISOString()},on,${reportedAt.toISOString()},7.0.0-1020-azure,0`,
       ),
     ).toBe(true);
   });

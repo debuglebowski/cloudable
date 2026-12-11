@@ -4,6 +4,7 @@
  * output is in the English this parser expects, and has a time limit (`command.ts`).
  *
  * - OS: `/etc/os-release`.
+ * - Running kernel: `/proc/sys/kernel/osrelease`, the same text as `uname -r`.
  * - Firewall: `ufw status`, else an nftables or iptables input chain that drops or rejects
  *   by default. See `firewallFrom`.
  * - Pending updates: `apt-get -s dist-upgrade`, a simulation. It reads the package lists the
@@ -23,6 +24,8 @@ export { cLocaleRunner } from "./command";
 const APT_SIMULATION_TIMEOUT_MS = 5 * 60 * 1000;
 
 const OS_RELEASE_PATH = "/etc/os-release";
+/** What `uname -r` prints. The vulnerability check tells the running kernel from others by it. */
+export const KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease";
 const UNATTENDED_UPGRADE_BINARY = "/usr/bin/unattended-upgrade";
 
 /** `KEY=value` lines, quotes removed. */
@@ -195,6 +198,12 @@ export function linuxPostureCollector(deps: LinuxPostureDeps = {}): PostureColle
       } catch {
         // No os-release: leave both null.
       }
+      let kernelRelease: string | null = null;
+      try {
+        kernelRelease = readFile(KERNEL_RELEASE_PATH).trim() || null;
+      } catch {
+        // No /proc: leave it null.
+      }
       const [firewallEnabled, aptConfig] = await Promise.all([
         firewallFrom(runner).catch(() => null),
         runner.run("apt-config", ["dump"]).catch(() => null),
@@ -212,6 +221,7 @@ export function linuxPostureCollector(deps: LinuxPostureDeps = {}): PostureColle
         screenLockEnabled: null,
         serialNumber: null,
         model: null,
+        kernelRelease,
       };
     },
 

@@ -95,6 +95,7 @@ A device fails when:
   with no fix (including every Nix finding: vulnix reports none), and Medium and Low ones, are
   shown in the console and the export but never fail the
   check. Applies to every device that is not archived, running or not.
+  Findings in a kernel that is installed but not running do not count either (below).
 - `scan_overdue`: the last completed scan is older than the longest gap between the org's scan days
   plus 24 hours (8 days for a weekly schedule). Running devices only.
 - `never_scanned`: no completed scan, and more than 24 hours since the later of the device's
@@ -105,6 +106,18 @@ A device fails when:
 A stopped device cannot be scanned, so it is not failed for the last three. It scans after its next
 boot. `devices-reporting` is the check that notices a device that has gone quiet.
 
+**A kernel that is not running.** Ubuntu keeps the previous kernel's packages after a newer kernel is
+installed, as a boot fallback, and removes them when the next one is installed. Their findings would
+fail `fix_overdue` until then, whatever the admin did. So a finding in a `linux-*` package whose name
+holds a kernel ABI version other than the running kernel's (`linux-modules-7.0.0-1017-azure` on a
+device running `7.0.0-1020-azure`) does not count towards `fix_overdue`. The vulnerable code is on
+disk but not running. It stays open, in the console, the CLI and the exports, marked as in a kernel
+that is not running. The running kernel is the one the device's posture reports now
+(`kernelRelease`), so if someone boots into that kernel, its findings count again. A device whose
+agent does not report its kernel has nothing left out. Packages with no ABI in their name
+(`linux-libc-dev`, `linux-tools-common`, `linux-azure`) always count. See
+`docs/vulnerability-scanning.md`, "Kernels that are not running".
+
 Severity is `high`. Severity is per check here, not per finding, and an unremediated Critical or High
 is the most serious thing this product reports.
 
@@ -112,8 +125,11 @@ A passing check says the process is working. It does not say there are no vulner
 scanner only knows vulnerabilities that are in its database, in operating system packages.
 
 Each finding: `{ checkId: "vulnerabilities-remediated", deviceId, detail: { reasons, lastScanAt,
-dbBuiltAt, remediationDays, overdueFixes, overdue } }`, where `overdue` names up to 10 of the most
-overdue CVE ids. The full list is in the vulnerabilities export.
+dbBuiltAt, remediationDays, overdueFixes, overdue, runningKernel, notRunningKernel } }`, where
+`overdue` names up to 10 of the most overdue CVE ids. The full list is in the vulnerabilities export.
+`runningKernel` is the kernel the device reports, or null. `notRunningKernel` is `{ open,
+overdueFixes }`: the open findings in a kernel that is not running, and how many of them would be
+overdue. Neither is in `overdueFixes`.
 
 ### Checks #9–14 — posture
 
@@ -207,14 +223,15 @@ Status, computed purely from `COMPLIANCE_CHECKS` (no DB access needed for this e
 Three named exports:
 
 - `GET /api/v1/compliance/exports/findings.csv` — same underlying open-findings data as the main export, narrower columns: `control, check, device_id, severity, open_since`.
-- `GET /api/v1/compliance/exports/asset-inventory.csv` — one row per device in the org: `device_id, device_name, owner, state, encryption_status, drift_status, patch_status, hardening_baseline, vulnerability_scan_status, last_scan_at, open_critical, open_high, kind, os_name, os_version, serial_number, model, disk_encryption_source, firewall, firewall_source, pending_security_updates, security_updates_pending_since, auto_updates, posture_reported_at`.
+- `GET /api/v1/compliance/exports/asset-inventory.csv` — one row per device in the org: `device_id, device_name, owner, state, encryption_status, drift_status, patch_status, hardening_baseline, vulnerability_scan_status, last_scan_at, open_critical, open_high, kind, os_name, os_version, serial_number, model, disk_encryption_source, firewall, firewall_source, pending_security_updates, security_updates_pending_since, auto_updates, posture_reported_at, running_kernel, open_in_not_running_kernel`.
+  - `running_kernel` is the kernel the device's posture reports (`uname -r`), empty when its agent does not say. `open_in_not_running_kernel` counts its open findings in a kernel that is installed but not running. They are also in `open_critical` and `open_high`, but the check does not count them (check #7 above). Appended.
   - The columns from `kind` on come from the device's posture (`docs/agents.md`, "Posture"), appended so the earlier columns keep their place. `firewall` and `auto_updates` are `on`, `off` or `unknown`. A `*_source` column is `agent`, `azure_platform`, or empty when nothing could tell. Serial, model and OS version fall back to `physical_devices` for a laptop. Empty means not reported.
   - `vulnerability_scan_status` is `disabled` (the org has scanning off), `current`, `overdue`, `never_scanned`, or `stopped` (the device is not running and has no current scan, so it cannot be scanned until it boots). `last_scan_at` is the finish time of the last completed scan, empty if there is none. `open_critical` and `open_high` count open findings. The same rules as the compliance check and the console; see `docs/vulnerability-scanning.md`.
   - `hardening_baseline` is the security baseline label the device's own agent last reported (`cis-ubuntu-l1-v1`), or `none`. See `docs/hardening.md` for what the label means, the exceptions, and the rest of the evidence table.
   - `encryption_status` is `"encrypted_at_rest"` for `provider: "azure"` devices (Azure managed disks are encrypted at rest by Storage Service Encryption unconditionally, never opted out of). Any other device says what its agent read: `"encrypted"` or `"not_encrypted"` (FileVault on a Mac). `"unknown"` when nothing can tell, as for Docker/Fake. `patch_status` is derived from the device's own `upgrade_attempts` history: `"up_to_date"` (latest attempt succeeded), `"upgrade_failed"` (latest attempt rolled back/aborted), or `"never_upgraded"` (no attempt on record) — this reflects OS-image patch level. Live OS patch state is in `pending_security_updates` and `security_updates_pending_since`, and the `os-patched` check.
   - `drift_status` comes from the `no-undeclared-software` check (unit 8) when it's registered in `COMPLIANCE_CHECKS`: `"drifted"` if that check has an open finding for the device, `"clean"` otherwise. Reports `"unknown"` for every device if that check isn't registered yet, rather than guessing. A Mac reads `"not_applicable"`: it reports no software inventory in Phase 1, so "clean" would claim a look that never happened.
 
-- `GET /api/v1/compliance/exports/vulnerabilities.csv` — one row per vulnerability finding, open and resolved, for every device in the org including archived ones: `device_id, device_name, vulnerability_id, package, ecosystem, installed_version, fixed_version, severity, status, first_seen_at, open_days, fix_available_since, last_seen_at, resolved_at`. For a resolved finding `open_days` is how long it took to fix. Resolved rows are kept for the org's event retention window.
+- `GET /api/v1/compliance/exports/vulnerabilities.csv` — one row per vulnerability finding, open and resolved, for every device in the org including archived ones: `device_id, device_name, vulnerability_id, package, ecosystem, installed_version, fixed_version, severity, status, first_seen_at, open_days, fix_available_since, last_seen_at, resolved_at, kernel_not_running`. For a resolved finding `open_days` is how long it took to fix. `kernel_not_running` is `yes` on an open finding in a kernel that is installed but not running, which the check does not count, and empty otherwise. Resolved rows are kept for the org's event retention window.
 
 All three exports guard against CSV/formula injection (`apps/control-plane/src/compliance/csv.ts`): a field starting with `=`, `+`, `-`, `@`, or a tab is prefixed with `'` before quoting, since device names and finding detail are free text that flows straight into a file auditors typically open in Excel or Sheets.
 

@@ -30,6 +30,7 @@ const RECORDED_FIELDS = [
   "screenLockEnabled",
   "serialNumber",
   "model",
+  "kernelRelease",
 ] as const satisfies ReadonlyArray<keyof StoredDevicePosture>;
 
 /**
@@ -58,6 +59,7 @@ export const normalisePosture = (reported: ReportedPosture): StoredDevicePosture
   screenLockEnabled: reported.screenLockEnabled ?? null,
   serialNumber: reported.serialNumber ?? null,
   model: reported.model ?? null,
+  kernelRelease: reported.kernelRelease ?? null,
 });
 
 /** The recorded fields that differ, each `{ from, to }`. Empty when nothing did. */
@@ -68,7 +70,7 @@ export const postureChanges = (
   const changes: Record<string, { from: PostureValue; to: PostureValue }> = {};
   for (const field of RECORDED_FIELDS) {
     const from = previous?.[field] ?? null;
-    const to = next[field];
+    const to = next[field] ?? null;
     if (from !== to) changes[field] = { from, to };
   }
   return changes;
