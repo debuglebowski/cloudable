@@ -20,6 +20,7 @@ import { ConsoleStaticRouteLive } from "./http/routes/console";
 import { ensureActivation } from "./idp-roles/activation";
 import { buildAppLive } from "./layers";
 import { migrateOnBoot } from "./migrate-on-boot";
+import { afterSchemaReady, markSchemaReady } from "./schema-ready";
 import { seedAzureImages } from "./services/CloudCatalogService";
 import { SwitchableProvisioningServiceLive } from "./services/ProvisioningService.switchable";
 import { FakeSecretsProviderLive } from "./services/SecretsProvider.fake";
@@ -77,13 +78,18 @@ const TunnelRoutesLive = Layer.mergeAll(TunnelConnectRouteLive, AccessAttachRout
 // instead — same as the HTTP server itself. `effectDiscard` because forking returns
 // a `Fiber` this layer has no further use for; the daemon runs supervised in the
 // background from here on.
-const StatusRefreshDaemonLive = Layer.effectDiscard(Effect.forkDaemon(startStatusRefreshDaemon));
+// It waits for migrations first (`schema-ready.ts`): the listener starts before them.
+const StatusRefreshDaemonLive = Layer.effectDiscard(
+  Effect.forkDaemon(afterSchemaReady(startStatusRefreshDaemon)),
+);
 
 // The other background fiber, on the same `forkDaemon` reasoning as reconcile above:
 // `expiry/daemon.ts` runs the four expiry sweeps that, until it existed, nothing in
 // this codebase ever called. Its `Db`/`EventBus`/`TunnelRelay` all come from `AppLive`
 // below, the same graph reconcile shares.
-const ExpirySweepDaemonLive = Layer.effectDiscard(Effect.forkDaemon(startExpirySweepDaemon));
+const ExpirySweepDaemonLive = Layer.effectDiscard(
+  Effect.forkDaemon(afterSchemaReady(startExpirySweepDaemon)),
+);
 
 // A handler that dies (`Effect.die` — every infra failure the HTTP layer treats as
 // "not an outcome the caller can act on": ProvisioningError, ArchiveDbError,
@@ -192,6 +198,7 @@ Layer.launch(ServerLive).pipe(BunRuntime.runMain);
 // server above is already listening, so this exits a container that had
 // briefly looked ready, not one still failing its startup probe).
 migrateOnBoot()
+  .then(markSchemaReady)
   // Roles from the identity provider: apply a mode change (on, off, remapped) once, before
   // anything else touches people. Runs with the mode off too, so switching it off is recorded.
   .then(() => ensureActivation(authDb, config.idpRoles))
