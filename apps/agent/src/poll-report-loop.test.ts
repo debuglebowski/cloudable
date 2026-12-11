@@ -17,7 +17,7 @@ const noPosture: CachedPosture = Object.assign(async () => undefined, {
 const loopDeps = { readPosture: noPosture, platform: agentPlatformFor("linux") };
 
 /**
- * For the loop-timing tests only: no OS work at all. With the Linux parts on, a CI runner's
+ * For tests that need no OS work. With the Linux parts on, a CI runner's
  * real apt and /proc reads made one cycle take seconds and the wake test flaky.
  */
 const timingDeps = {
@@ -390,13 +390,16 @@ describe("runAgentLoop: vulnerability scanning", () => {
     attestation.clearCachedSession();
   });
 
+  // No OS reads unless a test needs package work: a CI runner's cold apt reads made the first
+  // cycle here take over 5 seconds, the same flake `timingDeps` fixed for the wake tests.
   const run = async (
     manager: import("./vulnerability-scan/scan-manager").ScanManager,
     until: () => boolean,
+    deps: typeof loopDeps | typeof timingDeps = timingDeps,
   ) => {
     const controller = new AbortController();
     const loopPromise = loop.runAgentLoop({
-      ...loopDeps,
+      ...deps,
       signal: controller.signal,
       scanManager: manager,
     });
@@ -465,7 +468,8 @@ describe("runAgentLoop: vulnerability scanning", () => {
         report: () => Response.json({ acknowledged: true }),
       });
 
-      await run(manager, () => (mock?.reports.length ?? 0) > 0);
+      // Package work needs the Linux parts on.
+      await run(manager, () => (mock?.reports.length ?? 0) > 0, loopDeps);
 
       expect(calls.cargoPrepared).toBe(expected);
       // The action ran and was reported either way. Here it fails: no runuser on this device.
@@ -517,7 +521,7 @@ describe("runAgentLoop: vulnerability scanning", () => {
 
     const controller = new AbortController();
     const loopPromise = loop.runAgentLoop({
-      ...loopDeps,
+      ...timingDeps,
       signal: controller.signal,
       scanManager: manager,
     });
