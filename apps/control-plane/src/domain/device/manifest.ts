@@ -2,6 +2,7 @@ import {
   type PackageSetting,
   isInstallablePackageName,
   isValidVersionPin,
+  packageAppliesToDeviceKind,
   parseDeclaredPackageName,
 } from "@cloudable/contracts";
 import { type SettingRow, resolveSetting } from "@cloudable/schema";
@@ -130,6 +131,20 @@ export function declaredPackages(
 ): ResolvedManifestEntry[] {
   const allowed = allowedPackageNames(manifest);
   return manifest.filter((entry) => allowed.has(entry.packageName));
+}
+
+/**
+ * The entries that can apply to a device of this kind: `mac:` and `brew:` on a Mac (a
+ * physical device), everything else on a cloud device (`packageAppliesToDeviceKind`). The
+ * org's manifest serves both, so a Mac must not list its apt entries as missing, and a cloud
+ * device must not list Mac apps. Every per-device read goes through here: the packages
+ * table, the allowed list the agent polls, and the "no undeclared software" check.
+ */
+export function manifestForDeviceKind<T extends Pick<ResolvedManifestEntry, "packageName">>(
+  manifest: ReadonlyArray<T>,
+  kind: "cloud" | "physical",
+): T[] {
+  return manifest.filter((entry) => packageAppliesToDeviceKind(entry.packageName, kind));
 }
 
 /**

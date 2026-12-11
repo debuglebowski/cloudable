@@ -13,6 +13,24 @@ if (process.argv.slice(2).includes("posture")) {
   process.exit(0);
 }
 
+// `cloudable-agent inventory`: on a Mac, read its apps and Homebrew packages once, print them as
+// JSON, exit. Read-only, like `posture`. As a normal user, Homebrew is read only when that user
+// owns it.
+if (process.argv.slice(2).includes("inventory")) {
+  const { macInventoryReader } = await import("./mac-inventory");
+  const inventory = process.platform === "darwin" ? await macInventoryReader()() : null;
+  console.log(
+    JSON.stringify(
+      inventory
+        ? { installed: Object.fromEntries(inventory.installed), manual: inventory.manual }
+        : null,
+      null,
+      2,
+    ),
+  );
+  process.exit(0);
+}
+
 if (process.argv.includes("--agent-worker") || process.execPath.endsWith("bun")) {
   await startWorker();
 } else {

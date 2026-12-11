@@ -83,7 +83,8 @@ const UpdateOrgSettingsPayload = Schema.Struct({
 // An apt name, or `<manager>:<name>`. See `PACKAGE_MANAGERS` in the contracts package.
 const DeclaredPackageName = Schema.String.pipe(
   Schema.filter(isValidDeclaredPackageName, {
-    message: () => "not a valid package name: use an apt name or <npm|pipx|cargo|nix|home>:<name>",
+    message: () =>
+      "not a valid package name: use an apt name or <npm|pipx|cargo|nix|home|mac|brew>:<name>",
   }),
 );
 

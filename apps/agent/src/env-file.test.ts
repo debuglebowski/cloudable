@@ -52,6 +52,7 @@ test("a named file that cannot be read says so", () => {
 test("a Mac runs the read-only agent; only Apple Silicon has a build", () => {
   expect(agentPlatformFor("darwin")).toEqual({
     packages: false,
+    macInventory: true,
     vulnerabilityScan: false,
     tunnelSignal: false,
     hardeningBaseline: false,
@@ -59,6 +60,7 @@ test("a Mac runs the read-only agent; only Apple Silicon has a build", () => {
     procScans: false,
   });
   expect(agentPlatformFor("linux").packages).toBe(true);
+  expect(agentPlatformFor("linux").macInventory).toBe(false);
   expect(agentTargetFor("darwin", "arm64")).toBe("darwin-arm64");
   expect(agentTargetFor("darwin", "x64")).toBeUndefined();
   expect(agentTargetFor("linux", "x64")).toBe("linux-x64");

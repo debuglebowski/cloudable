@@ -1,4 +1,4 @@
-import { isInstallablePackageName } from "@cloudable/contracts";
+import { isInstallablePackageName, isMacBaselinePackage } from "@cloudable/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Box,
@@ -106,6 +106,7 @@ export function DevicePackagesTable({
   profileId,
   canEditPermission,
   canRequestActions,
+  isMac = false,
 }: {
   deviceId: string;
   profileId: string | null;
@@ -113,6 +114,8 @@ export function DevicePackagesTable({
   canEditPermission: boolean;
   /** Installing and removing: the owner or an admin. */
   canRequestActions: boolean;
+  /** A Mac has no image: its background rows are Apple's apps and Homebrew dependencies. */
+  isMac?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [showBaseline, setShowBaseline] = useState(false);
@@ -257,7 +260,10 @@ export function DevicePackagesTable({
                 onCheckedChange={(checked) => setShowBaseline(checked === true)}
               />
               <Label htmlFor={`show-baseline-${deviceId}`} className="text-sm font-normal">
-                Show image packages and dependencies ({baselineCount})
+                {isMac
+                  ? "Show Apple apps and dependencies"
+                  : "Show image packages and dependencies"}{" "}
+                ({baselineCount})
               </Label>
             </div>
           ) : (
@@ -298,9 +304,11 @@ export function DevicePackagesTable({
             {!packagesQuery.isPending && rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4} className="text-sm text-muted-foreground">
-                  {baselineCount > 0
-                    ? "Nothing declared or added beyond the image this device was built from."
-                    : "No packages."}
+                  {baselineCount === 0
+                    ? "No packages."
+                    : isMac
+                      ? "Nothing declared or installed beyond Apple's own apps."
+                      : "Nothing declared or added beyond the image this device was built from."}
                 </TableCell>
               </TableRow>
             )}
@@ -531,7 +539,11 @@ function PermissionControl({
   onPermission: (target: PermissionValue) => void;
 }) {
   if (row.isBaseline && row.permission === null) {
-    return <span className="text-sm text-muted-foreground">from the image</span>;
+    return (
+      <span className="text-sm text-muted-foreground">
+        {isMacBaselinePackage(row.packageName) ? "Apple's own" : "from the image"}
+      </span>
+    );
   }
   if (row.installedAsDependency && row.permission === null) {
     return <span className="text-sm text-muted-foreground">dependency</span>;
@@ -768,7 +780,8 @@ function RowMenu({
   const known = row.installed !== "unknown";
 
   // Installing and uninstalling: never on a package the image shipped with,
-  // and only for a kind Cloudable installs through: apt, npm, pipx, cargo or nix, never home:.
+  // and only for a kind Cloudable installs through: apt, npm, pipx, cargo or nix, never home:,
+  // mac: or brew:.
   const canAct =
     canRequestActions && !row.isBaseline && known && isInstallablePackageName(row.packageName);
   // An ensured package that is missing is installed by Cloudable anyway; only offer a

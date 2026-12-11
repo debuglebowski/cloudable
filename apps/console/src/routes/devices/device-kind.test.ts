@@ -90,9 +90,14 @@ describe("canDo", () => {
 });
 
 describe("visibleDetailTabs", () => {
-  test("a Mac drops manifest, vulnerabilities, sessions and snapshots", () => {
-    expect(visibleDetailTabs("physical", true)).toEqual(["properties", "compliance", "activity"]);
-    expect(visibleDetailTabs("physical", false)).toEqual(["properties"]);
+  test("a Mac drops vulnerabilities, sessions and snapshots, and keeps its packages", () => {
+    expect(visibleDetailTabs("physical", true)).toEqual([
+      "properties",
+      "manifest",
+      "compliance",
+      "activity",
+    ]);
+    expect(visibleDetailTabs("physical", false)).toEqual(["properties", "manifest"]);
   });
 
   test("a cloud device keeps every tab, the admin ones for admins", () => {

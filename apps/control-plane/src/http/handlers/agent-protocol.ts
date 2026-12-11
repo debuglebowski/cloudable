@@ -94,22 +94,24 @@ const arraysEqual = (a: readonly unknown[], b: readonly unknown[]): boolean =>
 const detectChange = (
   deviceId: string,
   report: {
-    installedPackages: readonly string[];
+    /** Null when the device did not read it this time: the last reading stands. */
+    installedPackages: readonly string[] | null;
     openPorts: readonly number[];
     runningAccessMethods: readonly string[];
   },
 ): Record<string, unknown> | null => {
   const previous = lastObserved.get(deviceId);
+  const installedPackages = report.installedPackages ?? previous?.installedPackages ?? [];
   lastObserved.set(deviceId, {
-    installedPackages: report.installedPackages,
+    installedPackages,
     openPorts: report.openPorts,
     runningAccessMethods: report.runningAccessMethods,
   });
   if (!previous) return null;
 
   const changes: Record<string, unknown> = {};
-  if (!arraysEqual(previous.installedPackages, report.installedPackages)) {
-    changes.installedPackages = { from: previous.installedPackages, to: report.installedPackages };
+  if (!arraysEqual(previous.installedPackages, installedPackages)) {
+    changes.installedPackages = { from: previous.installedPackages, to: installedPackages };
   }
   if (!arraysEqual(previous.openPorts, report.openPorts)) {
     changes.openPorts = { from: previous.openPorts, to: report.openPorts };
@@ -423,16 +425,18 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           );
         }
 
-        // A physical device (a Mac) is read-only in Phase 1: its agent reports no software
-        // inventory, so none is stored. An empty list stored as one would read as "we looked
-        // and found nothing", and become the device's baseline.
+        // A physical device (a Mac) reports its apps and Homebrew packages, flagged with
+        // `inventoryReported`. A Mac agent from before that sends an empty list it never read:
+        // nothing is stored for it, because an empty list stored as one would read as "we
+        // looked and found nothing". A Mac has no image, so no baseline is taken.
         const isCloud = (device.kind ?? "cloud") === "cloud";
+        const inventoryRead = isCloud || payload.inventoryReported === true;
 
         // Persist the inventory. The baseline — what the image shipped with —
         // fills itself on the first report that arrives and is never rewritten;
         // see `recordReportedPackages` for why this is not keyed off
         // `wasFirstSeen`.
-        if (isCloud) {
+        if (inventoryRead) {
           yield* deviceService
             .recordReportedPackages({
               deviceId: device.id,
@@ -441,6 +445,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
               declaredPackageVersions: payload.declaredPackageVersions,
               availablePackageVersions: payload.availablePackageVersions,
               observedAt: now,
+              captureBaseline: isCloud,
             })
             .pipe(
               // Logged, not swallowed. A report that silently fails to store
@@ -534,7 +539,8 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
             .pipe(Effect.orDie);
         } else {
           const changes = detectChange(identity.deviceId, {
-            installedPackages: payload.installedPackages,
+            // Unread (an older Mac agent): compared as unchanged, not as an empty list.
+            installedPackages: inventoryRead ? payload.installedPackages : null,
             openPorts: payload.openPorts,
             runningAccessMethods: payload.configState.runningAccessMethods,
           });

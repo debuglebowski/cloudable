@@ -3,7 +3,7 @@ name: Mac install check
 # The Mac path end to end, on a real Apple Silicon Mac (a GitHub-hosted runner, which has
 # passwordless sudo): the control plane from source, a Mac added through the API, the install
 # command it returns run for real (`/install/mac.sh`, launchd, codesign), enrollment and the
-# posture, running the installer again, a self-update to a newer agent, reporting the Mac lost,
+# posture, the software inventory, running the installer again, a self-update to a newer agent, reporting the Mac lost,
 # and the uninstall steps from docs/agents.md.
 #
 # The steps live in scripts/mac-install-check.sh, one phase per step below. Never run that
@@ -71,6 +71,9 @@ jobs:
 
       - name: Enrollment, first check-in and posture
         run: scripts/mac-install-check.sh enroll
+
+      - name: Software inventory and undeclared software
+        run: scripts/mac-install-check.sh inventory
 
       - name: Install again (same token, then a new one)
         run: scripts/mac-install-check.sh reinstall

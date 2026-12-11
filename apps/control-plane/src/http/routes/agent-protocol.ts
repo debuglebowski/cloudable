@@ -198,6 +198,8 @@ const ReportPayload = Schema.Struct({
   agentVersion: Schema.String,
   observedAt: Schema.String,
   installedPackages: Schema.Array(Schema.String),
+  // A Mac's inventory is stored only when this is set. See `AgentReportRequest`.
+  inventoryReported: Schema.optional(Schema.Boolean),
   // Installed on purpose, not as a dependency — see `AgentReportRequest`.
   manuallyInstalledPackages: Schema.optional(Schema.Array(Schema.String)),
   // Declared packages only — see `AgentReportRequest`.

@@ -10,6 +10,8 @@
 #   start      start the control plane on v1, sign in as the default admin, add a Mac
 #   install    run the install command the API returned, check what it put on the Mac
 #   enroll     wait for enrollment, the first check-in and the posture
+#   inventory  the Mac's apps and Homebrew packages reach the packages table and the
+#              "no undeclared software" check; declaring one Allowed clears it
 #   reinstall  same token again (keeps the credential), then a new token (enrolls again)
 #   update     restart the control plane on v2, wait for the agent to update itself
 #   lost       report the Mac lost, wait for the agent's next attest to be refused
@@ -244,6 +246,65 @@ phase_enroll() {
   save FIRST_CREDENTIAL "$(credential_hash)"
 }
 
+# The device's packages table, as the admin sees it.
+packages() { api GET "/api/v1/devices/$DEVICE_ID/packages"; }
+has_mac_inventory() { packages | jq -e '[.items[] | select(.packageName | startswith("mac:")) | select(.installed == "installed")] | length > 0' >/dev/null; }
+
+# The undeclared software the compliance check finds on this Mac, one name per line.
+undeclared() {
+  api GET /api/v1/compliance/findings |
+    jq -r --arg id "$DEVICE_ID" '.checks[] | select(.checkId == "no-undeclared-software") | .findings[] | select(.deviceId == $id) | .detail.undeclaredPackages[]'
+}
+
+phase_inventory() {
+  step "waiting for the Mac's software inventory"
+  wait_for "mac: packages in the packages table" 120 has_mac_inventory
+  local items
+  items="$(packages)"
+  echo "$items" | jq -r '.items[:60][] | "\(.packageName)\t\(.installed)\t\(.permission)\tbaseline=\(.isBaseline)\tdependency=\(.installedAsDependency // false)\t\(.installedVersion // "")"'
+  echo "$items" | jq -r '"\(.items | length) rows; mac: \([.items[] | select(.packageName | startswith("mac:"))] | length); brew: \([.items[] | select(.packageName | startswith("brew:"))] | length)"'
+
+  # Apple's own apps are the Mac's baseline (Safari is in /Applications on every Mac).
+  echo "$items" | jq -e '.items[] | select(.packageName == "mac:com.apple.Safari") | select(.isBaseline)' >/dev/null ||
+    fail "mac:com.apple.Safari is missing or not baseline"
+  # The workflow installed postgresql@16 with brew, on request. Its dependencies are not.
+  if [ -x /opt/homebrew/bin/brew ]; then
+    echo "$items" | jq -e '.items[] | select(.packageName == "brew:postgresql@16") | select(.installed == "installed" and (.installedAsDependency | not))' >/dev/null ||
+      fail "brew:postgresql@16 missing, or read as a dependency"
+    echo "$items" | jq -e '[.items[] | select(.packageName | startswith("brew:")) | select(.installedAsDependency)] | length > 0' >/dev/null ||
+      fail "no Homebrew dependency read as one"
+  fi
+  # Inventory only: nothing was queued for the Mac.
+  [ "$(count_events device.package_action_requested)" = 0 ] || fail "a package action was queued for a Mac"
+
+  step "undeclared software on the Mac"
+  local found app
+  found="$(undeclared)"
+  echo "$found"
+  [ -n "$found" ] || fail "the no-undeclared-software check found nothing on the Mac"
+  if grep -q '^mac:com\.apple\.' <<<"$found"; then fail "an Apple app reads as undeclared"; fi
+  app="$(grep -m1 '^mac:' <<<"$found" || true)"
+  [ -n "$app" ] || fail "no undeclared mac: app"
+
+  step "Ensure is refused for $app"
+  local status
+  status="$(curl -sS -o "$WORK/ensure.json" -w '%{http_code}' -b "$JAR" -X PATCH \
+    -H 'content-type: application/json' \
+    --data "{\"upserts\":[{\"packageName\":\"$app\",\"setting\":\"ensure_installed\"}]}" \
+    "$CP/api/v1/devices/$DEVICE_ID/packages")"
+  [ "$status" = 422 ] || fail "Ensure for $app answered $status, want 422"
+  jq -e '.error.code == "invalid_ensure_setting"' "$WORK/ensure.json" >/dev/null || fail "Ensure for $app: $(cat "$WORK/ensure.json")"
+
+  step "declaring $app Allowed on this Mac"
+  api PATCH "/api/v1/devices/$DEVICE_ID/packages" "{\"upserts\":[{\"packageName\":\"$app\"}]}" >/dev/null
+  local left
+  left="$(undeclared)"
+  if grep -qxF "$app" <<<"$left"; then fail "$app still reads as undeclared"; fi
+  packages | jq -e --arg app "$app" '.items[] | select(.packageName == $app) | select(.permission == "allowed" and .installed == "installed")' >/dev/null ||
+    fail "$app is not allowed and installed in the packages table"
+  echo "$app is allowed; $(grep -c . <<<"$left" || true) undeclared left"
+}
+
 phase_reinstall() {
   # docs/agents.md, "The install script": running it again is safe; with the same token it
   # reinstalls, and only a new token removes the credential.
@@ -361,6 +422,6 @@ phase_logs() {
 }
 
 case "${1:-}" in
-  build | start | install | enroll | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
-  *) fail "usage: $0 build|start|install|enroll|reinstall|update|lost|uninstall|logs" ;;
+  build | start | install | enroll | inventory | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
+  *) fail "usage: $0 build|start|install|enroll|inventory|reinstall|update|lost|uninstall|logs" ;;
 esac

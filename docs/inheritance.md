@@ -22,6 +22,10 @@ org  →  base profile  →  profile  →  device
 A base profile's rows are ordinary profile rows (`scopeType: "profile"`). What makes them the
 base is only that the device's profile names it in `profiles.baseProfileId`.
 
+The chain is the same for every device. A Mac resolves org → base profile → profile → device like
+a cloud device, and can be put on a profile. Only its package manifest is filtered (see "Macs"
+under Allowlist detection).
+
 **Lowest level wins.** A device-level row overrides a profile-level row, which overrides its
 base's row, which overrides an org-level row. There is no partial merge within one setting or one
 package entry — resolution picks exactly one row per key, from the lowest scope that has one. A
@@ -242,7 +246,7 @@ asking for it at that moment. The rules are in `domain/device/package-ensure.ts`
 - Moving back to Allowed applies at once. It cannot make Cloudable install anything.
 - The installs an Ensure setting causes need no approval of their own. The setting's approval
   covers them.
-- apt, npm, pipx, cargo and nix packages can be ensured; `home:` ones cannot. The one list is `INSTALLABLE_PACKAGE_MANAGERS` in
+- apt, npm, pipx, cargo and nix packages can be ensured; `home:`, `mac:` and `brew:` ones cannot. The one list is `INSTALLABLE_PACKAGE_MANAGERS` in
   `packages/contracts`. Ensuring any other name is refused with a 422 `invalid_ensure_setting`.
 - Ensure latest version with a version pin is refused the same way. The two contradict each other.
 - Ensure installed with a version pin installs the pinned version.
@@ -412,6 +416,8 @@ names keep their meaning.
 | `cargo:` | `cargo install`ed crate | yes, `cargo install --list` as the device's user |
 | `nix:` | package in the device user's Nix profile, by nixpkgs attribute (`nix:ripgrep`, `nix:python3Packages.black`) | yes, `nix profile list` as the device's user |
 | `home:` | software in the home folder no manager knows about (Playwright's Chromium) | no, declaration only |
+| `mac:` | Mac app, by bundle id (`mac:com.google.Chrome`) | yes, from `/Applications`, on a Mac |
+| `brew:` | Homebrew formula or cask on a Mac (`brew:jq`, `brew:visual-studio-code`) | yes, `brew list` as Homebrew's owner, on a Mac |
 
 Only global tools. Project dependencies (`node_modules`, virtualenvs) are not reported, and nothing
 scans folders, so a `home:` entry is a record of what is allowed, never a detection.
@@ -419,7 +425,8 @@ scans folders, so a `home:` entry is a record of what is allowed, never a detect
 ### Installing through other managers
 
 apt, npm, pipx, cargo and Nix packages can all be installed through Cloudable, by a person or by
-an Ensure setting (`INSTALLABLE_PACKAGE_MANAGERS` in the contracts package). `home:` cannot. The
+an Ensure setting (`INSTALLABLE_PACKAGE_MANAGERS` in the contracts package). `home:`, `mac:` and
+`brew:` cannot. The
 same `package_install` approval covers every manager.
 
 apt runs as root. The other four run as the device user (`apps/agent/src/user-package-actions.ts`),
@@ -491,6 +498,32 @@ repository. An org can trust such a repository (`domain/organisation/apt-reposit
   compliance check. Cloudable never removes such a source; it only flags it.
 - Vulnerability scans may miss findings in third-party packages. See
   `docs/vulnerability-scanning.md`.
+
+### Macs
+
+A Mac reports its apps as `mac:` entries and its Homebrew software as `brew:` entries. How the
+agent reads them: `docs/agents.md`, "Software inventory". Cloudable only reads a Mac. It installs,
+updates and removes nothing there.
+
+- **Each device sees only its own kind.** A cloud device never reports `mac:` or `brew:`, and a Mac
+  never reports apt, npm, pipx, cargo, nix or `home:`. So the resolved manifest is filtered by the
+  device's kind before it is compared (`manifestForDeviceKind` in `domain/device/manifest.ts`). A
+  Linux-only org manifest does not make a Mac show anything missing, and `mac:` entries never show
+  missing on a cloud device. The filter is `packageAppliesToDeviceKind` in the contracts package.
+- **Allowed only.** `mac:` and `brew:` entries can be Allowed. Ensure installed and Ensure latest
+  version are refused with a 422 `invalid_ensure_setting`, at every scope, like `home:`. The console
+  disables those options for them. A version pin is accepted and compared as reported.
+- **Apple's own apps are baseline.** A Mac has no image to take a baseline from. Instead every
+  `mac:com.apple.*` app counts as shipped with the Mac (`isMacBaselinePackage`). That covers what
+  macOS installs (Safari) and what Apple sells or gives away (Xcode, Pages, Keynote). None of them
+  is ever flagged. No other baseline is taken from a Mac's first report.
+- **Homebrew dependencies.** Homebrew records which formulae someone installed on purpose
+  (`brew list --installed-on-request`). The rest came in as a dependency and are judged through
+  their parent, like apt's. Every app and every cask counts as on purpose.
+- **A cask and its app.** A cask that installs an app shows twice: `brew:google-chrome` and
+  `mac:com.google.Chrome`. Declare one and make the other a part of it.
+- **Old agents.** A Mac agent from before inventory sends no inventory. Its Mac stays out of the
+  "no undeclared software" check until a newer agent reports one.
 
 ### Parts
 

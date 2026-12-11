@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@cloudable/schema";
 import { certificates, orgs, snapshots } from "@cloudable/schema";
+import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase, drizzle } from "drizzle-orm/postgres-js";
 import { Effect, Layer } from "effect";
 import postgres from "postgres";
@@ -118,14 +119,26 @@ describe.skipIf(!dbReachable)("compliance checks: appliesTo (requires Postgres)"
 
   test("software and apt checks: not applicable for an org whose only device is a Mac", async () => {
     const org = await seedOrg();
-    await db.insert(schema.devices).values({
-      orgId: org.id,
-      name: "mac",
-      kind: "physical",
-      state: "running",
-    });
+    const [mac] = await db
+      .insert(schema.devices)
+      .values({
+        orgId: org.id,
+        name: "mac",
+        kind: "physical",
+        state: "running",
+      })
+      .returning();
+    if (!mac) throw new Error("seed failed");
 
     expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(false);
+    expect(await appliesTo(noUnapprovedAptSourcesCheck, org.id)).toBe(false);
+
+    // Once the Mac reports its software, the software check applies to it. Apt sources never do.
+    await db
+      .update(schema.devices)
+      .set({ installedPackages: ["mac:com.google.Chrome"] })
+      .where(eq(schema.devices.id, mac.id));
+    expect(await appliesTo(noUndeclaredSoftwareCheck, org.id)).toBe(true);
     expect(await appliesTo(noUnapprovedAptSourcesCheck, org.id)).toBe(false);
 
     await seedLiveDevice(org.id);

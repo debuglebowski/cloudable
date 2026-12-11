@@ -1,8 +1,9 @@
-import type {
-  DevicePackageRow,
-  PackageInstallState,
-  PackagePermission,
-  PendingPackageActionView,
+import {
+  type DevicePackageRow,
+  type PackageInstallState,
+  type PackagePermission,
+  type PendingPackageActionView,
+  isMacBaselinePackage,
 } from "@cloudable/contracts";
 import { type ResolvedManifestEntry, allowedPackageNames } from "./manifest";
 import { aptVersionMatchesPin } from "./version-pin";
@@ -62,8 +63,12 @@ const permissionOf = (
   return allowed.has(entry.packageName) ? "allowed" : null;
 };
 
-/** apt is the only manager that records whether a package was installed as a dependency. */
-const isAptName = (packageName: string): boolean => !packageName.includes(":");
+/**
+ * apt and Homebrew record whether a package was installed as a dependency. The agent reports
+ * which ones were installed on purpose; for every other manager it cannot tell.
+ */
+const tracksDependencies = (packageName: string): boolean =>
+  !packageName.includes(":") || packageName.startsWith("brew:");
 
 export function buildPackagesView(input: PackagesViewInput): DevicePackageRow[] {
   const { manifest, installedPackages, baselinePackages, declaredPackageVersions } = input;
@@ -120,13 +125,14 @@ export function buildPackagesView(input: PackagesViewInput): DevicePackageRow[] 
       installed,
       ...(installedVersion !== undefined ? { installedVersion } : {}),
       versionMismatch,
-      isBaseline: baselineSet.has(packageName),
+      // What the image shipped with; on a Mac, Apple's own apps.
+      isBaseline: baselineSet.has(packageName) || isMacBaselinePackage(packageName),
       partOf: entry?.partOf ?? null,
       description: entry?.description ?? null,
       installedAsDependency:
         manualSet !== null &&
         installed === "installed" &&
-        isAptName(packageName) &&
+        tracksDependencies(packageName) &&
         !manualSet.has(packageName),
       ...(pendingAction ? { pendingAction } : {}),
       ...(entry && entry.setting !== "allowed" ? { setting: entry.setting } : {}),

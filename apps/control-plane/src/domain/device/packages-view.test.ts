@@ -334,3 +334,81 @@ describe("baseline capture", () => {
     expect(undeclaredFromView(rows)).toEqual(["xvfb"]);
   });
 });
+
+describe("a Mac", () => {
+  // What a Mac agent reports: apps by bundle id, Homebrew formulae and casks. oniguruma came
+  // in for jq; Safari and Xcode are Apple's.
+  const installed = [
+    "brew:jq",
+    "brew:oniguruma",
+    "brew:visual-studio-code",
+    "mac:com.apple.Safari",
+    "mac:com.apple.dt.Xcode",
+    "mac:com.google.Chrome",
+  ];
+  const manual = [
+    "brew:jq",
+    "brew:visual-studio-code",
+    "mac:com.apple.Safari",
+    "mac:com.apple.dt.Xcode",
+    "mac:com.google.Chrome",
+  ];
+
+  test("Apple's apps are the baseline and Homebrew dependencies are not undeclared", () => {
+    const rows = buildPackagesView({
+      manifest: [],
+      installedPackages: installed,
+      baselinePackages: null,
+      manuallyInstalledPackages: manual,
+    });
+    expect(rowFor(rows, "mac:com.apple.dt.Xcode").isBaseline).toBe(true);
+    expect(rowFor(rows, "mac:com.google.Chrome").isBaseline).toBe(false);
+    expect(rowFor(rows, "brew:oniguruma").installedAsDependency).toBe(true);
+    expect(rowFor(rows, "brew:jq").installedAsDependency).toBe(false);
+    // Apps are never dependencies, even when left off the manual list.
+    expect(
+      buildPackagesView({
+        manifest: [],
+        installedPackages: ["mac:com.google.Chrome"],
+        baselinePackages: null,
+        manuallyInstalledPackages: [],
+      })[0]?.installedAsDependency,
+    ).toBe(false);
+    expect(undeclaredFromView(rows)).toEqual([
+      "brew:jq",
+      "brew:visual-studio-code",
+      "mac:com.google.Chrome",
+    ]);
+  });
+
+  test("Allowed entries clear them", () => {
+    const rows = buildPackagesView({
+      manifest: [
+        entry({ packageName: "mac:com.google.Chrome" }),
+        entry({ packageName: "brew:jq", source: "device", resolvedFromScopeId: "d" }),
+        // A cask's app, as a part of the cask.
+        entry({ packageName: "brew:visual-studio-code", partOf: "mac:com.google.Chrome" }),
+      ],
+      installedPackages: installed,
+      baselinePackages: null,
+      manuallyInstalledPackages: manual,
+      declaredPackageVersions: { "mac:com.google.Chrome": "138.0.7204.101" },
+    });
+    expect(undeclaredFromView(rows)).toEqual([]);
+    expect(rowFor(rows, "mac:com.google.Chrome")).toMatchObject({
+      permission: "allowed",
+      installed: "installed",
+      installedVersion: "138.0.7204.101",
+    });
+  });
+
+  test("a version pin that does not match is flagged, compared as is", () => {
+    const rows = buildPackagesView({
+      manifest: [entry({ packageName: "mac:com.google.Chrome", versionPin: "137.0" })],
+      installedPackages: installed,
+      baselinePackages: null,
+      declaredPackageVersions: { "mac:com.google.Chrome": "138.0.7204.101" },
+    });
+    expect(rowFor(rows, "mac:com.google.Chrome").versionMismatch).toBe(true);
+  });
+});

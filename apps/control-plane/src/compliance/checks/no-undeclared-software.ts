@@ -1,9 +1,13 @@
 import { chainProfileIds, devicePackages, devices } from "@cloudable/schema";
-import { and, eq, inArray, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
 import type { ComplianceCheck, ComplianceFinding } from "../../domain/compliance/types";
-import { type DevicePackageRow, resolveManifest } from "../../domain/device/manifest";
+import {
+  type DevicePackageRow,
+  manifestForDeviceKind,
+  resolveManifest,
+} from "../../domain/device/manifest";
 import { buildPackagesView, undeclaredFromView } from "../../domain/device/packages-view";
 import { withBaseProfile } from "../../domain/profile/chain";
 import { clearResolvedFindings, upsertFindingFirstSeen } from "../finding-store";
@@ -50,8 +54,12 @@ const stringArray = (value: unknown): string[] | null =>
  *
  * `detailKey` is the device id — one finding per device, matching check #2.
  *
- * Cloud devices only. A physical device (a Mac) reports no software inventory in Phase 1,
- * so there is nothing to compare. An org with only Macs is not applicable.
+ * Macs too. A Mac reports its apps and Homebrew packages (`mac:`, `brew:`), and is judged
+ * against the entries that apply to a Mac (`manifestForDeviceKind`): a Linux-only manifest
+ * does not apply to it, and its apps never count against a cloud device. A Mac has no image
+ * baseline; Apple's own apps are its baseline instead, and Homebrew dependencies count the
+ * way apt's do. A Mac whose agent predates inventory has reported nothing, so it counts
+ * towards neither applicability nor findings.
  */
 export const noUndeclaredSoftwareCheck: ComplianceCheck = {
   id: "no-undeclared-software",
@@ -62,7 +70,7 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
   controlRefs: ["asset-management"],
 
   // Not applicable to an org with no live devices — nothing to have
-  // undeclared software on.
+  // undeclared software on. A Mac counts once it has reported its inventory.
   appliesTo: ({ orgId }) =>
     Effect.gen(function* () {
       const db = yield* Db;
@@ -73,7 +81,10 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           .where(
             and(
               eq(devices.orgId, orgId),
-              eq(devices.kind, "cloud"),
+              or(
+                eq(devices.kind, "cloud"),
+                and(eq(devices.kind, "physical"), isNotNull(devices.installedPackages)),
+              ),
               notInArray(devices.state, ARCHIVED_STATES),
             ),
           )
@@ -91,13 +102,7 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           db
             .select()
             .from(devices)
-            .where(
-              and(
-                eq(devices.orgId, orgId),
-                eq(devices.kind, "cloud"),
-                notInArray(devices.state, ARCHIVED_STATES),
-              ),
-            ),
+            .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
         ),
       );
 
@@ -150,7 +155,10 @@ export const noUndeclaredSoftwareCheck: ComplianceCheck = {
           ),
         );
 
-        const manifest = resolveManifest(manifestRows as DevicePackageRow[], chain);
+        const manifest = manifestForDeviceKind(
+          resolveManifest(manifestRows as DevicePackageRow[], chain),
+          device.kind,
+        );
 
         const undeclaredPackages = undeclaredFromView(
           buildPackagesView({

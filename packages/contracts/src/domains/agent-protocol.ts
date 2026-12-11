@@ -117,10 +117,52 @@ export const isValidPackageName = (value: string): boolean =>
  * (Playwright's Chromium). Nothing scans for it, so it is a record of what is
  * allowed, never a detection.
  *
- * Which of these Cloudable can install is `INSTALLABLE_PACKAGE_MANAGERS`.
+ * `mac` and `brew` are a Mac's: an app in `/Applications` by its bundle id
+ * (`mac:com.google.Chrome`), and a Homebrew formula or cask by its name
+ * (`brew:jq`, `brew:visual-studio-code`). The Mac agent reports both. They are
+ * inventory only: Cloudable installs nothing on a Mac.
+ *
+ * Which of these Cloudable can install is `INSTALLABLE_PACKAGE_MANAGERS`. Which
+ * apply to which kind of device is `packageAppliesToDeviceKind`.
  */
-export const PACKAGE_MANAGERS = ["apt", "npm", "pipx", "cargo", "home", "nix"] as const;
+export const PACKAGE_MANAGERS = [
+  "apt",
+  "npm",
+  "pipx",
+  "cargo",
+  "home",
+  "nix",
+  "mac",
+  "brew",
+] as const;
 export type PackageManagerName = (typeof PACKAGE_MANAGERS)[number];
+
+/** The managers a Mac has. Every other manager is a Linux cloud device's. */
+export const MAC_PACKAGE_MANAGERS: readonly PackageManagerName[] = ["mac", "brew"];
+
+/**
+ * Whether a manifest entry can apply to a device of this kind. A Mac (a physical
+ * device) has only `mac:` and `brew:` software; a cloud device never has those.
+ * An entry that does not apply is left out of the device's packages table, its
+ * allowed list and the "no undeclared software" check, so a Linux-only manifest
+ * never reads as missing software on a Mac, and the other way round. An unknown
+ * prefix applies nowhere.
+ */
+export const packageAppliesToDeviceKind = (
+  packageName: string,
+  kind: "cloud" | "physical",
+): boolean => {
+  const parsed = parseDeclaredPackageName(packageName);
+  if (!parsed) return false;
+  return MAC_PACKAGE_MANAGERS.includes(parsed.manager) === (kind === "physical");
+};
+
+/**
+ * Apple's own apps (`mac:com.apple.Safari`, `mac:com.apple.dt.Xcode`) are a Mac's
+ * baseline, like the packages a cloud device's image shipped with: never undeclared.
+ */
+export const isMacBaselinePackage = (packageName: string): boolean =>
+  packageName.startsWith("mac:com.apple.");
 
 /**
  * The managers Cloudable can install through, and so the only ones a package
@@ -145,6 +187,10 @@ const PREFIXED_NAME_PATTERNS: Record<Exclude<PackageManagerName, "apt">, RegExp>
   // A nixpkgs attribute path: dot-separated identifiers (`python3Packages.black`).
   // Nix identifiers allow `'`, which is left out: no package worth naming needs it.
   nix: /^[a-zA-Z_][a-zA-Z0-9_+-]*(\.[a-zA-Z_][a-zA-Z0-9_+-]*)*$/,
+  // A bundle id: letters, digits, `-` and `.`. Some apps use `_` too.
+  mac: /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/,
+  // A formula or cask name, without its tap: `python@3.12`, `visual-studio-code`.
+  brew: /^[a-zA-Z0-9][a-zA-Z0-9._+@-]*$/,
 };
 
 /** Splits a declared name into its manager and bare name. Unknown prefixes return null. */
@@ -173,6 +219,9 @@ export const isInstallablePackageName = (value: string): boolean => {
  * - apt, npm, pipx, cargo: a version or range, no whitespace or shell syntax.
  * - nix: a nixpkgs commit (40 hex characters). Nix pins a snapshot of the whole
  *   package collection, not a package version; see `packages.nix.snapshot`.
+ * - mac, brew: the version the Mac reports (`138.0.7204.101`, `1.7.1_1`, a cask's
+ *   `1.95.3,ddc367ed`). Compared as is: a different version is flagged, and
+ *   nothing is installed.
  */
 const VERSION_PIN_PATTERNS: Record<Exclude<PackageManagerName, "home">, RegExp> = {
   apt: /^[a-zA-Z0-9][a-zA-Z0-9.+~:-]*$/,
@@ -180,6 +229,8 @@ const VERSION_PIN_PATTERNS: Record<Exclude<PackageManagerName, "home">, RegExp> 
   pipx: /^[a-zA-Z0-9][a-zA-Z0-9.!+*-]*$/,
   cargo: /^[a-zA-Z0-9^~<>=*][a-zA-Z0-9^~<>=.*+-]*$/,
   nix: /^[0-9a-f]{40}$/,
+  mac: /^[a-zA-Z0-9][a-zA-Z0-9.+_,-]*$/,
+  brew: /^[a-zA-Z0-9][a-zA-Z0-9.+_,-]*$/,
 };
 
 export const NIXPKGS_COMMIT_PATTERN = VERSION_PIN_PATTERNS.nix;
@@ -277,8 +328,17 @@ export interface AgentReportRequest {
   readonly observedAt: string;
   readonly installedPackages: readonly string[];
   /**
+   * True when `installedPackages` is a real reading of a Mac's software. A Mac agent from
+   * before Mac inventory sends an empty list it never read, and leaves this out: the control
+   * plane then stores nothing for the Mac, so "never reported" stays distinct from "reported
+   * nothing". Ignored for a cloud device, whose list is always a reading. Optional and
+   * additive: an older control plane drops it.
+   */
+  readonly inventoryReported?: boolean;
+  /**
    * The subset of `installedPackages` someone installed on purpose
-   * (`apt-mark showmanual`). Everything else was pulled in as a dependency.
+   * (`apt-mark showmanual`; on a Mac, the apps, the casks and the formulae Homebrew
+   * installed on request). Everything else was pulled in as a dependency.
    * Absent when the agent cannot tell (no apt, or an older agent): then every
    * installed package counts as possibly intended.
    */

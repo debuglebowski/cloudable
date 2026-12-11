@@ -700,8 +700,8 @@ device could notice. Now:
 ## macOS
 
 A Mac is a physical device (decision D6): a laptop a person holds. Apple Silicon only
-(decision D7). Phase 1 is read-only. The agent attests, polls and reports its posture. It
-changes nothing on the Mac.
+(decision D7). It is read-only. The agent attests, polls, and reports its posture and its
+software. It changes nothing on the Mac.
 
 ### What runs, and what does not
 
@@ -712,7 +712,8 @@ changes nothing on the Mac.
 | Attest, poll, report, backoff, self-update | Same as Linux |
 | Posture | `posture/darwin.ts`, see "Posture" |
 | Tunnel daemon, tunnel-signal channel | Not installed, not run. No web terminal or SSH to a Mac |
-| Packages: apt, Nix, user packages, package actions | Not run. The report sends an empty inventory. An action that still arrives is reported back as failed, and nothing is installed |
+| Software inventory | `mac-inventory.ts`: apps and Homebrew, read only. See "Software inventory" below |
+| Packages: apt, Nix, user packages, package actions | Not run. An action that still arrives is reported back as failed, and nothing is installed |
 | Apt repositories, open-port and access-method scans | Not run |
 | Hardening baseline, volume usage | Not read |
 | Vulnerability scanner | Not installed, not run |
@@ -721,12 +722,44 @@ The control plane treats the Mac the same way (`devices.kind = 'physical'`):
 
 - It refuses package actions with `read_only_device`, before any approval is asked for.
   Ensure settings queue nothing.
-- It stores no software inventory from a Mac, so "never reported" stays distinct from
-  "reported nothing", and no baseline is taken.
-- The Linux-only checks leave Macs out: no undeclared software, no unapproved apt sources,
-  vulnerabilities fixed on time. See `docs/compliance.md`.
+- It stores a Mac's software inventory only from a report that says it read one
+  (`inventoryReported`). A Mac agent from before inventory sends an empty list it never read,
+  and nothing is stored, so "never reported" stays distinct from "reported nothing". No
+  baseline is taken: a Mac has no image.
+- The Linux-only checks leave Macs out: no unapproved apt sources, vulnerabilities fixed on
+  time. "No undeclared software" covers Macs. See `docs/compliance.md`.
 - Nothing provisions or reconciles it: the cloud loops only read devices with a `cloud_devices`
   row.
+
+### Software inventory
+
+`apps/agent/src/mac-inventory.ts`. What is installed on the Mac, for the packages table and the
+"no undeclared software" check. Inventory only: nothing is installed, updated or removed, and
+nothing is written.
+
+| What | Read with | Reported as |
+| :--- | :--- | :--- |
+| Apps: every `*.app` directly in `/Applications`, and one folder down (`/Applications/Utilities`, a vendor's folder) | `plutil -extract CFBundleIdentifier raw` and `CFBundleShortVersionString` on `Contents/Info.plist`. Reads XML and binary plists alike | `mac:<bundle id>`. An app without a bundle id is skipped. Two copies of one app (two Xcodes) are one entry |
+| Homebrew formulae and casks | `brew list --versions --formula` and `--cask` | `brew:<name>`, without the tap. A formula and a cask with one name are one entry |
+| Which formulae were installed on purpose | `brew list --installed-on-request --formula`, else `brew leaves --installed-on-request` (older Homebrew) | `manuallyInstalledPackages`, with every app and cask. When neither answers, every formula counts as on purpose |
+
+- **Homebrew runs as its owner.** Homebrew refuses to run as root, and the agent is root under
+  launchd. It finds `brew` in `/opt/homebrew/bin` (then `/usr/local/bin`) and runs it as the
+  owner of that file: `sudo -n -H -u #<uid> /usr/bin/env HOMEBREW_NO_AUTO_UPDATE=1 ... brew list
+  ...`. `list` reads the Cellar; it never updates or downloads. A root-owned `brew` is not run.
+  No Homebrew: nothing is reported for it, and that is not an error.
+- **Once an hour.** The inventory is read at the agent's start and then at most once an hour
+  (`MAC_INVENTORY_INTERVAL_MS`), and the last reading goes out with every report. A read that
+  fails keeps the last one. Each command has a two-minute limit.
+- **On the wire.** The same fields a Linux agent sends: `installedPackages`,
+  `manuallyInstalledPackages`, and `declaredPackageVersions` for the allowed names only. One new
+  optional field, `inventoryReported: true`, says the list is a reading. When `/Applications`
+  cannot be listed the agent leaves it out, and the control plane keeps what it had.
+- **Try it on a Mac.** `cloudable-agent inventory` prints the inventory as JSON and exits. It
+  needs no control plane and no root. As a normal user, Homebrew is read only when that user
+  owns it.
+- What the control plane does with it, and how Apple's own apps and Homebrew dependencies are
+  judged: `docs/inheritance.md`, "Macs".
 
 ### Adding a Mac
 

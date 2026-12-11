@@ -1,7 +1,8 @@
 /**
  * What the agent does on each OS. One binary per OS and CPU, one place that says which parts
  * run where. Linux is the cloud device: everything. macOS is a person's laptop, read-only in
- * Phase 1: it attests, polls, reports posture and updates itself, and nothing else.
+ * Phase 1: it attests, polls, reports posture and its software inventory, and updates itself.
+ * Nothing on the Mac changes.
  *
  * Skipped on a Mac, and why:
  * - Packages (apt, Nix, npm/pipx/cargo inventory, package actions, apt repositories): Phase 1
@@ -14,6 +15,8 @@
  */
 export interface AgentPlatform {
   readonly packages: boolean;
+  /** Apps and Homebrew, read only. See `mac-inventory.ts`. */
+  readonly macInventory: boolean;
   readonly vulnerabilityScan: boolean;
   readonly tunnelSignal: boolean;
   readonly hardeningBaseline: boolean;
@@ -23,6 +26,7 @@ export interface AgentPlatform {
 
 const EVERYTHING: AgentPlatform = {
   packages: true,
+  macInventory: false,
   vulnerabilityScan: true,
   tunnelSignal: true,
   hardeningBaseline: true,
@@ -32,6 +36,7 @@ const EVERYTHING: AgentPlatform = {
 
 const READ_ONLY: AgentPlatform = {
   packages: false,
+  macInventory: true,
   vulnerabilityScan: false,
   tunnelSignal: false,
   hardeningBaseline: false,

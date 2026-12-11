@@ -43,6 +43,14 @@ const MAC_POSTURE = {
   pendingSecurityUpdates: 0,
 };
 
+// What the Mac's agent reports as its software: apps by bundle id, Homebrew by name.
+// oniguruma came in for jq; Safari is Apple's own.
+const MAC_INVENTORY = {
+  installedPackages: ["brew:jq", "brew:oniguruma", "mac:com.apple.Safari", "mac:com.google.Chrome"],
+  inventoryReported: true,
+  manuallyInstalledPackages: ["brew:jq", "mac:com.apple.Safari", "mac:com.google.Chrome"],
+};
+
 const suffix = randomUUID().slice(0, 8);
 const MAC_NAME = `mac-${suffix}`;
 const ADMIN_MAC_NAME = `mac-for-other-${suffix}`;
@@ -216,10 +224,10 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
     body: {
       agentVersion: "e2e",
       observedAt: new Date().toISOString(),
-      installedPackages: [],
       openPorts: [],
       configState: { runningAccessMethods: [] },
       posture: MAC_POSTURE,
+      ...MAC_INVENTORY,
     },
   });
   expect(reported.status).toBe(200);
@@ -262,7 +270,7 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
   for (const name of ["Stop", "Start", "Restart", "Resize", "Upgrade", "Connect", "Files"]) {
     await expect(main.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
-  for (const name of ["Manifest", "Vulnerabilities", "Sessions", "Snapshots"]) {
+  for (const name of ["Vulnerabilities", "Sessions", "Snapshots"]) {
     await expect(main.getByRole("tab", { name })).toHaveCount(0);
   }
   for (const label of ["Provider", "Region", "Size", "Image", "Profile", "Last verified"]) {
@@ -274,6 +282,26 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
   await expect(main.getByText(/package/i)).toHaveCount(0);
   await shot(page, testInfo, "04-mac-page-member");
   expect(snapshotCalls).toEqual([]);
+
+  // The packages table, read-only: what the Mac has, nothing to install or remove.
+  await main.getByRole("tab", { name: "Manifest" }).click();
+  await expect(main.getByText(/Cloudable only reads a Mac/)).toBeVisible();
+  const table = main.getByRole("table");
+  await expect(table.getByRole("row").filter({ hasText: "mac:com.google.Chrome" })).toBeVisible();
+  await expect(table.getByRole("row").filter({ hasText: "brew:jq" })).toBeVisible();
+  // Apple's apps and Homebrew's dependencies sit behind the toggle.
+  await expect(table.getByText("mac:com.apple.Safari")).toHaveCount(0);
+  await expect(table.getByText("brew:oniguruma")).toHaveCount(0);
+  await main.getByLabel("Show Apple apps and dependencies (2)").check();
+  await expect(table.getByRole("row").filter({ hasText: "mac:com.apple.Safari" })).toContainText(
+    "Apple's own",
+  );
+  await expect(table.getByRole("row").filter({ hasText: "brew:oniguruma" })).toContainText(
+    "dependency",
+  );
+  await expect(main.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Add package" })).toHaveCount(0);
+  await shot(page, testInfo, "04b-mac-packages-member");
 
   // The list: running now, posture OK.
   await page.goto("/devices");
@@ -289,7 +317,12 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
   await page.goto(`/devices/${deviceId}`);
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: MAC_NAME })).toBeVisible();
-  await expect(main.getByRole("tab")).toHaveText(["Properties", "Compliance", "Activity"]);
+  await expect(main.getByRole("tab")).toHaveText([
+    "Properties",
+    "Manifest",
+    "Compliance",
+    "Activity",
+  ]);
   for (const name of ["Stop", "Restart", "Resize", "Upgrade", "Connect", "Files"]) {
     await expect(main.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
@@ -297,6 +330,27 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
   await expect(main.getByRole("button", { name: "Archive" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Report lost" })).toBeVisible();
   await shot(page, testInfo, "05-mac-page-admin");
+
+  // The admin declares Chrome Allowed on this Mac. Ensure is not on offer for a Mac app, and
+  // nothing in the row's menu installs or removes software.
+  await main.getByRole("tab", { name: "Manifest" }).click();
+  const chrome = main.getByRole("row").filter({ hasText: "mac:com.google.Chrome" });
+  await chrome.getByLabel("Permission").click();
+  await expect(page.getByRole("option", { name: /Ensure installed/ })).toBeDisabled();
+  await expect(page.getByRole("option", { name: /Ensure latest version/ })).toBeDisabled();
+  await page.getByRole("option", { name: "Allowed", exact: true }).click();
+  await expect(chrome.getByText("This device only")).toBeVisible();
+  await chrome.getByRole("button", { name: "Actions for mac:com.google.Chrome" }).click();
+  await expect(page.getByRole("menuitem", { name: /Install|Uninstall/ })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /Remove from this device/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await shot(page, testInfo, "05b-mac-packages-admin");
+
+  // The compliance tab, read fresh: brew:jq is still undeclared, Chrome no longer is.
+  await page.reload();
+  await main.getByRole("tab", { name: "Compliance" }).click();
+  await expect(main.getByText(/brew:jq/)).toBeVisible();
+  await expect(main.getByText(/mac:com\.google\.Chrome/)).toHaveCount(0);
 });
 
 test("reporting the Mac lost cuts its agent off; marking it found asks for a new token", async ({

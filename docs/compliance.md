@@ -18,7 +18,7 @@ One check can evidence several controls; one control usually needs several check
 |---|---|---|---|
 | 1 | `access-revoked-on-offboarding` | A certificate is still valid 24h after the owner was offboarded | yes |
 | 2 | `active-owner` | Owner absent from the IdP or deactivated | yes |
-| 3 | `no-undeclared-software` | Installed packages that nothing allows, that did not ship with the image, and that were installed on purpose rather than as a dependency (see `docs/inheritance.md`) | yes |
+| 3 | `no-undeclared-software` | Installed packages that nothing allows, that did not ship with the image (on a Mac: that are not Apple's own apps), and that were installed on purpose rather than as a dependency (see `docs/inheritance.md`) | yes |
 | 4 | `elevated-access-approved` | A break-glass or admin session has no approval record and reason | yes |
 | 5 | `retention-honoured` | A snapshot outlives its retention window without a legal hold | yes |
 | 6 | `devices-reporting` | `lastVerifiedAt` older than the expected reconcile window | **no** |
@@ -33,10 +33,13 @@ One check can evidence several controls; one control usually needs several check
 
 Checks 1–5 belong to other feature units and are registered into `COMPLIANCE_CHECKS` as they land — this file, `control-map.ts`, and every endpoint below iterate that array generically, so they work correctly with however many of them are actually registered (including zero).
 
-**Macs.** A Mac (a physical device) is in scope for checks 2, 6 and 9–14. Checks 3, 7 and 8 read
-what only a Linux cloud device has: a software inventory, a vulnerability scan, apt sources. They
-leave Macs out, in `appliesTo` and in `evaluate`, so an org whose only devices are Macs reads
-`not_applicable` for them, never a vacuous `pass`. See `docs/agents.md`, "macOS".
+**Macs.** A Mac (a physical device) is in scope for checks 2, 3, 6 and 9–14. Check 3 judges its
+apps and Homebrew packages against the manifest entries that apply to a Mac (`mac:`, `brew:`);
+see `docs/inheritance.md`, "Macs". It applies to a Mac once the Mac has reported its software, so
+an org whose only Macs run an agent from before inventory reads `not_applicable`. Checks 7 and 8
+read what only a Linux cloud device has: a vulnerability scan, apt sources. They leave Macs out,
+in `appliesTo` and in `evaluate`, so an org whose only devices are Macs reads `not_applicable`
+for them, never a vacuous `pass`. See `docs/agents.md`, "macOS".
 
 **This is a starting set, not a ceiling.** A control with no registered check displays as `manual_action_required` or `not_covered` (see below) rather than silently omitting the control.
 

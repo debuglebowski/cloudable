@@ -44,6 +44,7 @@ export function DeviceManifestTab({
   profileId,
   canEditManifest,
   canRequestActions,
+  isMac = false,
 }: {
   deviceId: string;
   /** The device's profile, whose entries it inherits between the org's and its own. */
@@ -52,6 +53,8 @@ export function DeviceManifestTab({
   canEditManifest: boolean;
   /** Asking for an install or a removal: the owner or an admin. Installs wait for an approver. */
   canRequestActions: boolean;
+  /** A Mac: its apps and Homebrew packages, read-only. */
+  isMac?: boolean;
 }) {
   const historyQuery = useQuery({
     queryKey: devicesKeys.manifestHistory(deviceId),
@@ -64,9 +67,9 @@ export function DeviceManifestTab({
         <CardHeader>
           <CardTitle>Packages</CardTitle>
           <CardDescription>
-            What this device is allowed to have, and what it actually has. Each package comes from
-            the org, the device's profile, or the device itself. Installing and removing happen on
-            the device's next check-in.
+            {isMac
+              ? "What this Mac is allowed to have, and what it has: its apps (mac:) and Homebrew packages (brew:). Each entry comes from the org, the device's profile, or the device itself. Cloudable only reads a Mac. It installs and removes nothing."
+              : "What this device is allowed to have, and what it actually has. Each package comes from the org, the device's profile, or the device itself. Installing and removing happen on the device's next check-in."}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -75,6 +78,7 @@ export function DeviceManifestTab({
             profileId={profileId}
             canEditPermission={canEditManifest}
             canRequestActions={canRequestActions}
+            isMac={isMac}
           />
         </CardContent>
       </Card>

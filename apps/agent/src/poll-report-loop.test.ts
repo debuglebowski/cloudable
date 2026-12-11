@@ -25,6 +25,7 @@ const timingDeps = {
   platform: {
     ...agentPlatformFor("linux"),
     packages: false,
+    macInventory: false,
     vulnerabilityScan: false,
     tunnelSignal: false,
     hardeningBaseline: false,
@@ -638,7 +639,7 @@ for (const acknowledged of [true, false]) {
   });
 }
 
-test("on a Mac the loop is read-only: posture goes out, no package work runs", async () => {
+test("on a Mac the loop is read-only: posture and inventory go out, no package work runs", async () => {
   const controller = new AbortController();
   let reported: import("@cloudable/contracts").AgentReportRequest | undefined;
   const server = Bun.serve({
@@ -659,7 +660,7 @@ test("on a Mac the loop is read-only: posture goes out, no package work runs", a
       if (path.endsWith("/poll"))
         return Response.json({
           version: "v1",
-          packages: ["jq"],
+          packages: ["jq", "mac:com.google.Chrome", "brew:jq"],
           settings: { vulnerabilityScan: { enabled: true } },
           // A physical device is never sent any. If one arrives, it is closed, not run.
           pendingActions: [{ id: "a1", op: "install", packageName: "jq", versionPin: null }],
@@ -696,10 +697,35 @@ test("on a Mac the loop is read-only: posture goes out, no package work runs", a
         signal: controller.signal,
         platform: agentPlatformFor("darwin"),
         readPosture: Object.assign(async () => posture, { invalidateUpdates() {} }),
+        readMacInventory: async () => ({
+          installed: new Map<string, string | undefined>([
+            ["brew:jq", "1.7.1"],
+            ["brew:oniguruma", "6.9.10"],
+            ["mac:com.apple.Safari", "27.2"],
+            ["mac:com.google.Chrome", "138.0.7204.101"],
+          ]),
+          manual: ["brew:jq", "mac:com.apple.Safari", "mac:com.google.Chrome"],
+        }),
       }),
     ).rejects.toThrow("agent loop aborted");
     expect(reported?.posture).toEqual(posture);
-    expect(reported?.installedPackages).toEqual([]);
+    expect(reported?.installedPackages).toEqual([
+      "brew:jq",
+      "brew:oniguruma",
+      "mac:com.apple.Safari",
+      "mac:com.google.Chrome",
+    ]);
+    expect(reported?.inventoryReported).toBe(true);
+    expect(reported?.manuallyInstalledPackages).toEqual([
+      "brew:jq",
+      "mac:com.apple.Safari",
+      "mac:com.google.Chrome",
+    ]);
+    // Versions for the allowed names only.
+    expect(reported?.declaredPackageVersions).toEqual({
+      "brew:jq": "1.7.1",
+      "mac:com.google.Chrome": "138.0.7204.101",
+    });
     expect(reported?.openPorts).toEqual([]);
     expect(reported?.actionResults).toEqual([
       {

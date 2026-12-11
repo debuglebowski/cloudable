@@ -171,15 +171,24 @@ Which facts fail a check is the Compliance tab's job, not the card's.
 
 **Macs.** A Mac is a device on the same list and the same page, with a "Mac" badge.
 `devices/device-kind.ts` holds what differs: labels ("Waiting for first check-in" before the agent
-first reports), the tabs a Mac gets (Properties, plus Compliance and Activity for an admin), and
+first reports), the tabs a Mac gets (Properties and Manifest, plus Compliance and Activity for an
+admin), and
 `canDo`, which hides every action `deviceActionAppliesTo` says is cloud only.
 
 - **Add a Mac** (`devices/add-mac-dialog.tsx`), on the devices page. A member adds one for
   themselves, an admin picks the owner. The answer shows the enroll command once.
 - **Device page.** In place of profile and cloud fields, the Properties card shows what the
   agent reported (serial, model, macOS version), who added it and when. The posture card adds the
-  Mac rows. No stop, start, restart, resize, upgrade, files, terminal, snapshots, manifest,
-  sessions or vulnerability tab, and the page does not fetch snapshots.
+  Mac rows. No stop, start, restart, resize, upgrade, files, terminal, snapshots, sessions or
+  vulnerability tab, and the page does not fetch snapshots.
+- **Manifest tab** (`devices/device-manifest-tab.tsx`, `isMac`). The same packages table as a
+  cloud device, read-only: its apps (`mac:`) and Homebrew packages (`brew:`), allowed or not,
+  installed or not. No Install or Uninstall: the table gets `canRequestActions` false. An admin
+  can still allow or exclude a row, which edits the manifest, not the Mac. Ensure is offered
+  but disabled for `mac:` and `brew:` ("Cloudable cannot install this kind"). Apple's apps
+  read "Apple's own" and sit with Homebrew dependencies behind "Show Apple apps and
+  dependencies". Undeclared rows show in the Compliance tab as `no-undeclared-software`
+  findings.
 - **Report lost, Mark found** (`devices/lost-mac-dialogs.tsx`). A "Lost" badge on the list and
   the page. Reporting your own Mac lost signs you out. While lost, no new enroll token. Once found,
   the Enrollment card says the Mac needs a new token.

@@ -5,6 +5,7 @@ import {
   declaredPackages,
   findEnsureSettingProblems,
   findLockConflicts,
+  manifestForDeviceKind,
   packageNameFromSettingKey,
   packageSettingKey,
   resolveManifest,
@@ -385,6 +386,43 @@ describe("findEnsureSettingProblems", () => {
     ).toEqual([
       ["home:chromium", "not_installable"],
       ["nodejs", "ensure_latest_with_pin"],
+    ]);
+  });
+
+  test("Mac apps and Homebrew packages are Allowed only, and their pins are checked", () => {
+    expect(
+      findEnsureSettingProblems([
+        { packageName: "mac:com.google.Chrome", setting: "allowed", versionPin: "138.0" },
+        { packageName: "brew:jq", setting: "allowed", versionPin: "1.7.1" },
+      ]),
+    ).toEqual([]);
+    expect(
+      findEnsureSettingProblems([
+        { packageName: "mac:com.google.Chrome", setting: "ensure_installed", versionPin: null },
+        { packageName: "brew:jq", setting: "ensure_latest", versionPin: null },
+        { packageName: "brew:wget", setting: "allowed", versionPin: "1 2" },
+      ]).map((problem) => [problem.packageName, problem.reason]),
+    ).toEqual([
+      ["mac:com.google.Chrome", "not_installable"],
+      ["brew:jq", "not_installable"],
+      ["brew:wget", "invalid_version_pin"],
+    ]);
+  });
+});
+
+describe("manifestForDeviceKind", () => {
+  const names = ["curl", "npm:prettier", "home:chromium", "mac:com.google.Chrome", "brew:jq"];
+  const manifest = names.map((packageName) => ({ packageName }));
+
+  test("a Mac gets mac: and brew: entries, a cloud device everything else", () => {
+    expect(manifestForDeviceKind(manifest, "physical").map((e) => e.packageName)).toEqual([
+      "mac:com.google.Chrome",
+      "brew:jq",
+    ]);
+    expect(manifestForDeviceKind(manifest, "cloud").map((e) => e.packageName)).toEqual([
+      "curl",
+      "npm:prettier",
+      "home:chromium",
     ]);
   });
 });

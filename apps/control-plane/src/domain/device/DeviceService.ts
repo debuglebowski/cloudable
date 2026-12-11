@@ -53,6 +53,7 @@ import {
   declaredPackages,
   findEnsureSettingProblems,
   findLockConflicts,
+  manifestForDeviceKind,
   packageSettingKey,
   resolveManifest,
 } from "./manifest";
@@ -1051,7 +1052,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
         const device = yield* fetchDevice(deviceId, orgId);
         const chain = yield* chainFor(device);
         const rows = (yield* fetchManifestRows(chain)).map(toManifestRow);
-        const manifest = resolveManifest(rows, chain);
+        const manifest = manifestForDeviceKind(resolveManifest(rows, chain), device.kind);
         return {
           version: String(device.desiredStateVersion),
           allowedPackages: declaredPackages(manifest).map((entry) => entry.packageName),
@@ -1070,6 +1071,10 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
      * decide is both correct and idempotent — it fills once and never again,
      * so a package later removed from the image still reads as part of what the
      * device came with, which it was.
+     *
+     * A Mac (`captureBaseline: false`) has no image, so it gets no baseline: its first
+     * inventory is software a person put there. Apple's own apps are its baseline instead,
+     * by name (`isMacBaselinePackage`).
      */
     const recordReportedPackages = (input: {
       deviceId: string;
@@ -1078,6 +1083,8 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
       declaredPackageVersions?: Readonly<Record<string, string>> | undefined;
       availablePackageVersions?: Readonly<Record<string, string>> | undefined;
       observedAt: Date;
+      /** Defaults to true. */
+      captureBaseline?: boolean;
     }) =>
       Effect.tryPromise({
         try: () =>
@@ -1094,11 +1101,15 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
               // Null, not {}, when the agent did not say: an older agent knows nothing about
               // the repository, which is different from the repository offering nothing.
               availablePackageVersions: input.availablePackageVersions ?? null,
-              baselinePackages: sql`coalesce(${devices.baselinePackages}, ${JSON.stringify([...input.installedPackages])}::jsonb)`,
-              // ISO string with an explicit cast, not the Date itself: a JS Date
-              // bound inside a `sql` template never reaches the driver's
-              // parameter serializer and fails with ERR_INVALID_ARG_TYPE.
-              baselineCapturedAt: sql`coalesce(${devices.baselineCapturedAt}, ${input.observedAt.toISOString()}::timestamptz)`,
+              ...(input.captureBaseline === false
+                ? {}
+                : {
+                    baselinePackages: sql`coalesce(${devices.baselinePackages}, ${JSON.stringify([...input.installedPackages])}::jsonb)`,
+                    // ISO string with an explicit cast, not the Date itself: a JS Date
+                    // bound inside a `sql` template never reaches the driver's
+                    // parameter serializer and fails with ERR_INVALID_ARG_TYPE.
+                    baselineCapturedAt: sql`coalesce(${devices.baselineCapturedAt}, ${input.observedAt.toISOString()}::timestamptz)`,
+                  }),
             })
             .where(eq(devices.id, input.deviceId)),
         catch: (cause) => new DeviceServiceError({ reason: "manifest_write_failed", cause }),
@@ -1110,7 +1121,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
         const device = yield* fetchDevice(deviceId, orgId);
         const chain = yield* chainFor(device);
         const rows = (yield* fetchManifestRows(chain)).map(toManifestRow);
-        const manifest = resolveManifest(rows, chain);
+        const manifest = manifestForDeviceKind(resolveManifest(rows, chain), device.kind);
         const pendingActions = yield* outstandingActionsByPackage(db, device.id).pipe(
           Effect.catchAll(() => Effect.succeed(new Map())),
         );

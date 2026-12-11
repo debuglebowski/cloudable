@@ -268,7 +268,8 @@ const setDeviceProfilePayloadSchema = Schema.Struct({ profileId: Schema.NullOr(S
 // See `PACKAGE_MANAGERS` in the contracts package.
 const declaredPackageNameSchema = Schema.String.pipe(
   Schema.filter(isValidDeclaredPackageName, {
-    message: () => "not a valid package name: use an apt name or <npm|pipx|cargo|nix|home>:<name>",
+    message: () =>
+      "not a valid package name: use an apt name or <npm|pipx|cargo|nix|home|mac|brew>:<name>",
   }),
 );
 

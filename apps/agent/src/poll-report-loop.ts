@@ -23,6 +23,7 @@ import { cachedUserPackages } from "./global-tools";
 import { readHardeningBaseline } from "./hardening-baseline";
 import { ApiError } from "./http-client";
 import { listInstalledPackages, listManuallyInstalledPackages } from "./installed-packages";
+import { type CachedMacInventory, cachedMacInventory, macPackageVersions } from "./mac-inventory";
 
 /** npm/pipx/cargo/Nix packages and versions, asked for at most every five minutes. See `global-tools.ts`. */
 const listUserPackagesCached = cachedUserPackages();
@@ -187,10 +188,14 @@ export async function runAgentLoop(
     readPosture?: CachedPosture;
     /** What runs on this OS. Defaults to the real one. See `platform.ts`. */
     platform?: AgentPlatform;
+    /** A Mac's apps and Homebrew, read at most hourly. Replaced by tests. */
+    readMacInventory?: CachedMacInventory;
   } = {},
 ): Promise<never> {
   const platform = options.platform ?? agentPlatformFor(process.platform);
   const readPosture = options.readPosture ?? cachedPosture(postureCollectorFor(process.platform));
+  const readMacInventory =
+    options.readMacInventory ?? (platform.macInventory ? cachedMacInventory() : async () => null);
   // Vulnerability scanning. It remembers the org's scan settings from the last poll that sent
   // them, so a 304 (no body) does not make it forget them, and it does its slow work in the
   // background so a scan never holds up this loop. See `vulnerability-scan/scan-manager.ts`.
@@ -350,6 +355,7 @@ export async function runAgentLoop(
           packageVersions,
           repoVersions,
           posture,
+          macInventory,
         ] = await Promise.all([
           platform.packages ? listInstalledPackages() : Promise.resolve([]),
           platform.packages ? listUserPackagesCached() : Promise.resolve(NO_USER_PACKAGES),
@@ -364,13 +370,20 @@ export async function runAgentLoop(
           platform.packages ? availablePackageVersions(allowedPackages) : Promise.resolve({}),
           // Never throws; undefined where this OS has no collector.
           readPosture(),
+          // Never throws; null off a Mac, or when /Applications could not be read.
+          platform.macInventory ? readMacInventory() : Promise.resolve(null),
         ]);
         // One inventory: apt names bare, other managers' packages as `<manager>:<name>`.
-        const installedPackages = [...aptPackages, ...[...userPackages.keys()].sort()];
+        // On a Mac, its apps and Homebrew packages (`mac:`, `brew:`).
+        const installedPackages = macInventory
+          ? [...macInventory.installed.keys()]
+          : [...aptPackages, ...[...userPackages.keys()].sort()];
         const allPackageVersions = {
           ...packageVersions,
           ...userPackageVersions(allowedPackages, userPackages),
+          ...(macInventory ? macPackageVersions(allowedPackages, macInventory) : {}),
         };
+        const manualPackages = macInventory ? macInventory.manual : manuallyInstalledPackages;
         const allRepoVersions = {
           ...repoVersions,
           ...(platform.packages ? availableUserVersions(allowedPackages, nixSnapshot) : {}),
@@ -400,9 +413,11 @@ export async function runAgentLoop(
           agentVersion: AGENT_VERSION,
           observedAt: new Date().toISOString(),
           installedPackages,
+          // A Mac's list is a reading only when this is set. See `AgentReportRequest`.
+          ...(macInventory ? { inventoryReported: true } : {}),
           // Omitted when unknown, so the control plane keeps treating every
           // installed package as possibly intended rather than none of them.
-          ...(manuallyInstalledPackages ? { manuallyInstalledPackages } : {}),
+          ...(manualPackages ? { manuallyInstalledPackages: manualPackages } : {}),
           ...(Object.keys(allPackageVersions).length > 0
             ? { declaredPackageVersions: allPackageVersions }
             : {}),

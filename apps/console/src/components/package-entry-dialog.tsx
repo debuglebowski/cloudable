@@ -196,7 +196,9 @@ export function PackageEntryDialog({
               <>
                 Not from apt? Prefix it: <code>npm:</code>, <code>pipx:</code>, <code>cargo:</code>{" "}
                 for global tools, <code>nix:</code> for a nixpkgs package (its pin is a nixpkgs
-                commit), <code>home:</code> for software in the home folder.
+                commit), <code>home:</code> for software in the home folder. On a Mac:{" "}
+                <code>mac:</code> and the app's bundle id, <code>brew:</code> for Homebrew. Mac
+                entries are Allowed only.
               </>
             ) : mode.inherited ? (
               "This package comes from the org or the device's profile. Saving gives this device its own entry, which it uses instead. Reset to the inherited entry any time from the row's menu."
