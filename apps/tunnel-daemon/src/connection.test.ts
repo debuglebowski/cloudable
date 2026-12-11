@@ -3,6 +3,11 @@ import type { TunnelFrame } from "@cloudable/contracts";
 import { runConnectionLoop } from "./connection";
 import type { AttachOutcome, SessionManager } from "./session-manager";
 
+/** Lets the loop's promise chain run: attest, its timeout race, then the socket. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
 class FakeWebSocket {
   sent: string[] = [];
   onmessage: ((event: { data: string | Uint8Array }) => void) | null = null;
@@ -120,10 +125,9 @@ describe("connection: inbound frame handling (via a fake WebSocket)", () => {
     ).catch(() => {});
 
     // The socket is constructed synchronously inside the first loop iteration's
-    // `runOneConnection` call, itself awaited after a synchronous `attestFn()` resolution —
-    // a microtask tick is enough for it to exist.
-    await Promise.resolve();
-    await Promise.resolve();
+    // `runOneConnection` call, itself awaited after `attestFn()` resolves — a few microtask
+    // ticks are enough for it to exist.
+    await flush();
     const socket = sockets[0];
     if (!socket) throw new Error("expected a fake socket to have been created");
     return socket;
@@ -293,10 +297,7 @@ describe("connection: inbound frame handling (via a fake WebSocket)", () => {
     first.triggerClose();
     // Let the loop's catch/backoff/sleep/retry cycle run — `sleep` is faked to resolve
     // immediately, so this doesn't actually wait through a real backoff delay.
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
 
     expect(sockets.length).toBeGreaterThanOrEqual(2);
     expect(sockets[1]).not.toBe(first);
@@ -333,8 +334,7 @@ describe("connection: inbound frame handling (via a fake WebSocket)", () => {
       },
     );
 
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
     const socket = sockets[0];
     if (!socket) throw new Error("expected a fake socket");
     expect(socket.closed).toBe(false);

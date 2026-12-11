@@ -65,6 +65,10 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
      * same device (reconnect after a network blip, or a misconfigured duplicate) replaces the
      * old socket outright — closing the stale one, rather than leaving two both believing
      * they're "the" connection for that device.
+     *
+     * The sessions the old socket carried end too. Their output was going to a socket that is
+     * now closed, so they are already dead. Their `close` frames go out on the NEW socket, so
+     * the daemon kills the PTYs it still holds for them.
      */
     const registerDaemon = (deviceId: string, socket: TunnelSocket): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -74,7 +78,10 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
           next.set(deviceId, socket);
           return [existing, next];
         });
-        if (previous) yield* previous.close();
+        if (previous) {
+          yield* previous.close();
+          yield* closeAllForDevice(deviceId, "connection_lost");
+        }
       });
 
     /**
@@ -82,15 +89,22 @@ export class TunnelRegistry extends Effect.Service<TunnelRegistry>()("TunnelRegi
      * was carrying — a dropped daemon connection means every session on that device is
      * already dead, not merely unreachable, so their browser legs are told so immediately
      * rather than left hanging until they time out on their own.
+     *
+     * Only when `socket` is still the registered one. A daemon that reconnects before the
+     * server noticed its old connection died (the daemon's heartbeat gives up before the
+     * server's idle timeout does) has already replaced it, and the old socket's late close
+     * must not remove the live one. It did: the device then looked disconnected while its
+     * daemon sat on a healthy connection.
      */
-    const deregisterDaemon = (deviceId: string): Effect.Effect<void> =>
+    const deregisterDaemon = (deviceId: string, socket: TunnelSocket): Effect.Effect<void> =>
       Effect.gen(function* () {
-        yield* Ref.update(daemons, (map) => {
+        const removed = yield* Ref.modify(daemons, (map) => {
+          if (map.get(deviceId) !== socket) return [false, map];
           const next = new Map(map);
           next.delete(deviceId);
-          return next;
+          return [true, next];
         });
-        yield* closeAllForDevice(deviceId, "connection_lost");
+        if (removed) yield* closeAllForDevice(deviceId, "connection_lost");
       });
 
     const getDaemon = (deviceId: string): Effect.Effect<TunnelSocket | undefined> =>

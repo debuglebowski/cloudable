@@ -13,7 +13,7 @@
 // pre-attest helper).
 // ---------------------------------------------------------------------------
 import { config } from "./config";
-import { ApiError } from "./http-client";
+import { ApiError, fetchWithTimeout } from "./http-client";
 import type { SessionTokenPublicKeyResponse } from "./wire-types";
 
 /** Refreshed at most this often on a healthy path — the key changes only on a deliberate
@@ -44,7 +44,7 @@ export function clearCachedSessionTokenPublicKey(): void {
 async function fetchSessionTokenPublicKey(
   bearerToken: string,
 ): Promise<SessionTokenPublicKeyResponse> {
-  const res = await fetch(`${config.controlPlaneUrl}/api/v1/tunnel/session-token-key`, {
+  const res = await fetchWithTimeout(`${config.controlPlaneUrl}/api/v1/tunnel/session-token-key`, {
     headers: { authorization: `Bearer ${bearerToken}` },
   });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => undefined));

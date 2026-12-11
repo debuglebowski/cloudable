@@ -18,13 +18,34 @@
 // the reverse tunnel this daemon is meant to open, so no session could ever attach
 // to a device running it.
 import { AttestationRejectedError, attest, clearCachedSession } from "./attestation";
+import { DEFAULT_BACKOFF, fullJitterBackoffMs } from "./backoff";
 import { config } from "./config";
 import { runConnectionLoop, tunnelConnectUrl } from "./connection";
+import { TunnelHealth, startWatchdog } from "./health";
 import { createDefaultSessionManagerDeps, createSessionManager } from "./session-manager";
 
 console.log(`cloudable-tunnel-daemon starting, control plane: ${config.controlPlaneUrl}`);
 
-attest()
+/**
+ * The first attest, retried with backoff on a transient failure. It used to exit on any
+ * failure and leave the retry to systemd, five seconds later, every five seconds: through a
+ * control plane outage that is every device hammering it in step. A refused credential still
+ * exits, below: retrying the same credential cannot help.
+ */
+async function firstAttest(): ReturnType<typeof attest> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await attest();
+    } catch (error) {
+      if (error instanceof AttestationRejectedError) throw error;
+      const delay = fullJitterBackoffMs(attempt, DEFAULT_BACKOFF);
+      console.error(`attest failed: ${String(error)}; retrying in ${Math.round(delay)}ms`);
+      await Bun.sleep(delay);
+    }
+  }
+}
+
+firstAttest()
   .then((session) => {
     console.log(`attested as device ${session.deviceId} (org ${session.orgId})`);
 
@@ -52,9 +73,13 @@ attest()
     // `.then` exists only so a genuinely unexpected rejection (there is currently no
     // `signal` passed here to ever trigger the "aborted" rejection path) still reaches the
     // same `.catch` below instead of becoming an unhandled rejection.
+    const health = new TunnelHealth(config.statusPath);
+    startWatchdog(health, { onExpired: () => process.exit(1) });
+
     return runConnectionLoop({
       wsUrl: tunnelConnectUrl(config.controlPlaneUrl),
       sessionManager,
+      health,
     });
   })
   .catch((error) => {

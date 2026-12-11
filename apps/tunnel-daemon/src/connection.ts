@@ -16,6 +16,7 @@ import type { TunnelFrame } from "@cloudable/contracts";
 import { attest } from "./attestation";
 import { DEFAULT_BACKOFF, fullJitterBackoffMs } from "./backoff";
 import { config } from "./config";
+import type { TunnelHealth } from "./health";
 import type { SessionManager } from "./session-manager";
 
 /** A connection that stayed open at least this long resets the reconnect backoff to zero —
@@ -26,6 +27,34 @@ import type { SessionManager } from "./session-manager";
 const MIN_STABLE_CONNECTION_MS = 5_000;
 
 type CreateWebSocket = (url: string, options: { headers: Record<string, string> }) => WebSocket;
+
+/**
+ * Every step of a connection attempt is bounded, so the loop always gets back to reconnecting.
+ *
+ * Before these existed a connection could wait forever. On golden-comet the control plane
+ * dropped the daemon's socket and the close never reached the device: the daemon waited 31
+ * hours for an `onclose` that never came, logging nothing, while every terminal session to
+ * that device failed. Nothing the daemon did would have noticed, because an idle daemon
+ * sends nothing. It now pings, and gives up on a connection that stops answering.
+ */
+export interface ConnectionTimeouts {
+  /** The whole of `attest()`, on top of its own request timeout. */
+  readonly attestMs: number;
+  /** From creating the websocket to its `open` event: TCP, TLS and the upgrade. */
+  readonly openMs: number;
+  /** How often the daemon pings the control plane once connected. A WebSocket protocol
+   * ping, which every Bun server answers by itself: no new frame kind on the wire. */
+  readonly heartbeatIntervalMs: number;
+  /** No frame, ping or pong from the control plane for this long: the connection is dead. */
+  readonly heartbeatTimeoutMs: number;
+}
+
+export const DEFAULT_TIMEOUTS: ConnectionTimeouts = {
+  attestMs: 60_000,
+  openMs: 30_000,
+  heartbeatIntervalMs: 30_000,
+  heartbeatTimeoutMs: 90_000,
+};
 
 export interface ConnectionDeps {
   /** e.g. `ws://localhost:4780/api/v1/tunnel/connect` — the caller builds this from
@@ -40,6 +69,10 @@ export interface ConnectionDeps {
   /** Defaults to a real `setTimeout`-based sleep — injectable so tests don't have to wait
    * through real backoff delays. */
   sleep?: (ms: number) => Promise<void>;
+  /** Short ones in tests. */
+  timeouts?: Partial<ConnectionTimeouts>;
+  /** Told about every connect and disconnect. Optional for tests. */
+  health?: TunnelHealth;
 }
 
 const isTunnelFrame = (value: unknown): value is TunnelFrame =>
@@ -136,11 +169,20 @@ async function handleInboundFrame(
   }
 }
 
-type ConnectionCloseReason = "closed" | "error";
+type ConnectionCloseReason = "closed" | "error" | "open_timeout" | "heartbeat_timeout";
+
+/** Rejects after `ms`. The underlying work is not cancelled; its late result is ignored. */
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 /**
- * One connection attempt: opens the websocket, dispatches inbound frames until it closes
- * or errors, then resolves (never rejects) with why.
+ * One connection attempt: opens the websocket, dispatches inbound frames until it closes,
+ * errors or goes quiet, then resolves (never rejects) with why.
  *
  * `signal` matters here specifically because a live connection has no other natural end —
  * unlike `apps/agent`'s poll/report loop (each cycle is one short-lived `fetch` that always
@@ -150,6 +192,11 @@ type ConnectionCloseReason = "closed" | "error";
  * for as long as a connection stays up — confirmed the hard way running this live against a
  * real control plane during development, where an aborted loop kept the process alive
  * indefinitely until the connection was killed some other way.
+ *
+ * The timeouts settle it without the remote end's help. A socket that never opens, or opens
+ * and then hears nothing (not even a pong to its own pings), is torn down here and the
+ * attempt resolves at once: waiting for `onclose` on a dead TCP connection is exactly the
+ * wait that never ends.
  */
 function runOneConnection(
   deps: {
@@ -157,19 +204,41 @@ function runOneConnection(
     bearerToken: string;
     sessionManager: SessionManager;
     createWebSocket: CreateWebSocket;
+    timeouts: ConnectionTimeouts;
+    health?: TunnelHealth | undefined;
   },
   signal?: AbortSignal,
 ): Promise<ConnectionCloseReason> {
   return new Promise((resolve) => {
+    const { timeouts } = deps;
     const ws = deps.createWebSocket(deps.wsUrl, {
       headers: { authorization: `Bearer ${deps.bearerToken}` },
     });
 
     let settled = false;
+    let lastHeardAt = Date.now();
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+    const teardown = () => {
+      // `terminate` drops the TCP connection without a close handshake, which a dead peer
+      // would never complete. Not on every WebSocket (nor on the tests' fakes).
+      try {
+        const terminate = (ws as { terminate?: () => void }).terminate;
+        if (typeof terminate === "function") terminate.call(ws);
+        else ws.close();
+      } catch {
+        // Already closing/closed.
+      }
+    };
+
     const finish = (reason: ConnectionCloseReason) => {
       if (settled) return;
       settled = true;
+      clearTimeout(openTimer);
+      clearInterval(heartbeat);
       signal?.removeEventListener("abort", onAbort);
+      deps.health?.markDisconnected(reason);
+      if (reason === "open_timeout" || reason === "heartbeat_timeout") teardown();
       resolve(reason);
     };
 
@@ -183,6 +252,41 @@ function runOneConnection(
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort);
 
+    const openTimer = setTimeout(() => {
+      console.error(`tunnel websocket did not open within ${timeouts.openMs}ms`);
+      finish("open_timeout");
+    }, timeouts.openMs);
+
+    const heard = () => {
+      lastHeardAt = Date.now();
+    };
+
+    ws.onopen = () => {
+      if (settled) return;
+      clearTimeout(openTimer);
+      heard();
+      deps.health?.markConnected(deps.wsUrl);
+      heartbeat = setInterval(() => {
+        const quietMs = Date.now() - lastHeardAt;
+        if (quietMs >= timeouts.heartbeatTimeoutMs) {
+          console.error(
+            `no frame or pong from the control plane in ${quietMs}ms; dropping the connection`,
+          );
+          finish("heartbeat_timeout");
+          return;
+        }
+        try {
+          (ws as { ping?: () => void }).ping?.();
+        } catch {
+          // Closing; the close handler settles this.
+        }
+      }, timeouts.heartbeatIntervalMs);
+    };
+    // Bun's client emits both: `pong` answers our ping, `ping` is the server's own heartbeat
+    // (Bun's server sends one when a socket idles). Either proves the path is alive.
+    ws.addEventListener?.("pong", heard);
+    ws.addEventListener?.("ping", heard);
+
     const send = (frame: TunnelFrame): void => {
       try {
         ws.send(JSON.stringify(frame));
@@ -193,6 +297,7 @@ function runOneConnection(
     };
 
     ws.onmessage = (event) => {
+      heard();
       // NOTHING ARRIVING ON THIS SOCKET MAY KILL THE DAEMON.
       //
       // `handleInboundFrame` is async and nobody awaits it, so any rejection it produces is
@@ -225,6 +330,7 @@ export async function runConnectionLoop(
   const createWebSocket: CreateWebSocket =
     deps.createWebSocket ?? ((url, wsOptions) => new WebSocket(url, wsOptions));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const timeouts: ConnectionTimeouts = { ...DEFAULT_TIMEOUTS, ...deps.timeouts };
 
   let attempt = 0;
 
@@ -235,18 +341,21 @@ export async function runConnectionLoop(
 
     const startedAt = Date.now();
     try {
-      const session = await attestFn();
+      const session = await withTimeout(attestFn(), timeouts.attestMs, "attest");
       const reason = await runOneConnection(
         {
           wsUrl: deps.wsUrl,
           bearerToken: session.bearerToken,
           sessionManager: deps.sessionManager,
           createWebSocket,
+          timeouts,
+          health: deps.health,
         },
         options.signal,
       );
       console.log(`tunnel connection ended (${reason}) after ${Date.now() - startedAt}ms`);
     } catch (error) {
+      deps.health?.markDisconnected(String(error));
       console.error(`tunnel connection attempt failed: ${String(error)}`);
     }
 

@@ -27,6 +27,8 @@ export interface AcquireManagedIdentityCredentialOptions {
   resource?: string;
   /** Identify a specific user-assigned identity; omit for the VM's system-assigned identity. */
   identityQuery?: Partial<Record<"object_id" | "client_id" | "msi_res_id", string>>;
+  /** Gives up after this long. IMDS answers in milliseconds; a hang must not stall the daemon. */
+  timeoutMs?: number;
 }
 
 /**
@@ -46,7 +48,10 @@ export async function acquireManagedIdentityCredential(
     if (value) url.searchParams.set(key, value);
   }
 
-  const res = await fetch(url, { headers: { Metadata: "true" } });
+  const res = await fetch(url, {
+    headers: { Metadata: "true" },
+    signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+  });
   if (!res.ok) {
     // Deliberately does not include the response body: IMDS error bodies
     // can echo back request details, and this error may end up logged.

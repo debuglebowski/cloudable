@@ -190,7 +190,7 @@ export const TunnelConnectRouteLive = HttpApiBuilder.Router.use((router) =>
             // `deregisterDaemon` doc comment).
             Effect.ensuring(
               Effect.logInfo(`tunnel daemon disconnected: device ${deviceId}`).pipe(
-                Effect.zipRight(registry.deregisterDaemon(deviceId)),
+                Effect.zipRight(registry.deregisterDaemon(deviceId, tunnelSocket)),
               ),
             ),
             Effect.catchAll(() => Effect.void),

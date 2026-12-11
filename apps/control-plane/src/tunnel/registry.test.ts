@@ -151,12 +151,48 @@ describe("TunnelRegistry", () => {
         const registry = yield* TunnelRegistry;
         yield* registry.registerDaemon("device-1", daemon.socket);
         yield* registry.registerRelay("session-1", "device-1", browser.socket);
-        yield* registry.deregisterDaemon("device-1");
+        yield* registry.deregisterDaemon("device-1", daemon.socket);
       }),
     );
 
     expect(browser.isClosed()).toBe(true);
     expect(browser.sent).toEqual([
+      { kind: "close", sessionId: "session-1", reason: "connection_lost" },
+    ]);
+  });
+
+  // A daemon whose heartbeat gave up reconnects before the server's own idle timeout closes
+  // the dead socket. That late close must not take the new connection out of the registry.
+  test("a stale socket's late deregister leaves the newer connection registered", async () => {
+    const stale = fakeSocket();
+    const fresh = fakeSocket();
+    const found = await run(
+      Effect.gen(function* () {
+        const registry = yield* TunnelRegistry;
+        yield* registry.registerDaemon("device-1", stale.socket);
+        yield* registry.registerDaemon("device-1", fresh.socket);
+        yield* registry.deregisterDaemon("device-1", stale.socket);
+        return yield* registry.getDaemon("device-1");
+      }),
+    );
+    expect(found).toBe(fresh.socket);
+    expect(fresh.isClosed()).toBe(false);
+  });
+
+  test("a replaced daemon's sessions end, and the new daemon is told to close them", async () => {
+    const stale = fakeSocket();
+    const fresh = fakeSocket();
+    const browser = fakeSocket();
+    await run(
+      Effect.gen(function* () {
+        const registry = yield* TunnelRegistry;
+        yield* registry.registerDaemon("device-1", stale.socket);
+        yield* registry.registerRelay("session-1", "device-1", browser.socket);
+        yield* registry.registerDaemon("device-1", fresh.socket);
+      }),
+    );
+    expect(browser.isClosed()).toBe(true);
+    expect(fresh.sent).toEqual([
       { kind: "close", sessionId: "session-1", reason: "connection_lost" },
     ]);
   });
