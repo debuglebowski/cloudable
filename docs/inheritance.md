@@ -517,9 +517,13 @@ updates and removes nothing there.
   `mac:com.apple.*` app counts as shipped with the Mac (`isMacBaselinePackage`). That covers what
   macOS installs (Safari) and what Apple sells or gives away (Xcode, Pages, Keynote). None of them
   is ever flagged. No other baseline is taken from a Mac's first report.
-- **Homebrew dependencies.** Homebrew records which formulae someone installed on purpose
-  (`brew list --installed-on-request`). The rest came in as a dependency and are judged through
-  their parent, like apt's. Every app and every cask counts as on purpose.
+- **Homebrew dependencies.** A formula counts as on purpose only when it was installed on
+  request and no other installed formula needs it (`brew leaves --installed-on-request`).
+  Homebrew's on-request flag alone is not enough: it is set on many libraries that came in for
+  something else (folly and the rest of watchman's). Every other formula is a dependency and is
+  judged through its parent, like apt's. Every app and every cask counts as on purpose.
+  Trade-off: a formula someone asked for that another formula also needs is judged through that
+  other one. Declare the other one and the first is covered.
 - **A cask and its app.** A cask that installs an app shows twice: `brew:google-chrome` and
   `mac:com.google.Chrome`. Declare one and make the other a part of it.
 - **Old agents.** A Mac agent from before inventory sends no inventory. Its Mac stays out of the

@@ -9,9 +9,14 @@
  * - Homebrew: `brew list --versions --formula` and `--cask`, named `brew:<name>`. Homebrew
  *   refuses to run as root, so the agent (root, under launchd) runs it as the owner of the
  *   `brew` program with `sudo -u`. Not installed: nothing reported, no error.
- * - On purpose or as a dependency: apps and casks count as installed on purpose. Formulae
- *   only when Homebrew installed them on request (`brew list --installed-on-request`), the
- *   way apt's `showmanual` does on Linux. When that cannot be read, every formula counts.
+ * - On purpose or as a dependency: apps and casks count as installed on purpose. A formula
+ *   only when it was installed on request and nothing else installed needs it
+ *   (`brew leaves --installed-on-request`). Homebrew's on-request flag alone is not enough:
+ *   it is set on many libraries that came in for something else. Every other formula is a
+ *   dependency, judged through what pulled it in, like apt's. Trade-off: a formula someone
+ *   asked for that another formula also needs is judged through that other one. Older
+ *   Homebrew without the flag: plain `brew leaves`. When neither answers, every formula
+ *   counts.
  *
  * Read at most once an hour (`MAC_INVENTORY_INTERVAL_MS`) and cached between reports.
  * Listing the apps is quick; Homebrew takes a few seconds.
@@ -78,11 +83,15 @@ export function parseBrewVersions(stdout: string): Map<string, string | undefine
   return out;
 }
 
-/** `brew list --installed-on-request`: one formula name per line. */
+/**
+ * `brew leaves`: one formula name per line. A formula from a tap other than Homebrew's own is
+ * printed with it (`azure/kubelogin/kubelogin`), and `brew list` prints the bare name, so the
+ * tap is dropped.
+ */
 export function parseBrewNames(stdout: string): string[] {
   return stdout
     .split("\n")
-    .map((line) => line.trim())
+    .map((line) => line.trim().split("/").at(-1) ?? "")
     .filter((name) => name.length > 0)
     .map((name) => `brew:${name}`)
     .filter(isValidDeclaredPackageName);
@@ -233,13 +242,15 @@ export function macInventoryReader(
     const caskVersions = succeeded(casks) ? parseBrewVersions(casks.stdout) : new Map();
     let onRequest: string[] | null = null;
     if (formulaVersions.size > 0) {
-      const listed = await brew(["list", "--installed-on-request", "--formula"]);
-      if (succeeded(listed)) {
-        onRequest = parseBrewNames(listed.stdout);
+      // On request and needed by nothing else. `brew list --installed-on-request` is not used:
+      // Homebrew sets that flag on many dependencies too.
+      const leaves = await brew(["leaves", "--installed-on-request"]);
+      if (succeeded(leaves)) {
+        onRequest = parseBrewNames(leaves.stdout);
       } else {
-        // Older Homebrew: its leaves still say which were asked for.
-        const leaves = await brew(["leaves", "--installed-on-request"]);
-        if (succeeded(leaves)) onRequest = parseBrewNames(leaves.stdout);
+        // Older Homebrew, without the flag: every leaf.
+        const allLeaves = await brew(["leaves"]);
+        if (succeeded(allLeaves)) onRequest = parseBrewNames(allLeaves.stdout);
       }
     }
     const onRequestSet = onRequest === null ? null : new Set(onRequest);

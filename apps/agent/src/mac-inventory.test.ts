@@ -25,8 +25,33 @@ const BREW_CASKS = `1password-cli 2.32.0
 visual-studio-code 1.95.3,ddc367ed
 docker 4.38.0,181591
 `;
-// `brew list --installed-on-request --formula`: oniguruma came in for jq, python for ansible.
+// `brew leaves --installed-on-request`: oniguruma came in for jq, python for ansible.
 const BREW_ON_REQUEST = "act\nansible\njq\nnode\n";
+
+// Captured on the same Mac, trimmed to watchman and a few others. `brew info --json=v2` says
+// every one of these but python-setuptools was installed on request, folly and the rest of
+// watchman's libraries included. Only the leaves were.
+const WATCHMAN_FORMULAE = `edencommon 2026.01.12.00
+fb303 2026.01.12.00
+fbthrift 2026.01.12.00
+fizz 2026.01.12.00
+folly 2026.01.12.00
+gh 2.100.0
+git 2.52.0_1
+glib 2.90.2 2.86.3
+kubelogin 0.2.17
+pixman 0.46.4
+python-setuptools 80.9.0_1
+wangle 2026.01.12.00
+watchman 2026.01.12.00
+`;
+// `brew list --installed-on-request --formula` on that Mac: the flag the agent no longer trusts.
+const WATCHMAN_LIST_ON_REQUEST =
+  "edencommon\nfb303\nfbthrift\nfizz\nfolly\ngh\ngit\nglib\nkubelogin\npixman\nwangle\nwatchman\n";
+// `brew leaves --installed-on-request`: a tap's formula keeps its tap.
+const WATCHMAN_LEAVES = "azure/kubelogin/kubelogin\ngh\ngit\nwatchman\n";
+// `brew leaves`: also python-setuptools, a dependency nothing needs any more.
+const WATCHMAN_ALL_LEAVES = "azure/kubelogin/kubelogin\ngh\ngit\npython-setuptools\nwatchman\n";
 
 /** An `Info.plist` as Xcode writes it, trimmed. */
 const CHROME_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
@@ -73,8 +98,10 @@ function fakeMac(options: {
     owner: number;
     formulae?: CommandResult | null;
     casks?: CommandResult | null;
-    onRequest?: CommandResult | null;
+    /** `brew list --installed-on-request --formula`. The agent must not use it. */
+    listOnRequest?: CommandResult | null;
     leaves?: CommandResult | null;
+    allLeaves?: CommandResult | null;
   };
   uid?: number;
 }) {
@@ -110,8 +137,9 @@ function fakeMac(options: {
         if (brewArgs === "list --versions --formula") return options.brew.formulae ?? null;
         if (brewArgs === "list --versions --cask") return options.brew.casks ?? null;
         if (brewArgs === "list --installed-on-request --formula")
-          return options.brew.onRequest ?? null;
+          return options.brew.listOnRequest ?? null;
         if (brewArgs === "leaves --installed-on-request") return options.brew.leaves ?? null;
+        if (brewArgs === "leaves") return options.brew.allLeaves ?? null;
       }
       return null;
     },
@@ -189,7 +217,7 @@ describe("Homebrew", () => {
         owner: 501,
         formulae: ok(BREW_FORMULAE),
         casks: ok(BREW_CASKS),
-        onRequest: ok(BREW_ON_REQUEST),
+        leaves: ok(BREW_ON_REQUEST),
       },
     });
     const inventory = (await read()) as MacInventory;
@@ -220,7 +248,7 @@ describe("Homebrew", () => {
     const { read, calls } = fakeMac({
       apps: {},
       uid: 501,
-      brew: { owner: 501, formulae: ok("jq 1.7.1\n"), casks: ok(""), onRequest: ok("jq\n") },
+      brew: { owner: 501, formulae: ok("jq 1.7.1\n"), casks: ok(""), leaves: ok("jq\n") },
     });
     expect((await read())?.manual).toEqual(["brew:jq"]);
     const brewCalls = calls.filter((c) => c.includes("/opt/homebrew/bin/brew"));
@@ -257,22 +285,47 @@ describe("Homebrew", () => {
     expect([...((await read())?.installed.keys() ?? [])]).toEqual(["brew:jq"]);
   });
 
-  test("older Homebrew: on-request read from leaves", async () => {
+  test("a dependency flagged on request but not a leaf is not counted on its own", async () => {
+    const { read, calls } = fakeMac({
+      apps: {},
+      brew: {
+        owner: 501,
+        formulae: ok(WATCHMAN_FORMULAE),
+        casks: ok(""),
+        listOnRequest: ok(WATCHMAN_LIST_ON_REQUEST),
+        leaves: ok(WATCHMAN_LEAVES),
+      },
+    });
+    const inventory = (await read()) as MacInventory;
+    // folly, fizz, glib and the rest are installed, and judged through watchman.
+    expect(inventory.installed.size).toBe(13);
+    expect(inventory.installed.get("brew:folly")).toBe("2026.01.12.00");
+    expect(inventory.manual).toEqual(["brew:gh", "brew:git", "brew:kubelogin", "brew:watchman"]);
+    expect(calls.some((c) => c.join(" ").includes("list --installed-on-request"))).toBe(false);
+  });
+
+  test("older Homebrew without the flag: every leaf", async () => {
     const { read } = fakeMac({
       apps: {},
       brew: {
         owner: 501,
-        formulae: ok(BREW_FORMULAE),
+        formulae: ok(WATCHMAN_FORMULAE),
         casks: ok(""),
-        onRequest: {
+        leaves: {
           stdout: "",
           stderr: "Error: invalid option: --installed-on-request",
           exitCode: 1,
         },
-        leaves: ok("act\njq\n"),
+        allLeaves: ok(WATCHMAN_ALL_LEAVES),
       },
     });
-    expect((await read())?.manual).toEqual(["brew:act", "brew:jq"]);
+    expect((await read())?.manual).toEqual([
+      "brew:gh",
+      "brew:git",
+      "brew:kubelogin",
+      "brew:python-setuptools",
+      "brew:watchman",
+    ]);
   });
 
   test("when nothing says what was asked for, every formula counts", async () => {
@@ -311,6 +364,13 @@ describe("parsers", () => {
       "brew:ansible",
       "brew:jq",
       "brew:node",
+    ]);
+    // The tap is dropped: `brew list` names it `kubelogin`.
+    expect(parseBrewNames(WATCHMAN_LEAVES)).toEqual([
+      "brew:kubelogin",
+      "brew:gh",
+      "brew:git",
+      "brew:watchman",
     ]);
   });
 
