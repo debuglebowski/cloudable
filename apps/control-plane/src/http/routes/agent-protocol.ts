@@ -78,6 +78,10 @@ const DesiredState = Schema.Struct({
         // Added for the Mac agent. Optional: an image may be built without it.
         "darwin-arm64": Schema.optional(ReleaseArtifact),
       }),
+      // The tunnel daemon from the same build. Older agents ignore it.
+      tunnelDaemon: Schema.optional(
+        Schema.Struct({ "linux-x64": ReleaseArtifact, "linux-arm64": ReleaseArtifact }),
+      ),
     }),
   ),
   version: Schema.String,
@@ -151,6 +155,8 @@ const UpdateObservation = Schema.Struct({
   newVersion: Schema.String.pipe(Schema.maxLength(64)),
   status: Schema.Literal("attempted", "succeeded", "failed", "rolled_back"),
   detail: Schema.optional(Schema.String.pipe(Schema.maxLength(512))),
+  // Absent from older agents: the agent itself.
+  component: Schema.optional(Schema.Literal("agent", "tunnel_daemon")),
 });
 // Device posture (decision D9). Every fact is optional and nullable: null is "the agent could
 // not read it", and a field a later agent leaves out reads the same. Keys this schema does not

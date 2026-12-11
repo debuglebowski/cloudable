@@ -22,6 +22,12 @@ fi
 # still be this container's PID 1. Reads the same CONTROL_PLANE_URL/
 # MACHINE_TOKEN/ATTESTATION_METHOD env vars already set for the agent — it
 # needs no others.
-/usr/local/bin/cloudable-tunnel-daemon &
+#
+# In a loop, standing in for systemd's Restart=always: the daemon exits on purpose when it has
+# not been connected for 15 minutes (its watchdog), and expects to be started again.
+while true; do
+  /usr/local/bin/cloudable-tunnel-daemon
+  sleep 5
+done &
 
 exec /usr/local/bin/cloudable-agent

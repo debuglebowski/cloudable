@@ -565,7 +565,7 @@ what the cloud provider independently reports — out of scope for this
 unit, but the reason report bodies are treated as claims to verify (e.g.
 against the `devices` row) rather than facts to trust outright.
 
-## Tunnel daemon (build in progress, `apps/tunnel-daemon`)
+## Tunnel daemon (`apps/tunnel-daemon`)
 
 The second agent. A genuinely separate app from `apps/agent` (different
 trust level, different failure domain) — copy-and-adapt from
@@ -662,6 +662,40 @@ child that immediately failed on a missing env var.
 
 See `docs/access.md` for the web terminal / file session / SSH certificate model
 this daemon serves, including the wire frames and size limits.
+
+### Staying connected: timeouts, heartbeat, watchdog
+
+On golden-comet (December 2026) the control plane dropped the daemon's websocket and the
+close never reached the VM. The daemon waited 31 hours for a close that never came. It
+logged nothing, the agent on the same VM worked, and every terminal session to the device
+failed with "tunnel daemon not connected". An idle daemon sent nothing, so nothing on the
+device could notice. Now:
+
+- **Every network step has a timeout.** Every `fetch` (attest, IMDS, the session-token key):
+  30 seconds, body included. The whole attest: 60 seconds. Websocket open (TCP, TLS,
+  upgrade): 30 seconds. A step that runs out ends the attempt and the loop backs off and
+  dials again.
+- **Heartbeat.** Once connected the daemon sends a WebSocket protocol ping every 30
+  seconds. Any frame, ping or pong from the control plane counts as alive. Nothing for 90
+  seconds: the daemon drops the connection (without a close handshake, which a dead peer
+  never completes) and reconnects. The control plane side needs no code: Bun's server
+  answers pings by itself, and pings an idle socket and closes it when nothing answers
+  (Bun's default websocket `idleTimeout`, 120 seconds), which deregisters the daemon. No
+  new frame kind, so daemons on devices today and this control plane keep working with
+  each other in both directions.
+- **Registry.** The daemon gives up (90 s) before the server does (120 s), so it often
+  reconnects while the server still holds the dead socket. The new connection replaces the
+  old one, and the old one's late close no longer removes the new one from the registry.
+  Sessions on the replaced socket end.
+- **Logs.** `tunnel connected to <url>` on every connect, the reason on every disconnect
+  (`closed`, `error`, `open_timeout`, `heartbeat_timeout`).
+- **Status file.** `/run/cloudable-tunnel-daemon.json`: pid, start time, connected, since.
+  The agent reads it to confirm a daemon it replaced came back (next section).
+- **Watchdog.** Not connected for 15 minutes (longer than the 10-minute backoff cap): the
+  daemon logs `TUNNEL DAEMON NOT CONNECTED` and exits 1, and systemd (`Restart=always`,
+  `RestartSec=5`) starts a fresh one. A transient failure of the first attest after start
+  is retried in-process with backoff instead of exiting, so a control plane outage does not
+  become every daemon restarting every five seconds. A refused credential still exits.
 
 ## macOS
 
@@ -823,8 +857,9 @@ executable to `<binary>.previous`, atomically renames the stage over the executa
 starts a new worker. A stage that cannot be signed is removed and the update recorded as failed. It confirms startup
 only after the new version completes an authenticated poll/report cycle. The
 supervisor stays running during replacement; systemd need not be restarted.
-Neither tunnel daemon nor identity, service environment, configuration, scanner
-installation, database/cache or scan-state files are replaced.
+Identity, service environment, configuration, scanner installation, database/cache and
+scan-state files are never replaced. The tunnel daemon is, afterwards, by the new agent (next
+section).
 
 A candidate that exits or cannot report within three minutes is stopped and the
 previous executable is restored with an atomic rename. A supervisor interrupted
@@ -856,6 +891,39 @@ report retries idempotent. Observations survive restart and remain queued until
 an acknowledged report; a success observation follows the confirming check-in.
 Device statements remain claims from the authenticated agent, like other
 observed state, rather than independently verified execution evidence.
+
+### The tunnel daemon is updated with the agent
+
+The manifest also lists the tunnel daemon of the same build, under `tunnelDaemon`
+(`linux-x64`, `linux-arm64`, file and SHA-256; the release identity covers them). The
+poll's `agentRelease` carries it. Older agents ignore the key and update themselves as before.
+
+Once the agent runs the release's version itself, and only on Linux, it makes the daemon
+match (`apps/agent/src/tunnel-daemon-update.ts`). So on deploy day the old agent updates
+itself, and the new agent then brings its daemon. That is how a daemon fix reaches devices
+that were provisioned before it.
+
+- The daemon is the binary next to the agent (`/opt/cloudable/tunnel-daemon`), run by the
+  `cloudable-tunnel-daemon.service` unit. No unit (a local Docker device) or no binary:
+  nothing happens.
+- Already the release's build (by SHA-256): nothing, and no restart.
+- Otherwise: download to `<daemon>.download`, check the SHA-256 streamed and on disk, keep
+  the old one as `<daemon>.previous`, rename the new one over it, `systemctl restart` the unit.
+- Confirmed when the new daemon's status file says connected, from a process started after
+  the restart, within two minutes. Otherwise the old binary goes back and the unit restarts
+  again: rolled back. An agent restarted meanwhile finishes the check on its next start.
+- A checksum mismatch or a rollback blocks that release on the device. A failed download
+  retries after 30 minutes, three attempts in all.
+- Recorded as `device.agent_update` with `component: "tunnel_daemon"`: attempted,
+  succeeded, failed, rolled back. `oldVersion` is the first 12 hex of the old daemon's
+  SHA-256, `newVersion` the release version. Same queue, acknowledgement and idempotency as
+  the agent's own observations.
+
+Invariant 4 allows it: the daemon is one of Cloudable's own components.
+
+The agent compat check covers it end to end: a pre-rename agent and daemon in a container
+update to this commit's, and the new daemon connects and carries a terminal session
+(`systemctl` there is a stand-in, as the container has no systemd).
 
 ### Bootstrapping existing pre-updater devices
 

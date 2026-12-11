@@ -268,7 +268,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   "device.agent_update": {
     tier: 1,
     description:
-      "Agent release update attempted, confirmed by check-in, failed or rolled back. Includes old/new versions and bundled release identity.",
+      "Agent release update attempted, confirmed by check-in, failed or rolled back. Includes old/new versions and bundled release identity. With `component: tunnel_daemon`, the agent replaced the tunnel daemon of its own release: confirmed once the new daemon connected, rolled back if it did not.",
   },
   "device.scanner_installed": {
     tier: 1,

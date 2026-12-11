@@ -12,6 +12,12 @@ export const AGENT_TARGETS = ["linux-x64", "linux-arm64"] as const;
  */
 export const OPTIONAL_AGENT_TARGETS = ["darwin-arm64"] as const;
 type ArtifactTarget = (typeof AGENT_TARGETS)[number] | (typeof OPTIONAL_AGENT_TARGETS)[number];
+/**
+ * The tunnel daemon from the same build, under the manifest's `tunnelDaemon` key. Optional: a
+ * bundle built before the agent installed the daemon has none. Present but invalid fails
+ * closed, like an agent build. Agents that predate it never read it.
+ */
+export const TUNNEL_DAEMON_TARGETS = ["linux-x64", "linux-arm64"] as const;
 
 export function parseAgentManifest(
   raw: unknown,
@@ -29,9 +35,12 @@ export function parseAgentManifest(
   )
     return null;
   const listed = m.artifacts as Record<string, { file?: unknown; sha256?: unknown } | undefined>;
-  const artifact = (target: ArtifactTarget) => {
-    const a = listed[target];
-    const file = `cloudable-agent-${target}`;
+  const artifactIn = (
+    entries: Record<string, { file?: unknown; sha256?: unknown } | undefined>,
+    file: string,
+    target: string,
+  ) => {
+    const a = entries[target];
     if (
       !a ||
       a.file !== file ||
@@ -42,6 +51,8 @@ export function parseAgentManifest(
       return null;
     return { sha256: a.sha256, downloadPath: `/_internal/binaries/${file}` };
   };
+  const artifact = (target: ArtifactTarget) =>
+    artifactIn(listed, `cloudable-agent-${target}`, target);
   const linuxX64 = artifact("linux-x64");
   const linuxArm64 = artifact("linux-arm64");
   if (!linuxX64 || !linuxArm64) return null;
@@ -49,6 +60,16 @@ export function parseAgentManifest(
   if (listed["darwin-arm64"] !== undefined) {
     darwinArm64 = artifact("darwin-arm64");
     if (!darwinArm64) return null;
+  }
+  let tunnelDaemon: AgentRelease["tunnelDaemon"];
+  if (m.tunnelDaemon !== undefined) {
+    if (!m.tunnelDaemon || typeof m.tunnelDaemon !== "object") return null;
+    const daemons = m.tunnelDaemon as Record<string, { file?: unknown; sha256?: unknown }>;
+    const [x64, arm64] = TUNNEL_DAEMON_TARGETS.map((target) =>
+      artifactIn(daemons, `cloudable-tunnel-daemon-${target}`, target),
+    );
+    if (!x64 || !arm64) return null;
+    tunnelDaemon = { "linux-x64": x64, "linux-arm64": arm64 };
   }
   return {
     releaseId: m.releaseId,
@@ -58,6 +79,7 @@ export function parseAgentManifest(
       "linux-arm64": linuxArm64,
       ...(darwinArm64 ? { "darwin-arm64": darwinArm64 } : {}),
     },
+    ...(tunnelDaemon ? { tunnelDaemon } : {}),
   };
 }
 let cached: { dir: string; release: AgentRelease | null } | undefined;

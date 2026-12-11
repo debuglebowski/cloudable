@@ -43,6 +43,7 @@ export function nixSnapshotFrom(
 import { listOpenPorts } from "./open-ports";
 import { type AgentPlatform, agentPlatformFor } from "./platform";
 import { type CachedPosture, cachedPosture, postureCollectorFor } from "./posture/collector";
+import { TunnelDaemonUpdater, findTunnelDaemon } from "./tunnel-daemon-update";
 import { readAllVolumeUsage } from "./volume-usage";
 import {
   type ScanManager,
@@ -177,6 +178,8 @@ export async function runAgentLoop(
     /** Replaced by tests. The real one downloads from the control plane and runs the scanner. */
     scanManager?: ScanManager;
     updater?: AgentUpdater;
+    /** Replaced by tests. Null: never touch the tunnel daemon. */
+    daemonUpdater?: TunnelDaemonUpdater | null;
     /**
      * Security posture, read at most every few minutes; pending updates every few hours, in the
      * background. Replaced by tests, so a loop test never runs the OS's real commands.
@@ -200,6 +203,17 @@ export async function runAgentLoop(
   const updater =
     options.updater ??
     (process.argv.includes("--agent-worker") ? new AgentUpdater(process.execPath) : undefined);
+  // The tunnel daemon of this agent's release, installed by this agent once it runs that
+  // release (`tunnel-daemon-update.ts`). Only under the supervisor, like the agent's own
+  // update, and only where there is a daemon: Linux, with the binary next to the agent.
+  const daemonPath =
+    updater && platform.tunnelSignal ? findTunnelDaemon(process.execPath) : undefined;
+  const daemonUpdater =
+    options.daemonUpdater !== undefined
+      ? options.daemonUpdater
+      : daemonPath
+        ? new TunnelDaemonUpdater({ daemonPath })
+        : null;
   let agentRelease: AgentRelease | undefined;
   let attempt = 0;
   let lastEtag: string | null = null;
@@ -370,7 +384,17 @@ export async function runAgentLoop(
         // Synchronous file reads. Absent where there is no apt.
         const aptSources = aptPresent ? readAptSources() : undefined;
         const aptRepositoryIds = aptPresent ? readAptRepositoryIds() : undefined;
-        const agentUpdate = updater?.report(AGENT_VERSION);
+        const ownUpdate = updater?.report(AGENT_VERSION);
+        const daemonObservations = daemonUpdater?.observations() ?? [];
+        // One list for both: the control plane records each as `device.agent_update`, the
+        // daemon's with `component: "tunnel_daemon"`.
+        const agentUpdate =
+          ownUpdate && daemonObservations.length > 0
+            ? {
+                ...ownUpdate,
+                observations: [...ownUpdate.observations, ...daemonObservations].slice(0, 16),
+              }
+            : ownUpdate;
         await reportObservedState(session.bearerToken, {
           ...(agentUpdate ? { agentUpdate } : {}),
           agentVersion: AGENT_VERSION,
@@ -414,7 +438,9 @@ export async function runAgentLoop(
         // Reached only when the report went through. A failed report throws above.
         if (vulnerabilityScan) scanManager.acknowledge(vulnerabilityScan.scanId);
 
-        updater?.acknowledge(agentUpdate?.observations.map((o) => o.id) ?? [], AGENT_VERSION);
+        const reportedIds = agentUpdate?.observations.map((o) => o.id) ?? [];
+        updater?.acknowledge(reportedIds, AGENT_VERSION);
+        daemonUpdater?.acknowledge(reportedIds);
         if (
           updater &&
           (await updater.prepare(
@@ -425,6 +451,9 @@ export async function runAgentLoop(
           ))
         )
           process.exit(UPDATE_EXIT);
+        // In the background: confirming the new daemon takes up to two minutes, and reports
+        // go on meanwhile. Does nothing unless this agent already runs the release.
+        daemonUpdater?.kick(agentRelease, AGENT_VERSION, httpDownloader(config.controlPlaneUrl));
 
         attempt = 0;
         await waker.wait(POLL_INTERVAL_MS);

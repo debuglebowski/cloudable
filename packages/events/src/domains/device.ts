@@ -20,6 +20,12 @@ export type DeviceEvent =
         installedVersion: string;
         desiredVersion: string | null;
         detail: string | null;
+        /**
+         * Present, as `tunnel_daemon`, when the agent replaced the tunnel daemon of its own
+         * release. Absent: the agent updated itself. `oldVersion` is then the first 12 hex of
+         * the old daemon's SHA-256, `newVersion` the release version.
+         */
+        component?: "tunnel_daemon";
       };
     })
   | (EventEnvelope & {

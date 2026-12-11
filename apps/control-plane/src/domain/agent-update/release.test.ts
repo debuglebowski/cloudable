@@ -69,3 +69,42 @@ test("the Mac build is optional, and served from its own fixed path when present
   ).toBeNull();
   expect(parseAgentManifest(withMac, (file) => file !== "cloudable-agent-darwin-arm64")).toBeNull();
 });
+test("the tunnel daemon builds are optional, and served from their own fixed paths", () => {
+  expect(parseAgentManifest(manifest, () => true)?.tunnelDaemon).toBeUndefined();
+  const tunnelDaemon = {
+    "linux-x64": { file: "cloudable-tunnel-daemon-linux-x64", sha256: "d".repeat(64) },
+    "linux-arm64": { file: "cloudable-tunnel-daemon-linux-arm64", sha256: "e".repeat(64) },
+  };
+  expect(parseAgentManifest({ ...manifest, tunnelDaemon }, () => true)?.tunnelDaemon).toEqual({
+    "linux-x64": {
+      sha256: "d".repeat(64),
+      downloadPath: "/_internal/binaries/cloudable-tunnel-daemon-linux-x64",
+    },
+    "linux-arm64": {
+      sha256: "e".repeat(64),
+      downloadPath: "/_internal/binaries/cloudable-tunnel-daemon-linux-arm64",
+    },
+  });
+  // Listed but broken, half there, or its file missing: fail closed.
+  expect(
+    parseAgentManifest(
+      { ...manifest, tunnelDaemon: { "linux-x64": tunnelDaemon["linux-x64"] } },
+      () => true,
+    ),
+  ).toBeNull();
+  expect(
+    parseAgentManifest(
+      {
+        ...manifest,
+        tunnelDaemon: {
+          ...tunnelDaemon,
+          "linux-x64": { file: "../agent", sha256: "d".repeat(64) },
+        },
+      },
+      () => true,
+    ),
+  ).toBeNull();
+  expect(
+    parseAgentManifest({ ...manifest, tunnelDaemon }, (file) => !file.includes("tunnel-daemon")),
+  ).toBeNull();
+});

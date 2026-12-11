@@ -361,6 +361,10 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
             installedVersion: payload.agentVersion,
             desiredVersion: payload.agentUpdate?.desiredVersion ?? null,
             detail: observation.detail ?? null,
+            // Only the daemon's carry it, so the agent's own events read as they always did.
+            ...(observation.component === "tunnel_daemon"
+              ? { component: "tunnel_daemon" as const }
+              : {}),
           });
           const occurredAt = new Date(observation.observedAt);
           const hash = crypto

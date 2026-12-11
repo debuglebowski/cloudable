@@ -316,6 +316,9 @@ function summarize(row: RawEventRow): string {
     case "device.vulnerability_scan_failed":
       return `Vulnerability scan failed: ${event.payload.reason}.`;
     case "device.agent_update":
+      if (event.payload.component === "tunnel_daemon") {
+        return `Tunnel daemon update ${event.payload.status}: ${event.payload.oldVersion} → ${event.payload.newVersion} (release ${event.payload.releaseId}).${event.payload.detail ? ` ${event.payload.detail}` : ""}`;
+      }
       return `Agent update ${event.payload.status}: ${event.payload.oldVersion} → ${event.payload.newVersion} (release ${event.payload.releaseId}).${event.payload.detail ? ` ${event.payload.detail}` : ""}`;
     case "device.scanner_installed": {
       const from = event.payload.previousVersion

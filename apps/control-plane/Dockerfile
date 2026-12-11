@@ -94,9 +94,9 @@ RUN GIT_COMMIT=$GIT_COMMIT bun run --cwd packages/contracts build \
  && bun run --cwd apps/agent build \
  && bun run --cwd apps/agent build:arm64 \
  && bun run --cwd apps/agent build:darwin-arm64 \
- && bun apps/agent/scripts-manifest.ts \
  && bun run --cwd apps/tunnel-daemon build \
  && bun run --cwd apps/tunnel-daemon build:arm64 \
+ && bun apps/agent/scripts-manifest.ts \
  && bun run --cwd apps/console build
 
 # Re-resolve node_modules for production only, so devDependencies
