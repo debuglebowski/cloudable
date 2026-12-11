@@ -206,6 +206,23 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
       },
       {
+        name: "scan",
+        summary: "Ask a cloud device to run its vulnerability scan now",
+        args: "<device>",
+        options: [
+          {
+            flag: "--wait",
+            description:
+              "Wait until the scan is reported, then show the results (up to 30 minutes)",
+          },
+        ],
+        notes: [
+          "The owner or an admin. Scanning must be on for the org, and the device running. The request is recorded.",
+          "The device starts the scan on its next check-in. Asking again while one is pending changes nothing. The scheduled scan still runs as planned.",
+          "A request no scan answers within 24 hours expires. An older agent does not scan on request.",
+        ],
+      },
+      {
         name: "packages",
         summary: "The device layer of the package manifest",
         subcommands: [

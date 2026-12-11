@@ -320,6 +320,8 @@ function summarize(row: RawEventRow): string {
         return `Tunnel daemon update ${event.payload.status}: ${event.payload.oldVersion} → ${event.payload.newVersion} (release ${event.payload.releaseId}).${event.payload.detail ? ` ${event.payload.detail}` : ""}`;
       }
       return `Agent update ${event.payload.status}: ${event.payload.oldVersion} → ${event.payload.newVersion} (release ${event.payload.releaseId}).${event.payload.detail ? ` ${event.payload.detail}` : ""}`;
+    case "device.scan_requested":
+      return "A vulnerability scan of this device was asked for now, outside the org's schedule.";
     case "device.scanner_installed": {
       const from = event.payload.previousVersion
         ? ` (replacing ${event.payload.previousVersion})`
@@ -496,6 +498,7 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "device.package_action_failed":
     case "device.vulnerability_scan_completed":
     case "device.vulnerability_scan_failed":
+    case "device.scan_requested":
     case "device.scanner_installed":
     case "agent.attested":
     case "agent.attestation_failed":

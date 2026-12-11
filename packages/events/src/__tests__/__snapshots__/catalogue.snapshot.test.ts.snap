@@ -51,6 +51,7 @@ exports[`event type catalogue is append-only 1`] = `
   "device.reported_lost",
   "device.resize_failed",
   "device.resized",
+  "device.scan_requested",
   "device.scanner_installed",
   "device.setting_changed",
   "device.start_failed",

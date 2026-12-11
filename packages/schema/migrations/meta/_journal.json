@@ -302,6 +302,13 @@
       "when": 1796722511300,
       "tag": "0042_physical_serial_nullable",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797015939729,
+      "tag": "0043_device_scan_request",
+      "breakpoints": true
     }
   ]
 }

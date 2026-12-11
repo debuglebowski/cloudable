@@ -144,6 +144,16 @@ export const devices = pgTable("devices", {
    */
   scanTools: jsonb("scan_tools").$type<Array<{ name: string; version: string }>>(),
   /**
+   * The latest "scan now" request no scan has answered yet: its id, when it was made and by
+   * whom. All null when there is none. Set by `POST /api/v1/devices/:id/scan` (recorded as
+   * `device.scan_requested`), cleared when a scan report names the id. Past
+   * `SCAN_REQUEST_EXPIRY_HOURS` it reads as expired and is left as it is until the next request
+   * replaces it. See `docs/vulnerability-scanning.md`, "Scan now".
+   */
+  scanRequestId: text("scan_request_id"),
+  scanRequestedAt: timestamp("scan_requested_at", { withTimezone: true }),
+  scanRequestedBy: uuid("scan_requested_by").references(() => people.id),
+  /**
    * The apt sources the agent last found on the device (`AptSourceReport[]`), and which of
    * the org's approved repositories it has in place (ids). Raw report, kept so a change can
    * be told apart from a repeat.

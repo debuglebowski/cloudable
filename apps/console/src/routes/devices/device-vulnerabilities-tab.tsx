@@ -4,12 +4,13 @@ import type {
   VulnerabilityFindingView,
 } from "@cloudable/contracts";
 import { Link } from "@tanstack/react-router";
-import { ShieldCheck, ShieldOff } from "lucide-react";
+import { ScanSearch, ShieldCheck, ShieldOff } from "lucide-react";
 
-import { useDeviceVulnerabilities } from "@/api/vulnerability-scan";
+import { useDeviceVulnerabilities, useRequestScan } from "@/api/vulnerability-scan";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { PageLoader } from "@/components/page-loader";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -32,6 +33,8 @@ import {
   formatDate,
   formatDateTime,
   formatOpenDays,
+  scanNowBlocker,
+  scanRequestNotice,
   splitFindings,
   totalCount,
   versionChange,
@@ -178,13 +181,50 @@ function DisabledState() {
 }
 
 /**
+ * "Scan now": asks the device to run its scan outside the org's schedule. Disabled, with the reason
+ * as its title, when it would be refused. The request is recorded by the control plane.
+ */
+function ScanNowButton({ deviceId, blocker }: { deviceId: string; blocker: string | null }) {
+  const requestScan = useRequestScan(deviceId);
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="ml-auto"
+      disabled={blocker !== null || requestScan.isPending}
+      title={
+        blocker ?? "Run this device's vulnerability scan now, instead of waiting for the scan day."
+      }
+      onClick={() => requestScan.mutate()}
+    >
+      <ScanSearch className="size-4" />
+      {requestScan.isPending ? "Asking…" : "Scan now"}
+    </Button>
+  );
+}
+
+/** What the tab needs to know about the device itself to offer "Scan now". */
+export interface ScanNowDevice {
+  /** The person may ask this of this device: `canDo(subject, device, "scan")`. */
+  readonly canScan: boolean;
+  readonly state: string;
+  readonly powerTransition: string | null;
+}
+
+/**
  * One device's vulnerability findings: where it stands, the last scan, and the findings.
  *
  * Reads `GET /api/v1/devices/:id/vulnerabilities`. A device the scanner has not reached
  * (scanning off, never scanned, stopped) gets its own plain sentence rather than an empty table,
  * and every state repeats that no findings is not a guarantee.
  */
-export function DeviceVulnerabilitiesTab({ deviceId }: { deviceId: string }) {
+export function DeviceVulnerabilitiesTab({
+  deviceId,
+  device,
+}: {
+  deviceId: string;
+  device: ScanNowDevice;
+}) {
   const query = useDeviceVulnerabilities(deviceId);
 
   if (query.isPending) return <PageLoader size="sm" label="Loading vulnerabilities" />;
@@ -196,6 +236,14 @@ export function DeviceVulnerabilitiesTab({ deviceId }: { deviceId: string }) {
   if (data.status === "disabled" && !data.lastScan) return <DisabledState />;
 
   const { open, resolved } = splitFindings(data.findings);
+  const blocker = scanNowBlocker({
+    allowed: device.canScan,
+    deviceState: device.state,
+    powerTransition: device.powerTransition,
+    status: data.status,
+    scanRequest: data.scanRequest,
+  });
+  const requestNotice = scanRequestNotice(data.scanRequest, Date.now());
   const scannerText = data.installedScanner
     ? `${data.installedScanner.name} ${data.installedScanner.version}`
     : data.lastScan
@@ -211,7 +259,20 @@ export function DeviceVulnerabilitiesTab({ deviceId }: { deviceId: string }) {
               {SCAN_STATUS_LABEL[data.status]}
             </Badge>
             <p className="text-sm text-muted-foreground">{SCAN_STATUS_EXPLANATION[data.status]}</p>
+            {device.canScan && <ScanNowButton deviceId={deviceId} blocker={blocker} />}
           </div>
+
+          {requestNotice && (
+            <p
+              className={
+                data.scanRequest?.state === "pending"
+                  ? "text-sm text-muted-foreground"
+                  : "text-sm text-drift"
+              }
+            >
+              {requestNotice}
+            </p>
+          )}
 
           {data.lastFailure && (
             <div

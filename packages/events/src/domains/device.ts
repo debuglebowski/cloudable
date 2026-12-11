@@ -236,6 +236,8 @@ export type DeviceEvent =
         /** True when the device had more findings than the report cap and the rest were dropped. */
         truncated: boolean;
         newCriticalAndHigh: string[];
+        /** The `device.scan_requested` this scan answers. Absent on a scheduled scan. */
+        requestId?: string;
       };
     })
   | (EventEnvelope & {
@@ -250,7 +252,20 @@ export type DeviceEvent =
         scanner: string;
         scannerVersion: string | null;
         reason: string;
+        /** The `device.scan_requested` this scan answers. Absent on a scheduled scan. */
+        requestId?: string;
       };
+    })
+  | (EventEnvelope & {
+      /**
+       * A person (the owner or an admin) asked a cloud device to run its vulnerability scan
+       * now, instead of waiting for the org's scan day. The poll carries the request to the
+       * agent. The scan that answers it is recorded as `device.vulnerability_scan_completed`
+       * or `_failed` with the same `requestId`. A request no scan answers expires after
+       * `SCAN_REQUEST_EXPIRY_HOURS` with no further event.
+       */
+      type: "device.scan_requested";
+      payload: { requestId: string };
     })
   | (EventEnvelope & {
       /**

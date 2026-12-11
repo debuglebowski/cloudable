@@ -180,7 +180,8 @@ Enrollment added to the attest wire, never changed it: the method values `enroll
 `device_credential`, and an optional `deviceCredential` in the response. An old agent never
 sends the first two and never sees the third.
 
-**Poll** returns `{version, packages, settings, pendingActions}`. `version` is
+**Poll** returns `{version, packages, settings, pendingActions}`, plus `agentRelease` and
+`scanRequest` when they apply. `version` is
 the device's `desiredStateVersion`, so an unchanged poll costs a `304` with no
 body; it is bumped in the same transaction that records an action, which is what
 makes the `304` safe. `packages` is what the device is *allowed* to have.
@@ -188,6 +189,11 @@ makes the `304` safe. `packages` is what the device is *allowed* to have.
 `UPDATE ... RETURNING` claims and returns the rows, so two polls racing cannot
 hand the same install out twice. An action for a `nix:` package also carries
 `nixpkgsCommit`: the package's own pin, else the org's `packages.nix.snapshot`.
+
+`scanRequest` (`{ id, requestedAt }`) is present while a person's "scan now" for this device is
+pending and the org has scanning on. The agent runs one scan for each id it has not run one for, and
+names the id in that scan's report. An older agent ignores the field. See
+`docs/vulnerability-scanning.md`, "Scan now".
 
 `settings` is what the org has configured that the agent acts on. It is empty unless
 something applies. `vulnerabilityScan` is present only while the org has vulnerability scanning
@@ -219,7 +225,8 @@ intentionally simple:
   `device.vulnerability_scan_completed` or `_failed` event, all in one transaction. The agent
   keeps a result until a report is acknowledged and sends it again if it was not, and `scanId`
   makes the repeat harmless. If the control plane cannot store it, the report fails so the agent
-  sends it again. See `docs/vulnerability-scanning.md`.
+  sends it again. A scan a person asked for carries `requestId`; storing it clears that pending
+  request. See `docs/vulnerability-scanning.md`.
 - `installedPackages` holds apt packages by bare name, plus global npm, pipx and cargo tools as
   `npm:<name>`, `pipx:<name>`, `cargo:<name>`. The agent asks those managers as the device's own
   user (`runuser`, through that user's shell setup, bounded by `timeout`), at most every five
@@ -741,13 +748,18 @@ nothing is written.
 | :--- | :--- | :--- |
 | Apps: every `*.app` directly in `/Applications`, and one folder down (`/Applications/Utilities`, a vendor's folder) | `plutil -extract CFBundleIdentifier raw` and `CFBundleShortVersionString` on `Contents/Info.plist`. Reads XML and binary plists alike | `mac:<bundle id>`. An app without a bundle id is skipped. Two copies of one app (two Xcodes) are one entry |
 | Homebrew formulae and casks | `brew list --versions --formula` and `--cask` | `brew:<name>`, without the tap. A formula and a cask with one name are one entry |
-| Which formulae were installed on purpose | `brew list --installed-on-request --formula`, else `brew leaves --installed-on-request` (older Homebrew) | `manuallyInstalledPackages`, with every app and cask. When neither answers, every formula counts as on purpose |
+| Which formulae were installed on purpose | `brew leaves --installed-on-request`: asked for, and needed by no other formula. Older Homebrew without the flag: `brew leaves` | `manuallyInstalledPackages`, with every app and cask. A tap's formula (`azure/kubelogin/kubelogin`) loses its tap. When neither answers, every formula counts as on purpose |
 
 - **Homebrew runs as its owner.** Homebrew refuses to run as root, and the agent is root under
   launchd. It finds `brew` in `/opt/homebrew/bin` (then `/usr/local/bin`) and runs it as the
   owner of that file: `sudo -n -H -u #<uid> /usr/bin/env HOMEBREW_NO_AUTO_UPDATE=1 ... brew list
   ...`. `list` reads the Cellar; it never updates or downloads. A root-owned `brew` is not run.
   No Homebrew: nothing is reported for it, and that is not an error.
+- **Why leaves.** Homebrew's own on-request flag (`brew list --installed-on-request`) is set on
+  many libraries that came in for something else. On one Mac it named 95 formulae, folly, glib
+  and pixman among them; the leaves named 57. A formula that is not a leaf is reported as a
+  dependency and judged through what needs it. So a formula someone asked for that another
+  formula also needs (`git`, when something else requires it) is judged through that other one.
 - **Once an hour.** The inventory is read at the agent's start and then at most once an hour
   (`MAC_INVENTORY_INTERVAL_MS`), and the last reading goes out with every report. A read that
   fails keeps the last one. Each command has a two-minute limit.

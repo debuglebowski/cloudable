@@ -253,6 +253,7 @@ function fakeScanManager(init: {
   let pending = init.pending;
   const calls = {
     setSettings: [] as unknown[],
+    setScanRequest: [] as unknown[],
     ticks: 0,
     acknowledged: [] as string[],
     cargoPrepared: 0,
@@ -260,6 +261,9 @@ function fakeScanManager(init: {
   const manager: import("./vulnerability-scan/scan-manager").ScanManager = {
     setSettings: (settings) => {
       calls.setSettings.push(settings);
+    },
+    setScanRequest: (request) => {
+      calls.setScanRequest.push(request);
     },
     tick: () => {
       calls.ticks += 1;
@@ -278,6 +282,8 @@ function fakeScanManager(init: {
   };
   return { manager, calls };
 }
+
+const SCAN_REQUEST = { id: "req-1", requestedAt: "2026-12-10T12:00:00.000Z" };
 
 const SCAN_SETTINGS = {
   vulnerabilityScan: {
@@ -490,7 +496,7 @@ describe("runAgentLoop: vulnerability scanning", () => {
         // 1: first poll, a 200 carrying the scan settings.
         if (call === 1) {
           return Response.json(
-            { version: "v1", packages: [], settings: SCAN_SETTINGS },
+            { version: "v1", packages: [], settings: SCAN_SETTINGS, scanRequest: SCAN_REQUEST },
             { headers: { etag: '"a"' } },
           );
         }
@@ -532,6 +538,8 @@ describe("runAgentLoop: vulnerability scanning", () => {
 
     // Handed over on the two 200s only, never on the 304.
     expect(calls.setSettings).toEqual([SCAN_SETTINGS, {}]);
+    // The same for a person's scan request: kept across the 304, gone when a 200 drops it.
+    expect(calls.setScanRequest).toEqual([SCAN_REQUEST, undefined]);
     // But evaluated every cycle, 304 or not, so a scan due between polls still starts.
     expect(calls.ticks).toBeGreaterThanOrEqual(3);
     expect(mock.polls.map((p) => p.ifNoneMatch).slice(0, 3)).toEqual([null, '"a"', '"a"']);

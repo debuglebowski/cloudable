@@ -13,6 +13,7 @@ import { DeviceService } from "../src/domain/device/DeviceService";
 import { ElevationRepoLive } from "../src/domain/elevation/ElevationRepo.live";
 import { ElevationService } from "../src/domain/elevation/ElevationService";
 import { OffboardingLive } from "../src/domain/offboarding";
+import { requestScan } from "../src/domain/vulnerability-scan/scan-request";
 import { EvidenceLive } from "../src/evidence/handler";
 import { Api } from "../src/http/api";
 import { AccessLive } from "../src/http/handlers/access";
@@ -440,6 +441,54 @@ describe("agent-protocol handlers (integration)", () => {
       expect(body.settings.vulnerabilityScan?.release).toBeNull();
 
       await testDb.db.delete(schema.settingValues).where(eq(schema.settingValues.scopeId, orgId));
+    });
+
+    test("scan now: the poll carries a pending request, and the scan that names it answers it", async () => {
+      const token = await attest();
+      await testDb.db.insert(schema.settingValues).values({
+        scopeType: "org",
+        scopeId: orgId,
+        key: KEYS.enabled,
+        value: true,
+        source: "org",
+      });
+      try {
+        const first = await poll(token);
+        const etag = first.headers.get("etag") ?? "";
+        expect(((await first.json()) as { scanRequest?: unknown }).scanRequest).toBeUndefined();
+        expect((await poll(token, etag)).status).toBe(304);
+
+        const [person] = await testDb.db
+          .insert(schema.people)
+          .values({ orgId, email: `${crypto.randomUUID()}@example.com`, role: "member" })
+          .returning();
+        if (!person) throw new Error("person insert failed");
+        const asked = await Effect.runPromise(
+          requestScan(testDb.db, { orgId, deviceId, personId: person.id, now: new Date() }),
+        );
+
+        // Asking bumped the version: the cached ETag is a 200 now, carrying the request.
+        const fresh = await poll(token, etag);
+        expect(fresh.status).toBe(200);
+        const body = (await fresh.json()) as { scanRequest?: { id: string; requestedAt: string } };
+        expect(body.scanRequest).toEqual({ id: asked.requestId, requestedAt: asked.requestedAt });
+
+        // An old agent's report never names it: still pending.
+        expect((await report(token, { vulnerabilityScan: scanReport() })).status).toBe(200);
+        const stillPending = (await (await poll(token)).json()) as { scanRequest?: { id: string } };
+        expect(stillPending.scanRequest?.id).toBe(asked.requestId);
+
+        const answer = scanReport({ requestId: asked.requestId });
+        expect((await report(token, { vulnerabilityScan: answer })).status).toBe(200);
+        const done = (await (await poll(token)).json()) as { scanRequest?: unknown };
+        expect(done.scanRequest).toBeUndefined();
+        const completed = (await eventsOfType("device.vulnerability_scan_completed")).filter(
+          (event) => event.correlationId === answer.scanId,
+        );
+        expect((completed[0]?.payload as { requestId?: string }).requestId).toBe(asked.requestId);
+      } finally {
+        await testDb.db.delete(schema.settingValues).where(eq(schema.settingValues.scopeId, orgId));
+      }
     });
 
     test("a reported scan is stored, its findings kept, and exactly one event written", async () => {

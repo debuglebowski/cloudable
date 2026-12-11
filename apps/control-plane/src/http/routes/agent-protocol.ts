@@ -133,6 +133,8 @@ const VulnerabilityScanReport = Schema.Struct({
   findings: Schema.optional(
     Schema.Array(VulnerabilityFinding).pipe(Schema.maxItems(MAX_REPORTED_FINDINGS)),
   ),
+  // The scan request this scan answers. Absent on a scheduled scan and from an older agent.
+  requestId: Schema.optional(Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9_-]{1,64}$/))),
 });
 
 /** Mirrors `InstalledScanner`. */

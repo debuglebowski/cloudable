@@ -178,7 +178,16 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
       "external_resource_id",
       "volume_usage",
     ],
-    addColumns: ["kind", "posture", "posture_reported_at", "security_updates_pending_since"],
+    addColumns: [
+      "kind",
+      "posture",
+      "posture_reported_at",
+      "security_updates_pending_since",
+      // 0043, scan now.
+      "scan_request_id",
+      "scan_requested_at",
+      "scan_requested_by",
+    ],
   },
   machine_packages: {
     newName: "device_packages",

@@ -330,6 +330,12 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
     description:
       "A physical device (a Mac) was archived, by its owner or by offboarding its owner. Its credentials and unused enroll tokens were revoked. The record stays. The cloud counterpart is `device.archived`.",
   },
+  // Tier 1: a person's ask is what lets a device scan outside the org's schedule.
+  "device.scan_requested": {
+    tier: 1,
+    description:
+      "The owner or an admin asked a cloud device to run its vulnerability scan now. Carries `requestId`. The scan that answers it carries the same `requestId` on `device.vulnerability_scan_completed` or `_failed`. A request no scan answers within 24 hours expires, with no further event.",
+  },
 
   // --- access --- (certificates, denials, and elevation are always
   // audited at tier 1; routine session start/end is tier 2)

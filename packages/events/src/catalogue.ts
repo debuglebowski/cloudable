@@ -158,4 +158,7 @@ export const EVENT_TYPES = [
   "device.reported_lost",
   "device.marked_found",
   "device.physical_archived",
+
+  // --- vulnerability scanning: a person asks a device to scan now ---
+  "device.scan_requested",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

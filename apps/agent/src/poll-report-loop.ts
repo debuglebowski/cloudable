@@ -279,6 +279,8 @@ export async function runAgentLoop(
           // Only a 200 carries settings, and a 200 always carries all of them: a missing
           // vulnerabilityScan key means scanning is off, not "unchanged".
           scanManager.setSettings(poll.desiredState?.settings);
+          // A person's "scan now". Absent means none pending.
+          scanManager.setScanRequest(poll.desiredState?.scanRequest);
           nixSnapshot = nixSnapshotFrom(poll.desiredState?.settings);
           // Absent means none: every cloudable-* apt file is removed.
           aptRepositories = aptRepositoriesFrom(poll.desiredState?.settings);

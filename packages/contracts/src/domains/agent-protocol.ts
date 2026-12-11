@@ -4,6 +4,7 @@ import type { DevicePosture } from "./posture";
 import type {
   InstalledScanTool,
   InstalledScanner,
+  ScanRequest,
   VulnerabilityScanReport,
 } from "./vulnerability-scan";
 
@@ -280,6 +281,11 @@ export interface DesiredStateResponse {
    */
   readonly settings: Readonly<Record<string, unknown>>;
   readonly pendingActions: readonly PendingPackageAction[];
+  /**
+   * A person asked this device to scan now (`ScanRequest`). Present while the request is pending
+   * and the org has scanning on. An agent from before scan requests ignores it.
+   */
+  readonly scanRequest?: ScanRequest;
 }
 
 /**

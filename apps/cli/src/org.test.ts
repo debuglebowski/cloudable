@@ -58,6 +58,15 @@ const deviceView = {
   findings: [],
 };
 
+const scanRequested = {
+  deviceId: "5f1d3a9e-0000-4000-8000-000000000001",
+  requestId: "req-1",
+  requestedAt: "2026-12-10T12:00:00.000Z",
+  requestedByPersonId: "p-1",
+  expiresAt: "2026-12-11T12:00:00.000Z",
+  alreadyRequested: false,
+};
+
 mock.module("./http-client", () => ({
   ...realHttpClient,
   authenticatedApiRequest: async (path: string, init?: RequestInit) => {
@@ -71,6 +80,7 @@ mock.module("./http-client", () => ({
     }
     if (path === "/api/v1/vulnerability-scan") return scanView;
     if (path.endsWith("/vulnerabilities")) return deviceView;
+    if (path.endsWith("/scan")) return scanRequested;
     return org;
   },
   authenticatedApiText: async (path: string) => {
@@ -222,6 +232,33 @@ test("devices vulnerabilities asks the device's own endpoint, by id", async () =
 test("devices vulnerabilities needs a device", async () => {
   const { runDevicesVulnerabilitiesCommand } = await import("./vulnerability-scan");
   await expect(runDevicesVulnerabilitiesCommand([])).rejects.toBeInstanceOf(UsageError);
+  expect(paths).toEqual([]);
+});
+
+test("devices scan posts to the device's scan endpoint and says where the result shows", async () => {
+  const { runDevicesScanCommand } = await import("./vulnerability-scan");
+  await runDevicesScanCommand(["5f1d3a9e-0000-4000-8000-000000000001"]);
+  expect(paths).toEqual(["/api/v1/devices/5f1d3a9e-0000-4000-8000-000000000001/scan"]);
+  expect(sent).toEqual([{}]);
+  const printed = log.mock.calls.map((call: unknown[]) => call.join(" ")).join("\n");
+  expect(printed).toContain("Scan asked for at");
+  expect(printed).toContain("cloudable devices vulnerabilities 5f1d3a9e");
+});
+
+test("devices scan --wait reads the device until the request is answered", async () => {
+  const { runDevicesScanCommand } = await import("./vulnerability-scan");
+  // The mocked device view carries no request, so the first read finds it answered.
+  await runDevicesScanCommand(["5f1d3a9e-0000-4000-8000-000000000001", "--wait"]);
+  expect(paths).toEqual([
+    "/api/v1/devices/5f1d3a9e-0000-4000-8000-000000000001/scan",
+    "/api/v1/devices/5f1d3a9e-0000-4000-8000-000000000001/vulnerabilities",
+  ]);
+  expect(process.exitCode ?? 0).toBe(0);
+});
+
+test("devices scan needs a device", async () => {
+  const { runDevicesScanCommand } = await import("./vulnerability-scan");
+  await expect(runDevicesScanCommand([])).rejects.toBeInstanceOf(UsageError);
   expect(paths).toEqual([]);
 });
 

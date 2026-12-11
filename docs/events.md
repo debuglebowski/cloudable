@@ -86,8 +86,8 @@ recorded `org.events_rewritten` for each org. It is the only time a type was ren
 | `device.package_action_requested` | 1 | A package install or removal was queued for a device. Either a person asked for it (actor `person`), or a package set to Ensure installed or Ensure latest version required it (actor `system`). An Ensure install carries `trigger` (the setting), `ensureReason` (`missing`, `outdated`, or `pin_mismatch`: installed, but not at a version the pin allows), `fromVersion` and `toVersion`. |
 | `device.package_action_completed` | 1 | A package install or removal completed on a device. |
 | `device.package_action_failed` | 1 | A package install or removal failed on a device, or was collected by the agent and never reported back. |
-| `device.vulnerability_scan_completed` | 1 | A vulnerability scan of a device finished. Carries counts and the new Critical and High CVE ids; the findings themselves are current state, not events. |
-| `device.vulnerability_scan_failed` | 1 | A vulnerability scan of a device started and produced no findings, with the reason (for example the vulnerability database was unreachable). |
+| `device.vulnerability_scan_completed` | 1 | A vulnerability scan of a device finished. Carries counts and the new Critical and High CVE ids; the findings themselves are current state, not events. A scan a person asked for also carries its `requestId`. |
+| `device.vulnerability_scan_failed` | 1 | A vulnerability scan of a device started and produced no findings, with the reason (for example the vulnerability database was unreachable). A scan a person asked for also carries its `requestId`. |
 | `device.scanner_installed` | 1 | The vulnerability scanner, or one of its scan tools (cargo-auditable, vulnix; field `scanner`), was installed on a device, or replaced by another version. An admin asked for it by turning scanning on for the org, or for the tools by setting the scan scope to `os_and_tools`. |
 | `device.agent_update` | 1 | Agent release update attempted, confirmed by check-in, failed or rolled back. Includes old/new versions and bundled release identity. With `component: tunnel_daemon`, the agent replaced the tunnel daemon of its own release: confirmed once the new daemon connected, rolled back if it did not. |
 | `device.enroll_token_created` | 1 | The owner or an admin created a single-use enroll token for a device. Carries the token id and when it expires, never the key. |
@@ -100,6 +100,7 @@ recorded `org.events_rewritten` for each org. It is the only time a type was ren
 | `device.reported_lost` | 1 | The owner or an admin reported a Mac lost. Its credentials and unused enroll tokens were revoked, and its owner was signed out, their certificates revoked and their open sessions ended. Carries `ownerPersonId` and the count of each, `signInRevoked`. |
 | `device.marked_found` | 1 | The owner or an admin marked a lost Mac found. Carries `lostAt`. Nothing is restored: the Mac needs a new enroll token. |
 | `device.physical_archived` | 1 | A Mac was archived, by its owner or by offboarding (`trigger`). Its credentials and unused enroll tokens were revoked. No snapshot. The cloud counterpart is `device.archived`. |
+| `device.scan_requested` | 1 | The owner or an admin asked a cloud device to run its vulnerability scan now. Carries `requestId`. The scan that answers it carries the same `requestId` on `device.vulnerability_scan_completed` or `_failed`. A request no scan answers within 24 hours expires, with no further event. See `docs/vulnerability-scanning.md`, "Scan now". |
 
 ## Access
 

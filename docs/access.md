@@ -39,11 +39,12 @@ approval settings needs an approver specifically, not just any admin.
 | Restore a snapshot | yes, to the same owner | yes, to the same owner | no |
 | Add a Mac (`docs/agents.md`, "Adding a Mac") | for themselves | for any active person | no |
 | Report a Mac lost, or mark it found | yes | yes | no |
+| Ask it to run its vulnerability scan now (`docs/vulnerability-scanning.md`, "Scan now") | yes | yes | no |
 
 Every one of these is recorded with the person who did it.
 
 A Mac is a device too, but only some rows apply to it. Connect, snapshots, restore, restart,
-upgrade, stop, start, size and CPU are cloud only: on a Mac they are a 422
+upgrade, stop, start, size, CPU and scan now are cloud only: on a Mac they are a 422
 `not_supported_for_physical_device` that says so. Package requests are refused with
 `read_only_device`. Report lost and mark found are for Macs only: on a cloud device they are a
 422 `not_supported_for_cloud_device`. `deviceActionAppliesTo` in `roles.ts` holds this, and the

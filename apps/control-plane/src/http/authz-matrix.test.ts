@@ -273,6 +273,13 @@ const CASES: readonly Case[] = [
     path: (f) => `/api/v1/devices/${f.deviceA}/vulnerabilities`,
     allow: OWNER_OR_ADMIN,
   },
+  {
+    // Scanning is off in a fresh org, so an allowed call is a 409, not a role refusal.
+    endpoint: "vulnerability-scan.requestScan",
+    method: "POST",
+    path: (f) => `/api/v1/devices/${f.deviceA}/scan`,
+    allow: OWNER_OR_ADMIN,
+  },
 
   // --- access ---
   {

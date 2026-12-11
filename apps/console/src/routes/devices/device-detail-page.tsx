@@ -837,7 +837,14 @@ export function DeviceDetailPage() {
 
         {tabs.includes("vulnerabilities") && (
           <TabsContent value="vulnerabilities">
-            <DeviceVulnerabilitiesTab deviceId={deviceId} />
+            <DeviceVulnerabilitiesTab
+              deviceId={deviceId}
+              device={{
+                canScan: can("scan"),
+                state: device.state,
+                powerTransition: transition,
+              }}
+            />
           </TabsContent>
         )}
 

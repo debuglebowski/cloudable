@@ -88,6 +88,7 @@ const ACTION_REFUSAL: Record<DeviceAction, string> = {
   editManifest: "Only an admin can change which packages a device may have.",
   enroll: "Only the device's owner or an admin can manage its enroll tokens and credential.",
   reportLost: "Only the device's owner or an admin can report it lost or found.",
+  scan: "Only the device's owner or an admin can ask it to scan now.",
 };
 
 /** How each action reads in a "does not apply to this kind" message. */
@@ -103,6 +104,7 @@ const ACTION_NAME: Record<DeviceAction, string> = {
   editManifest: "Changing the packages it may have",
   enroll: "Enrollment",
   reportLost: "Reporting lost or found",
+  scan: "Vulnerability scanning",
 };
 
 /**

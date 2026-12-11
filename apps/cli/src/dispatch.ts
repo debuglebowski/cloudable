@@ -61,6 +61,10 @@ export const HANDLERS: Readonly<Record<string, CommandHandler>> = {
     const { runDevicesArchiveCommand } = await import("./devices");
     await runDevicesArchiveCommand(rest);
   },
+  "devices scan": async (rest) => {
+    const { runDevicesScanCommand } = await import("./vulnerability-scan");
+    await runDevicesScanCommand(rest);
+  },
   "devices vulnerabilities": async (rest) => {
     const { runDevicesVulnerabilitiesCommand } = await import("./vulnerability-scan");
     await runDevicesVulnerabilitiesCommand(rest);

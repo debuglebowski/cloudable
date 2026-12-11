@@ -1,4 +1,5 @@
 import * as crypto from "node:crypto";
+import { VULNERABILITY_SCAN_POLL_KEY } from "@cloudable/contracts";
 import type { DomainEvent } from "@cloudable/events";
 import { events, deviceCredentials, devices, physicalDevices } from "@cloudable/schema";
 import { HttpApiBuilder, HttpServerResponse } from "@effect/platform";
@@ -23,6 +24,7 @@ import {
   recordVulnerabilityScan,
 } from "../../domain/vulnerability-scan/ingest";
 import { pollSettingsFor } from "../../domain/vulnerability-scan/poll-settings";
+import { pendingScanRequestFor } from "../../domain/vulnerability-scan/scan-request";
 import { scanToolsEtagSuffix } from "../../domain/vulnerability-scan/scan-tools-release";
 import { scannerEtagSuffix } from "../../domain/vulnerability-scan/scanner-release";
 import { EventBus } from "../../services/EventBus";
@@ -285,6 +287,12 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         );
 
         const settings = yield* pollSettingsFor(db, identity.orgId).pipe(Effect.orDie);
+        // A person's "scan now", while it is pending and scanning is on. Creating it bumped the
+        // version, so this is a 200. An agent from before scan requests ignores the field.
+        const scanRequest =
+          VULNERABILITY_SCAN_POLL_KEY in settings
+            ? yield* pendingScanRequestFor(db, identity.deviceId, new Date()).pipe(Effect.orDie)
+            : null;
         const nixSnapshot = collected.some((row) => row.packageName.startsWith("nix:"))
           ? yield* readNixSnapshot(db, identity.orgId)
           : null;
@@ -295,6 +303,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
             ...(agentRelease ? { agentRelease } : {}),
             packages: desired.allowedPackages,
             settings,
+            ...(scanRequest ? { scanRequest } : {}),
             pendingActions: collected.map((row) => {
               const nixpkgsCommit = nixpkgsCommitFor(row.packageName, row.versionPin, nixSnapshot);
               return {

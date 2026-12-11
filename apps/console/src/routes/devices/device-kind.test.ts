@@ -66,6 +66,7 @@ describe("canDo", () => {
       "snapshot",
       "resize",
       "power",
+      "scan",
     ] as const) {
       expect(canDo(owner, mac(), action)).toBe(false);
       expect(canDo(owner, cloud, action)).toBe(true);
@@ -76,6 +77,11 @@ describe("canDo", () => {
     expect(canDo(owner, mac(), "archive")).toBe(true);
     expect(canDo(admin, mac(), "archive")).toBe(false);
     expect(canDo(admin, mac(), "enroll")).toBe(true);
+  });
+
+  test("scan now: the owner or an admin, not another member", () => {
+    expect(canDo(admin, cloud, "scan")).toBe(true);
+    expect(canDo({ ...owner, personId: "someone-else" }, cloud, "scan")).toBe(false);
   });
 
   test("report lost applies to a Mac only", () => {
