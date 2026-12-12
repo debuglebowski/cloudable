@@ -190,10 +190,11 @@ and Activity for an admin), and
   macOS updates left to the OS patched check (`MAC_COVERAGE` in `lib/vulnerability-scan.ts`).
   Scan now is disabled with a reason until the Mac first checks in.
 - **Manifest tab** (`devices/device-manifest-tab.tsx`, `isMac`). The same packages table as a
-  cloud device, read-only: its apps (`mac:`) and Homebrew packages (`brew:`), allowed or not,
-  installed or not. No Install or Uninstall: the table gets `canRequestActions` false. An admin
-  can still allow or exclude a row, which edits the manifest, not the Mac. Ensure is offered
-  but disabled for `mac:` and `brew:` ("Cloudable cannot install this kind"). Apple's apps
+  cloud device: its apps (`mac:`) and Homebrew packages (`brew:`), allowed or not, installed or
+  not. `brew:` rows get Install and Uninstall, as a cloud device's rows do. `mac:` rows are
+  read-only: the table offers actions only for installable kinds (`isInstallablePackageName`).
+  Ensure is offered for `brew:` (disabled with a version pin, which Homebrew cannot install) and
+  disabled for `mac:` ("Cloudable cannot install this kind"). Apple's apps
   read "Apple's own" and sit with Homebrew dependencies behind "Show Apple apps and
   dependencies". Undeclared rows show in the Compliance tab as `no-undeclared-software`
   findings.

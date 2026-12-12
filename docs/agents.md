@@ -713,8 +713,9 @@ device could notice. Now:
 ## macOS
 
 A Mac is a physical device (decision D6): a laptop a person holds. Apple Silicon only
-(decision D7). It is read-only. The agent attests, polls, and reports its posture and its
-software. It changes nothing on the Mac.
+(decision D7). The agent attests, polls, and reports its posture and its software. The one thing
+it changes is Homebrew packages, through recorded package actions (see "Homebrew actions"). It
+changes nothing else on the Mac.
 
 ### What runs, and what does not
 
@@ -726,15 +727,18 @@ software. It changes nothing on the Mac.
 | Posture | `posture/darwin.ts`, see "Posture" |
 | Tunnel daemon, tunnel-signal channel | Not installed, not run. No web terminal or SSH to a Mac |
 | Software inventory | `mac-inventory.ts`: apps and Homebrew, read only. See "Software inventory" below |
-| Packages: apt, Nix, user packages, package actions | Not run. An action that still arrives is reported back as failed, and nothing is installed |
+| Package actions | `brew:` only, as Homebrew's owner: `brew-package-actions.ts`, see "Homebrew actions" below. Any other action that still arrives is reported back as failed, and nothing is installed |
+| Packages: apt, Nix, user packages | Not run |
 | Apt repositories, open-port and access-method scans | Not run |
 | Hardening baseline, volume usage | Not read |
 | Vulnerability scan | Trivy is not installed. The agent runs the owner's own `brew vulns` on the org's schedule and on Scan now, as Homebrew's owner, and installs nothing. See "Vulnerability scan on a Mac" below |
 
 The control plane treats the Mac the same way (`devices.kind = 'physical'`):
 
-- It refuses package actions with `read_only_device`, before any approval is asked for.
-  Ensure settings queue nothing.
+- It queues package actions for `brew:` names only. Any other name is refused with
+  `read_only_device` (a `mac:` app with `invalid_package_name`), before any approval is asked
+  for. Ensure settings queue `brew:` entries only. Everything else a cloud device has (stop,
+  start, resize, sessions, snapshots, tunnels) stays refused.
 - It stores a Mac's software inventory only from a report that says it read one
   (`inventoryReported`). A Mac agent from before inventory sends an empty list it never read,
   and nothing is stored, so "never reported" stays distinct from "reported nothing". No
@@ -749,8 +753,8 @@ The control plane treats the Mac the same way (`devices.kind = 'physical'`):
 ### Software inventory
 
 `apps/agent/src/mac-inventory.ts`. What is installed on the Mac, for the packages table and the
-"no undeclared software" check. Inventory only: nothing is installed, updated or removed, and
-nothing is written.
+"no undeclared software" check. Reading only: nothing is installed, updated or removed here, and
+nothing is written. Installs are "Homebrew actions", below.
 
 | What | Read with | Reported as |
 | :--- | :--- | :--- |
@@ -780,6 +784,47 @@ nothing is written.
   owns it.
 - What the control plane does with it, and how Apple's own apps and Homebrew dependencies are
   judged: `docs/inheritance.md`, "Macs".
+
+### Homebrew actions
+
+`apps/agent/src/brew-package-actions.ts`. The `brew:` package actions the control plane queues: a
+person's approved ask, a removal, or an install an Ensure setting needs. Same wire as Linux:
+`pendingActions` in the poll, `actionResults` in the next report. The agent never records an
+event; the control plane derives `device.package_action_completed` or `_failed` from the result.
+
+| Step | Command, as Homebrew's owner |
+| :--- | :--- |
+| Can Homebrew be used | `brew --version`, and the owner of the `brew` file against the owner of `/dev/console` |
+| Refresh Homebrew's lists, before an install or upgrade, at most once an hour | `brew update --quiet` |
+| Formula or cask, and whether it is installed | `brew info --json=v2 --formula <name>`, then `--cask` |
+| Install, or upgrade when installed (*Ensure latest version*) | `brew install` or `brew upgrade`, with `--formula` or `--cask` |
+| Remove | `brew uninstall --formula` or `--cask`. Not installed: a success, nothing run |
+| The version that landed | `brew list --versions` |
+| What is newer, for *Ensure latest version*, at most once an hour, in the background | `brew outdated --json=v2`. Never `brew update`, like apt |
+
+- **As Homebrew's owner.** `sudo -n -H -u #<uid> /usr/bin/env ... brew ...`, as for the
+  inventory, with `NONINTERACTIVE=1`, `HOMEBREW_NO_INSTALL_CLEANUP=1`,
+  `HOMEBREW_NO_AUTOREMOVE=1`, `SUDO_ASKPASS=/usr/bin/false`, and the agent's proxy settings.
+  Never as root. One Homebrew command at a time.
+- **Formula or cask.** What is installed wins. Otherwise a formula wins over a cask with the same
+  name. A cask's success says so in its detail.
+- **Long installs.** Each command may run 30 minutes (`brew update` five), then it is stopped
+  with SIGTERM, which `sudo` passes on. The control plane expires a collected Homebrew action
+  after 40 minutes.
+- **No pins.** Homebrew installs only the current version. A pinned install is refused
+  (`version_pin_not_installable`); the control plane refuses it earlier still.
+- **Failure reasons**, at the start of the action's detail:
+  - `homebrew_missing`: no Homebrew, or root owns it. Cloudable never installs Homebrew.
+  - `homebrew_too_old`: before 7.0.
+  - `homebrew_owner_mismatch`: Homebrew belongs to another macOS user than the one signed in at
+    the console. With nobody signed in, Homebrew's owner is used.
+  - `needs_admin_password`: a cask that runs a macOS installer (`pkg`, `installer`) when the owner
+    has no passwordless sudo, checked before anything is downloaded; or any `sudo` prompt during
+    a command. The agent never types a password. The Mac's owner installs it.
+  - `not_found`, `timeout`, or Homebrew's own last lines.
+- **Who ran it.** Each result names the macOS user whose Homebrew ran it (`osUser`). The control
+  plane puts it on the outcome event, so the audit says whose Homebrew changed.
+- After a poll's actions the inventory is read again, so the next report shows the change.
 
 ### Vulnerability scan on a Mac
 

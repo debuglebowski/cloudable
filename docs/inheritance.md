@@ -246,10 +246,14 @@ asking for it at that moment. The rules are in `domain/device/package-ensure.ts`
 - Moving back to Allowed applies at once. It cannot make Cloudable install anything.
 - The installs an Ensure setting causes need no approval of their own. The setting's approval
   covers them.
-- apt, npm, pipx, cargo and nix packages can be ensured; `home:`, `mac:` and `brew:` ones cannot. The one list is `INSTALLABLE_PACKAGE_MANAGERS` in
+- apt, npm, pipx, cargo and nix packages can be ensured on a cloud device, and `brew:` ones on a
+  Mac. `home:` and `mac:` ones cannot. The one list is `INSTALLABLE_PACKAGE_MANAGERS` in
   `packages/contracts`. Ensuring any other name is refused with a 422 `invalid_ensure_setting`.
 - Ensure latest version with a version pin is refused the same way. The two contradict each other.
-- Ensure installed with a version pin installs the pinned version.
+- Ensure installed with a version pin installs the pinned version. Not for `brew:`: Homebrew
+  installs only the current version, so a pinned `brew:` entry set to Ensure installed is refused
+  too (`version_pin_not_installable`, `canInstallAtPin`). Declare the versioned formula instead
+  (`brew:python@3.12`).
 - Both checks run before any approval is asked for. An approver is never asked about an edit that
   would then be refused.
 
@@ -270,7 +274,9 @@ Each time the agent reports, the control plane looks at every Ensure package on 
 
 The agent reports what the repository offers (`availablePackageVersions`). It reads it with
 `apt-cache policy`. It never runs `apt-get update` itself. So "newer" means newer in the package
-lists the device already has. Ubuntu refreshes those daily.
+lists the device already has. Ubuntu refreshes those daily. A Mac reads it with
+`brew outdated`, at most once an hour, without `brew update`. Homebrew's lists are refreshed when
+its owner uses it, and by Cloudable before each install or upgrade (see "Macs").
 
 Without a pin, Ensure installed never updates a package. With one, it never moves a package
 that matches the pin, even when a newer matching version is offered. A replacement that
@@ -425,9 +431,9 @@ scans folders, so a `home:` entry is a record of what is allowed, never a detect
 ### Installing through other managers
 
 apt, npm, pipx, cargo and Nix packages can all be installed through Cloudable, by a person or by
-an Ensure setting (`INSTALLABLE_PACKAGE_MANAGERS` in the contracts package). `home:`, `mac:` and
-`brew:` cannot. The
-same `package_install` approval covers every manager.
+an Ensure setting (`INSTALLABLE_PACKAGE_MANAGERS` in the contracts package). So can `brew:` on a
+Mac (see "Macs"). `home:` and `mac:` cannot. The same `package_install` approval covers every
+manager.
 
 apt runs as root. The other four run as the device user (`apps/agent/src/user-package-actions.ts`),
 because that is where their tools live and where the agent reads them from, and so package install
@@ -502,17 +508,42 @@ repository. An org can trust such a repository (`domain/organisation/apt-reposit
 ### Macs
 
 A Mac reports its apps as `mac:` entries and its Homebrew software as `brew:` entries. How the
-agent reads them: `docs/agents.md`, "Software inventory". Cloudable only reads a Mac. It installs,
-updates and removes nothing there.
+agent reads them: `docs/agents.md`, "Software inventory". Cloudable reads a Mac's apps and never
+changes them. It installs, updates and removes Homebrew packages, only through a recorded
+decision: a person asks (with the same `package_install` approval as on a cloud device), or an
+admin sets the entry to an Ensure setting.
 
 - **Each device sees only its own kind.** A cloud device never reports `mac:` or `brew:`, and a Mac
   never reports apt, npm, pipx, cargo, nix or `home:`. So the resolved manifest is filtered by the
   device's kind before it is compared (`manifestForDeviceKind` in `domain/device/manifest.ts`). A
   Linux-only org manifest does not make a Mac show anything missing, and `mac:` entries never show
   missing on a cloud device. The filter is `packageAppliesToDeviceKind` in the contracts package.
-- **Allowed only.** `mac:` and `brew:` entries can be Allowed. Ensure installed and Ensure latest
-  version are refused with a 422 `invalid_ensure_setting`, at every scope, like `home:`. The console
-  disables those options for them. A version pin is accepted and compared as reported.
+- **`mac:` is Allowed only.** Ensure installed and Ensure latest version are refused with a 422
+  `invalid_ensure_setting`, at every scope, like `home:`. The console disables those options. A
+  person cannot ask to install or remove a `mac:` app either. A version pin is accepted and
+  compared as reported.
+- **`brew:` works like the Linux managers.** Allowed: a person asks, an approver says yes, the
+  agent installs it. Ensure installed: Cloudable installs it when missing. Ensure latest version:
+  also upgrades it when `brew outdated` lists it. A removal is queued without an approval, and is
+  refused for an ensured entry (`ensured_package`). A version pin is compared as reported, but
+  cannot be installed: see "Ensure settings". On a cloud device a `brew:` name is refused, and on
+  a Mac an apt or other Linux name is refused (`read_only_device`).
+- **Formula or cask.** `brew:<name>` is a formula or a cask. The agent asks Homebrew
+  (`brew info --json=v2`). What is installed wins. Otherwise a formula wins over a cask of the same
+  name. To install an app, declare its cask (`brew:visual-studio-code`).
+- **How the agent runs Homebrew.** As Homebrew's owner, never as root, and never interactive. It
+  runs `brew update` before an install or upgrade, at most once an hour. Details and failure
+  reasons: `docs/agents.md`, "Homebrew actions". In short, it fails cleanly and installs nothing
+  when Homebrew is missing or older than 7.0 (`homebrew_missing`, `homebrew_too_old`), when
+  Homebrew belongs to another macOS user than the one signed in (`homebrew_owner_mismatch`), and
+  when a cask runs a macOS installer that needs an administrator's password
+  (`needs_admin_password`). Cloudable never installs Homebrew and never types a password. Each
+  outcome event says which macOS user's Homebrew ran it (`osUser`).
+- **A sleeping laptop.** An action waits until the Mac next polls. Its expiry clock starts only
+  when the agent collects it, so a Mac asleep for a week still gets it when it wakes. A collected
+  Homebrew action expires 40 minutes later if no result came, for example because the lid closed
+  mid-install. That is recorded as a failure, and an Ensure setting tries again after the retry
+  wait.
 - **Apple's own apps are baseline.** A Mac has no image to take a baseline from. Instead every
   `mac:com.apple.*` app counts as shipped with the Mac (`isMacBaselinePackage`). That covers what
   macOS installs (Safari) and what Apple sells or gives away (Xcode, Pages, Keynote). None of them
@@ -525,7 +556,10 @@ updates and removes nothing there.
   Trade-off: a formula someone asked for that another formula also needs is judged through that
   other one. Declare the other one and the first is covered.
 - **A cask and its app.** A cask that installs an app shows twice: `brew:google-chrome` and
-  `mac:com.google.Chrome`. Declare one and make the other a part of it.
+  `mac:com.google.Chrome`. To have Cloudable install an app, declare the cask (Allowed or Ensure)
+  and declare the `mac:` app as a part of it (`partOf`, see "Parts"). The app is then allowed
+  while the cask is, and the check does not flag it. The other way round works for reading only:
+  a `mac:` parent cannot be installed.
 - **Old agents.** A Mac agent from before inventory sends no inventory. Its Mac stays out of the
   "no undeclared software" check until a newer agent reports one.
 

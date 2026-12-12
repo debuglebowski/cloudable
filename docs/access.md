@@ -45,8 +45,8 @@ Every one of these is recorded with the person who did it.
 
 A Mac is a device too, but only some rows apply to it. Scan now applies to both. Connect,
 snapshots, restore, restart, upgrade, stop, start, size and CPU are cloud only: on a Mac they are a 422
-`not_supported_for_physical_device` that says so. Package requests are refused with
-`read_only_device`. Report lost and mark found are for Macs only: on a cloud device they are a
+`not_supported_for_physical_device` that says so. Package requests on a Mac apply to
+Homebrew (`brew:`) packages only. Any other is refused with `read_only_device`. Report lost and mark found are for Macs only: on a cloud device they are a
 422 `not_supported_for_cloud_device`. `deviceActionAppliesTo` in `roles.ts` holds this, and the
 console uses it to hide what does not apply.
 

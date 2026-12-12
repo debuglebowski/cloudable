@@ -14,7 +14,7 @@ The toolbox is the `slay` CLI. When you omit the task-id, most `slay` commands a
 
 # Cloudable
 
-Governed devices: persistent cloud Linux devices, one per person, provisioned from identity, and enrolled Macs, which people hold and Cloudable watches read-only. Controlled by policy, evidenced for audit. Cloud is Azure only. MIT.
+Governed devices: persistent cloud Linux devices, one per person, provisioned from identity, and enrolled Macs, which people hold and Cloudable watches read-only, except Homebrew packages installed through a recorded decision. Controlled by policy, evidenced for audit. Cloud is Azure only. MIT.
 
 The buyer answers the auditor. This is not a developer productivity tool.
 
@@ -93,4 +93,5 @@ Never build: SSH public key upload, per-device passwords or 2FA codes, shared de
 Each package in the manifest has a setting. *Allowed* means a device may have it, and a person
 installs it. *Ensure installed* means Cloudable installs it when missing, or, with a version pin,
 when the installed version is not one the pin allows. *Ensure latest version* also keeps it
-updated. Nothing else moves a device towards its manifest.
+updated. Nothing else moves a device towards its manifest. On a Mac only Homebrew (`brew:`)
+packages can be installed this way; Mac apps (`mac:`) are only read.
