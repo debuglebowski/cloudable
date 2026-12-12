@@ -203,6 +203,8 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   machine_vulnerability_scans: {
     newName: "device_vulnerability_scans",
     renameColumns: { machine_id: "device_id" },
+    // 0044, what a Mac's scan could check. Null on every old row.
+    addColumns: ["coverage"],
   },
   machine_vulnerabilities: {
     newName: "device_vulnerabilities",

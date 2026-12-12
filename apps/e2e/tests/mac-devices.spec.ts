@@ -114,6 +114,17 @@ test.afterAll(async () => {
   try {
     await db.delete(schema.deviceCredentials).where(eq(schema.deviceCredentials.orgId, orgId));
     await db.delete(schema.enrollTokens).where(eq(schema.enrollTokens.orgId, orgId));
+    const orgDevices = db
+      .select({ id: schema.devices.id })
+      .from(schema.devices)
+      .where(eq(schema.devices.orgId, orgId));
+    await db
+      .delete(schema.deviceVulnerabilities)
+      .where(inArray(schema.deviceVulnerabilities.deviceId, orgDevices));
+    await db
+      .delete(schema.deviceVulnerabilityScans)
+      .where(inArray(schema.deviceVulnerabilityScans.deviceId, orgDevices));
+    await db.delete(schema.settingValues).where(eq(schema.settingValues.scopeId, orgId));
     await db.delete(schema.devices).where(eq(schema.devices.orgId, orgId));
     await db.delete(schema.events).where(eq(schema.events.orgId, orgId));
     const authIds = [admin?.authUserId, member?.authUserId].filter((id): id is string => !!id);
@@ -270,14 +281,15 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
   for (const name of ["Stop", "Start", "Restart", "Resize", "Upgrade", "Connect", "Files"]) {
     await expect(main.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
-  for (const name of ["Vulnerabilities", "Sessions", "Snapshots"]) {
+  for (const name of ["Sessions", "Snapshots"]) {
     await expect(main.getByRole("tab", { name })).toHaveCount(0);
   }
+  // A Mac scans its Homebrew formulae, so it keeps the vulnerabilities tab.
+  await expect(main.getByRole("tab", { name: "Vulnerabilities" })).toHaveCount(1);
   for (const label of ["Provider", "Region", "Size", "Image", "Profile", "Last verified"]) {
     await expect(props.getByText(label, { exact: true })).toHaveCount(0);
   }
   await expect(main.getByText("Compute", { exact: true })).toHaveCount(0);
-  await expect(main.getByText(/vulnerab/i)).toHaveCount(0);
   await expect(main.getByText(/\bSSH\b/)).toHaveCount(0);
   await expect(main.getByText(/package/i)).toHaveCount(0);
   await shot(page, testInfo, "04-mac-page-member");
@@ -321,6 +333,7 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
     "Properties",
     "Manifest",
     "Compliance",
+    "Vulnerabilities",
     "Activity",
   ]);
   for (const name of ["Stop", "Restart", "Resize", "Upgrade", "Connect", "Files"]) {
@@ -351,6 +364,95 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
   await main.getByRole("tab", { name: "Compliance" }).click();
   await expect(main.getByText(/brew:jq/)).toBeVisible();
   await expect(main.getByText(/mac:com\.google\.Chrome/)).toHaveCount(0);
+});
+
+test("the Mac's vulnerabilities: Scan now, answered by brew vulns, Homebrew formulae only", async ({
+  page,
+}, testInfo) => {
+  // An admin turned scanning on for the org.
+  const { client, db } = connect();
+  try {
+    await db.insert(schema.settingValues).values({
+      scopeType: "org",
+      scopeId: orgId,
+      key: "security.vulnerabilityScan.enabled",
+      value: true,
+      source: "org",
+    });
+  } finally {
+    await client.end();
+  }
+
+  await signIn(page, member);
+  await page.goto(`/devices/${deviceId}`);
+  const main = page.getByRole("main");
+  await main.getByRole("tab", { name: "Vulnerabilities" }).click();
+  await expect(main.getByText("Never scanned")).toBeVisible();
+  await main.getByRole("button", { name: "Scan now" }).click();
+  await expect(main.getByText(/Scan requested/)).toBeVisible();
+
+  // The Mac's agent: the poll carries the request and no scanner to install, and the scan
+  // (brew vulns, as Homebrew's owner) answers it.
+  const attested = await attest("device_credential", deviceCredential);
+  expect(attested.status).toBe(200);
+  const bearer = attested.body.bearerToken as string;
+  const poll = await agent("poll", { bearer });
+  expect(poll.status).toBe(200);
+  const requestId = (poll.body.scanRequest as { id: string }).id;
+  const settings = poll.body.settings as { vulnerabilityScan: { release: unknown } };
+  expect(settings.vulnerabilityScan.release).toBeNull();
+  const now = new Date().toISOString();
+  const reported = await agent("report", {
+    bearer,
+    body: {
+      agentVersion: "e2e",
+      observedAt: now,
+      openPorts: [],
+      configState: { runningAccessMethods: [] },
+      posture: MAC_POSTURE,
+      ...MAC_INVENTORY,
+      vulnerabilityScan: {
+        scanId: randomUUID(),
+        scanner: "brew-vulns",
+        scannerVersion: "7.0.17",
+        scope: "os",
+        startedAt: now,
+        finishedAt: now,
+        outcome: "completed",
+        dbBuiltAt: now,
+        truncated: false,
+        findings: [
+          {
+            vulnerabilityId: "CVE-2026-32316",
+            ecosystem: "brew",
+            packageName: "brew:jq",
+            installedVersion: "1.8.1",
+            fixedVersion: null,
+            severity: "high",
+          },
+        ],
+        coverage: { checked: 178, skipped: 82, approximate: 4 },
+        requestId,
+      },
+    },
+  });
+  expect(reported.status).toBe(200);
+
+  await page.reload();
+  await main.getByRole("tab", { name: "Vulnerabilities" }).click();
+  await expect(main.getByText("Up to date")).toBeVisible();
+  await expect(main.getByText("brew vulns (Homebrew 7.0.17)")).toBeVisible();
+  await expect(main.getByText("OSV.dev, read live at each scan")).toBeVisible();
+  await expect(
+    main.getByText("178 formulae checked, 82 not checked, 4 judged by the current formula"),
+  ).toBeVisible();
+  await expect(main.getByText(/Homebrew formulae only/)).toBeVisible();
+  await expect(main.getByText(/Apps and casks are not scanned/)).toBeVisible();
+  await expect(main.getByRole("row").filter({ hasText: "brew:jq" })).toContainText(
+    "CVE-2026-32316",
+  );
+  await expect(main.getByText("Not installed")).toHaveCount(0);
+  await shot(page, testInfo, "05b-mac-vulnerabilities");
 });
 
 test("reporting the Mac lost cuts its agent off; marking it found asks for a new token", async ({
