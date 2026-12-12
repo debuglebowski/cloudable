@@ -1,0 +1,4 @@
+#!/bin/sh
+# Cloudable agent package: before the files change, stop a running agent. Runs as root.
+/bin/launchctl bootout system/com.cloudable.agent 2>/dev/null || true
+exit 0

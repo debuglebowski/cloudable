@@ -43,6 +43,20 @@ export interface CreateEnrollTokenResponse {
    * For a physical device (a Mac) it fetches `/install/mac.sh` and runs it with the token.
    */
   readonly command: string;
+  /**
+   * A Mac only, and only when this control plane serves the installer package: the other way to
+   * install. `url` is the package (`GET /install/mac.pkg`), and `enrollCommand` what to run once
+   * it is installed. See `docs/agents.md`, "The installer package".
+   */
+  readonly macPackage?: MacPackageEnrollment | null;
+}
+
+/** Installing a Mac with the package, then enrolling it with the token. */
+export interface MacPackageEnrollment {
+  readonly url: string;
+  readonly enrollCommand: string;
+  /** Signed with a Developer ID and notarized, so Gatekeeper accepts it. */
+  readonly notarized: boolean;
 }
 
 /** The platforms a physical device can be. Apple Silicon Macs only (decision D7). */

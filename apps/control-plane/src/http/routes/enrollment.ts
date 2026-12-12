@@ -43,6 +43,15 @@ const enrollTokenCreatedFields = {
   enrollToken: enrollTokenSchema,
   token: Schema.String,
   command: Schema.String,
+  macPackage: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        url: Schema.String,
+        enrollCommand: Schema.String,
+        notarized: Schema.Boolean,
+      }),
+    ),
+  ),
 };
 
 export const EnrollmentGroup = HttpApiGroup.make("enrollment")

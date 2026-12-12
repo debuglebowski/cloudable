@@ -1,5 +1,18 @@
 import { agentPlatformFor } from "./platform";
 
+// `cloudable-agent version`: print the build's version (its short commit) and exit.
+if (process.argv[2] === "version") {
+  console.log(process.env.AGENT_VERSION ?? "0.0.0-dev");
+  process.exit(0);
+}
+
+// `cloudable-agent enroll --url <control plane> --token <cet_…>`: on a Mac installed from the
+// package, write the agent's env file and start it. Run as root. See `enroll.ts`.
+if (process.argv[2] === "enroll") {
+  const { runEnrollCommand } = await import("./enroll");
+  process.exit(await runEnrollCommand(process.argv.slice(3)));
+}
+
 // `cloudable-agent posture`: read this device's posture once, print it as JSON, exit. Read-only,
 // needs no control plane and no env file, and changes nothing. For checking what the agent sees
 // on a device, e.g. a Mac before enrolling it.
@@ -57,6 +70,9 @@ if (process.argv.slice(2).includes("vulnerabilities")) {
 if (process.argv.includes("--agent-worker") || process.execPath.endsWith("bun")) {
   await startWorker();
 } else {
+  // A Mac installed from the package and not enrolled yet waits here, idle. See `enroll.ts`.
+  const { waitForEnrollment } = await import("./enroll");
+  await waitForEnrollment();
   const { supervise } = await import("./agent-supervisor");
   await supervise();
 }

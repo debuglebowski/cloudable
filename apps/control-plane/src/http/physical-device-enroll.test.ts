@@ -199,6 +199,10 @@ describe.skipIf(!reachable)("adding a Mac through the HTTP API (requires Postgre
     expect(script.status).toBe(200);
     expect(script.text.startsWith("#!/bin/sh")).toBe(true);
     expect(script.text).not.toContain(token);
+    // No package in this control plane's binaries: no package option, and a plain 404.
+    expect(added.body.macPackage).toBeNull();
+    const pkg = await call("GET", "/install/mac.pkg");
+    expect(pkg.status).toBe(404);
 
     // The Mac's agent attests with the token and gets its own credential.
     const attested = await call("POST", "/api/v1/agent/attest", {
@@ -277,7 +281,7 @@ describe.skipIf(!reachable)("adding a Mac through the HTTP API (requires Postgre
     expect(seen.body).toMatchObject({ kind: "physical", state: "running" });
   });
 
-  test("package actions on a Mac are refused and nothing is queued", async () => {
+  test("Linux package actions on a Mac are refused and nothing is queued", async () => {
     const f = await seed();
     const added = await call("POST", "/api/v1/devices/physical", {
       bearer: f.member.token,

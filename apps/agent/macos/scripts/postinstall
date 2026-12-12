@@ -1,0 +1,48 @@
+#!/bin/sh
+# Cloudable agent package: after the files are in place. Runs as root. See docs/agents.md,
+# "The installer package".
+#
+# The package is the same for every Mac, so it holds no enroll token. Without
+# /etc/cloudable/agent.env the agent starts and waits, idle, until the Mac is enrolled:
+#   sudo /opt/cloudable/agent enroll --url <control plane URL> --token <enroll token>
+# or an IT tool writes that file itself. Nothing in /etc/cloudable is changed here.
+set -eu
+LABEL=com.cloudable.agent
+AGENT=/opt/cloudable/agent
+PLIST="/Library/LaunchDaemons/$LABEL.plist"
+LOG=/var/log/cloudable-agent.log
+
+chown root:wheel /opt/cloudable "$AGENT" /opt/cloudable/uninstall.sh "$PLIST"
+chmod 755 /opt/cloudable "$AGENT" /opt/cloudable/uninstall.sh
+chmod 644 "$PLIST"
+
+# A package built without Apple credentials carries the agent as Bun wrote it, with a signature
+# that does not match, and macOS would kill it. Sign it ad hoc, as /install/mac.sh does. A
+# Developer ID signed agent is left as it is.
+if ! /usr/bin/codesign --verify --strict "$AGENT" 2>/dev/null ||
+  /usr/bin/codesign -dv "$AGENT" 2>&1 | grep -q '^Signature=adhoc'; then
+  /usr/bin/codesign --force --sign - "$AGENT"
+fi
+
+# A self-update the old agent had half done would replace this build when the agent starts.
+rm -f "$AGENT.download"
+if [ -f "$AGENT.update.json" ] &&
+  grep -Eq '"phase":"(scheduled|downloading|staged|starting)"' "$AGENT.update.json"; then
+  rm -f "$AGENT.update.json"
+fi
+
+touch "$LOG"
+chmod 640 "$LOG"
+
+/bin/launchctl enable "system/$LABEL"
+# `bootout` in preinstall can return before launchd has let go of the old job.
+tries=0
+until /bin/launchctl bootstrap system "$PLIST" 2>/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 10 ]; then
+    echo "cloudable: launchd would not start the agent" >&2
+    exit 1
+  fi
+  sleep 1
+done
+exit 0

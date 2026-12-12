@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Cloudable agent</title>
+    <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="13.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="com.cloudable.agent"/>
+    </choices-outline>
+    <choice id="com.cloudable.agent" visible="false">
+        <pkg-ref id="com.cloudable.agent"/>
+    </choice>
+    <pkg-ref id="com.cloudable.agent" version="__VERSION__" onConclusion="none">agent.pkg</pkg-ref>
+</installer-gui-script>

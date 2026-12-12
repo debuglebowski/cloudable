@@ -40,8 +40,150 @@ permissions:
   packages: write
 
 jobs:
+  # The Mac agent and its installer package, on a Mac (pkgbuild, codesign and notarytool are
+  # macOS tools). The image below serves exactly these: the job hands them to the Linux image
+  # build as the `mac-agent` build context (see apps/control-plane/Dockerfile). docs/agents.md,
+  # "The installer package", says how to set the secrets.
+  #
+  # Every Apple secret is optional. Without them the agent and the package are unsigned, the
+  # summary says so, and the build goes on: a self-hoster without a Developer ID still gets a
+  # working package. Signing needs both certificates and the team id; notarizing also needs the
+  # App Store Connect API key.
+  mac-package:
+    name: Build + sign Mac agent package
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Paths
+        run: |
+          echo "KEYCHAIN=$RUNNER_TEMP/cloudable-signing.keychain-db" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/mac-context/mac" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      - name: Build the Mac agent
+        env:
+          GIT_COMMIT: ${{ github.sha }}
+        run: bun run --cwd apps/agent build:darwin-arm64
+
+      - name: Which Apple credentials are set
+        id: creds
+        env:
+          APP_P12: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12 }}
+          APP_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+        run: |
+          sign=false notarize=false
+          if [ -n "$APP_P12" ] && [ -n "$APP_P12_PASSWORD" ] && [ -n "$INSTALLER_P12" ] &&
+            [ -n "$INSTALLER_P12_PASSWORD" ] && [ -n "$TEAM_ID" ]; then
+            sign=true
+            if [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ] && [ -n "$NOTARY_KEY_P8" ]; then
+              notarize=true
+            fi
+          fi
+          echo "sign=$sign" >> "$GITHUB_OUTPUT"
+          echo "notarize=$notarize" >> "$GITHUB_OUTPUT"
+          if ! $sign; then
+            {
+              echo "## :warning: Mac package NOT SIGNED"
+              echo
+              echo "The Apple Developer ID secrets are not set, so the Mac agent and its installer package in this image are unsigned and not notarized."
+              echo "Gatekeeper blocks the package when someone opens it by hand; \`sudo installer -pkg\` and IT tools still install it, and the agent signs itself ad hoc on the Mac."
+              echo "To sign: docs/agents.md, \"The installer package\"."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Mac package not signed::Apple Developer ID secrets are not set. The Mac package in this image is unsigned. See docs/agents.md."
+          elif ! $notarize; then
+            echo "## :warning: Mac package signed but NOT NOTARIZED (no App Store Connect API key secrets)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Mac package not notarized::APPLE_NOTARY_* secrets are not set. The package is signed but not notarized."
+          fi
+
+      - name: Import the signing certificates (temporary keychain)
+        if: steps.creds.outputs.sign == 'true'
+        env:
+          APP_P12: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12 }}
+          APP_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12_PASSWORD }}
+        run: |
+          certs="$RUNNER_TEMP/certs"
+          mkdir -m 700 "$certs"
+          printf '%s' "$APP_P12" | base64 --decode > "$certs/app.p12"
+          printf '%s' "$INSTALLER_P12" | base64 --decode > "$certs/installer.p12"
+          apps/agent/macos/signing-keychain.sh create "$KEYCHAIN" \
+            "$certs/app.p12" "$APP_P12_PASSWORD" "$certs/installer.p12" "$INSTALLER_P12_PASSWORD"
+          rm -rf "$certs"
+
+      - name: Build the package
+        env:
+          SIGN: ${{ steps.creds.outputs.sign }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GIT_COMMIT: ${{ github.sha }}
+        run: |
+          if [ "$SIGN" = true ]; then
+            [[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "APPLE_TEAM_ID is not a team id" >&2; exit 1; }
+            # The identities of this team, by the names Apple gives them.
+            APP_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n "s/.*\"\(Developer ID Application: .* ($TEAM_ID)\)\"/\1/p" | head -1)"
+            INSTALLER_IDENTITY="$(security find-identity -v "$KEYCHAIN" | sed -n "s/.*\"\(Developer ID Installer: .* ($TEAM_ID)\)\"/\1/p" | head -1)"
+            [ -n "$APP_IDENTITY" ] || { echo "no Developer ID Application identity for team $TEAM_ID" >&2; exit 1; }
+            [ -n "$INSTALLER_IDENTITY" ] || { echo "no Developer ID Installer identity for team $TEAM_ID" >&2; exit 1; }
+            export APP_IDENTITY INSTALLER_IDENTITY KEYCHAIN
+          fi
+          apps/agent/macos/build-pkg.sh apps/agent/dist/cloudable-agent-darwin-arm64 \
+            "$(printf '%s' "$GIT_COMMIT" | cut -c1-7)" "$OUT"
+          if [ "$SIGN" = true ]; then
+            [ "$(jq -r .teamId "$OUT/mac-build.json")" = "$TEAM_ID" ] ||
+              { echo "the agent is not signed as Developer ID team $TEAM_ID" >&2; exit 1; }
+          fi
+
+      - name: Notarize and staple
+        if: steps.creds.outputs.notarize == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+        run: |
+          key="$RUNNER_TEMP/notary/AuthKey.p8"
+          mkdir -m 700 "$(dirname "$key")"
+          printf '%s\n' "$NOTARY_KEY_P8" > "$key"
+          apps/agent/macos/notarize.sh "$OUT/cloudable-agent.pkg" "$key" "$NOTARY_KEY_ID" "$NOTARY_ISSUER_ID"
+          rm -rf "$(dirname "$key")"
+          jq -c '.notarized = true' "$OUT/mac-build.json" > "$OUT/mac-build.json.new"
+          mv "$OUT/mac-build.json.new" "$OUT/mac-build.json"
+          echo "## Mac package signed and notarized" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the temporary keychain
+        if: always()
+        run: apps/agent/macos/signing-keychain.sh delete "$KEYCHAIN"
+
+      - name: Package summary
+        run: |
+          {
+            echo '```json'
+            cat "$OUT/mac-build.json"
+            echo '```'
+            echo "sha256 of cloudable-agent.pkg: $(shasum -a 256 "$OUT/cloudable-agent.pkg" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the Mac agent and package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-agent
+          path: ${{ runner.temp }}/mac-context/mac/
+          if-no-files-found: error
+          retention-days: 7
+
   build-and-push:
     name: Build + push control-plane image
+    needs: mac-package
     runs-on: ubuntu-latest
     outputs:
       # The exact, immutable reference the `scan` job below scans — never
@@ -53,6 +195,12 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Download the Mac agent and package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-agent
+          path: ${{ runner.temp }}/mac-context/mac
 
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -74,6 +222,10 @@ jobs:
           push: true
           build-args: |
             GIT_COMMIT=${{ github.sha }}
+          # The Mac agent and package from the mac-package job, in place of the Dockerfile's
+          # empty `mac-agent` stage.
+          build-contexts: |
+            mac-agent=${{ runner.temp }}/mac-context
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # No `latest` tag: the run id makes "what is running right now"

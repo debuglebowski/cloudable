@@ -55,9 +55,31 @@ const tunnelDaemon = daemonTargets.every((target) =>
     )
   : undefined;
 if (!tunnelDaemon) console.warn("agent manifest: no tunnel daemon builds, leaving them out");
+// The Mac installer package (docs/agents.md, "The installer package"), when a Mac built it from
+// this same agent (apps/agent/macos/build-pkg.sh, run by CI before the image build). The
+// control plane serves it at /install/mac.pkg. Absent from a build without a Mac.
+const macBuild = join(import.meta.dir, "dist/mac-build.json");
+const macPackageFile = "cloudable-agent.pkg";
+const macPackage = existsSync(join(import.meta.dir, "dist", macPackageFile))
+  ? (() => {
+      const built = existsSync(macBuild)
+        ? (JSON.parse(readFileSync(macBuild, "utf8")) as Record<string, unknown>)
+        : {};
+      return {
+        file: macPackageFile,
+        sha256: createHash("sha256")
+          .update(readFileSync(join(import.meta.dir, "dist", macPackageFile)))
+          .digest("hex"),
+        signed: built.packageSigned === true,
+        notarized: built.notarized === true,
+        teamId: typeof built.teamId === "string" ? built.teamId : null,
+      };
+    })()
+  : undefined;
+if (!macPackage) console.warn("agent manifest: no Mac package, leaving it out");
 // Over the daemon too: a release that changes only the daemon is still a new release.
 const releaseId = createHash("sha256")
-  .update(JSON.stringify({ commit, artifacts, tunnelDaemon }))
+  .update(JSON.stringify({ commit, artifacts, tunnelDaemon, macPackage }))
   .digest("hex");
 writeFileSync(
   join(import.meta.dir, "dist/agent-manifest.json"),
@@ -66,5 +88,6 @@ writeFileSync(
     version: commit.slice(0, 7),
     artifacts,
     ...(tunnelDaemon ? { tunnelDaemon } : {}),
+    ...(macPackage ? { macPackage } : {}),
   }),
 );

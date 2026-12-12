@@ -21,7 +21,12 @@ import { toEventRows } from "../../services/EventBus";
 import { buildEvent } from "../build-event";
 import { generateDefaultDeviceName } from "../device/default-name";
 import { InvalidDeviceRequestError } from "../device/errors";
-import { enrollCommandFor, insertEnrollToken, toTokenView } from "./enrollment";
+import {
+  enrollCommandFor,
+  insertEnrollToken,
+  macPackageEnrollmentFor,
+  toTokenView,
+} from "./enrollment";
 
 /** The platforms a physical device can be. Apple Silicon Macs only (decision D7). */
 export type PhysicalPlatform = "darwin";
@@ -137,6 +142,7 @@ export const addPhysicalDevice = (
       enrollToken: toTokenView(row, now),
       token,
       command: enrollCommandFor(config.controlPlaneBaseUrl, token, "physical"),
+      macPackage: macPackageEnrollmentFor(config.controlPlaneBaseUrl, token),
     };
   });
 

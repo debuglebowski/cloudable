@@ -3,6 +3,7 @@ import path from "node:path";
 import { HttpApiBuilder, HttpRouter, HttpServerResponse } from "@effect/platform";
 import { Effect } from "effect";
 import { config } from "../../config";
+import { getMacPackage } from "../../domain/agent-update/release";
 import { CARGO_AUDITABLE_BINARY_FILES } from "../../domain/vulnerability-scan/scan-tools-release";
 import { SCANNER_BINARY_FILES } from "../../domain/vulnerability-scan/scanner-release";
 
@@ -95,6 +96,24 @@ export const BinariesRouteLive = HttpApiBuilder.Router.use((router) =>
         return yield* HttpServerResponse.text(script, {
           contentType: "text/x-shellscript; charset=utf-8",
           headers: { "cache-control": "no-store" },
+        });
+      }),
+    );
+    // The Mac installer package (docs/agents.md, "The installer package"). The same for every
+    // Mac and holds no secret, so unauthenticated like the binaries. Its SHA-256 is in
+    // `agent-manifest.json` under `macPackage`. Only an image CI built with a Mac has one.
+    yield* router.get(
+      "/install/mac.pkg",
+      Effect.gen(function* () {
+        const pkg = getMacPackage();
+        if (pkg === null) {
+          return yield* HttpServerResponse.text("this control plane has no Mac package\n", {
+            status: 404,
+          });
+        }
+        return yield* HttpServerResponse.file(path.join(config.agentBinariesDir, pkg.file), {
+          contentType: "application/octet-stream",
+          headers: { "content-disposition": 'attachment; filename="cloudable-agent.pkg"' },
         });
       }),
     );

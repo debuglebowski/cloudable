@@ -65,6 +65,16 @@ sudo ln -s cloudable /usr/local/bin/cable
 
 Releases are built for Linux only. On macOS or Windows, use the checkout.
 
+## Macs: the installer package
+
+Besides the `curl … | sudo sh` install, the control plane serves a macOS installer package at
+`/install/mac.pkg`, for IT tools (Jamf, Kandji, Intune) or by hand. CI builds it on a macOS runner
+with the image (`.github/workflows/rebuild-base-image.yml`). To have it signed and notarized, so
+Gatekeeper accepts it, set your own Apple Developer ID secrets on the repository that builds your
+image. Without them it is built unsigned, which `sudo installer -pkg` and IT tools still install.
+Cloudable's Developer ID is not shared: self-hosters use their own or ship unsigned. Steps and the
+exact secret names: `docs/agents.md`, "The installer package".
+
 `cloudable help` lists every command, `cloudable <command> --help` explains one, and
 `cloudable version` says which build you are on. `cloudable connect <device>` opens a terminal on a
 device; read `docs/access.md` for how that reaches it without any inbound port.

@@ -21,6 +21,16 @@
 # above — not by overriding --build-arg at build time).
 ARG BUN_VERSION=1.3.6
 
+# ---- Mac agent and package (optional) -------------------------------------
+# The Mac build of the agent and its installer package, made and signed on a Mac by CI
+# (rebuild-base-image.yml, job mac-package; apps/agent/macos/build-pkg.sh) from this same commit.
+# CI passes them in as a named build context that replaces this stage:
+#   --build-context mac-agent=<dir holding mac/cloudable-agent-darwin-arm64, mac/cloudable-agent.pkg, mac/mac-build.json>
+# Without it (a local build, trivy-scan.yml) this stage is empty: the builder cross-compiles the
+# Mac agent itself, as before, and the image has no package. See docs/agents.md, "macOS".
+FROM oven/bun:${BUN_VERSION}-slim AS mac-agent
+RUN mkdir -p /mac
+
 # ---- Builder ----------------------------------------------------------
 FROM oven/bun:${BUN_VERSION}-slim AS builder
 WORKDIR /app
@@ -86,6 +96,9 @@ ENV VITE_API_URL=""
 # "is this device's agent current?" is a comparison with the deployed commit.
 ARG GIT_COMMIT=""
 
+# The Mac agent and package from the mac-agent stage above, when CI made them.
+COPY --from=mac-agent /mac /app/mac-in
+
 RUN GIT_COMMIT=$GIT_COMMIT bun run --cwd packages/contracts build \
  && bun run --cwd packages/events build \
  && bun run --cwd packages/schema build \
@@ -93,10 +106,18 @@ RUN GIT_COMMIT=$GIT_COMMIT bun run --cwd packages/contracts build \
  && bun run --cwd apps/control-plane build \
  && bun run --cwd apps/agent build \
  && bun run --cwd apps/agent build:arm64 \
- && bun run --cwd apps/agent build:darwin-arm64 \
+ && if [ -f /app/mac-in/cloudable-agent-darwin-arm64 ]; then \
+      want="$(printf '%s' "$GIT_COMMIT" | cut -c1-7)" \
+      && grep -q "\"version\":\"$want\"" /app/mac-in/mac-build.json \
+      || { echo "the Mac build is not from commit $want" >&2; exit 1; } \
+      && cp /app/mac-in/cloudable-agent-darwin-arm64 /app/mac-in/cloudable-agent.pkg \
+            /app/mac-in/mac-build.json apps/agent/dist/; \
+    else bun run --cwd apps/agent build:darwin-arm64; fi \
  && bun run --cwd apps/tunnel-daemon build \
  && bun run --cwd apps/tunnel-daemon build:arm64 \
  && bun apps/agent/scripts-manifest.ts \
+ && mkdir -p /app/mac-out \
+ && if [ -f apps/agent/dist/cloudable-agent.pkg ]; then cp apps/agent/dist/cloudable-agent.pkg /app/mac-out/; fi \
  && bun run --cwd apps/console build
 
 # Re-resolve node_modules for production only, so devDependencies
@@ -200,10 +221,14 @@ COPY --from=builder --chown=bun:bun /app/apps/control-plane ./apps/control-plane
 COPY --from=builder --chown=bun:bun /app/apps/agent/dist/agent-manifest.json /app/binaries/agent-manifest.json
 COPY --from=builder --chown=bun:bun /app/apps/agent/dist/cloudable-agent-linux-x64 /app/binaries/cloudable-agent-linux-x64
 COPY --from=builder --chown=bun:bun /app/apps/agent/dist/cloudable-agent-linux-arm64 /app/binaries/cloudable-agent-linux-arm64
-# The Mac agent (Apple Silicon only). Cross-compiled on Linux. Bun 1.3.6 leaves it with a code
-# signature that does not match, so macOS would kill it on start: the Mac signs it ad hoc itself,
-# after the checksum matched (`/install/mac.sh`, and the agent's own self-update).
+# The Mac agent (Apple Silicon only). From the Mac CI job when there was one, else cross-compiled
+# here. Signed with a Developer ID when CI had Apple's credentials. Otherwise Bun 1.3.6 leaves it
+# with a code signature that does not match, and the Mac signs it ad hoc itself, after the
+# checksum matched (`/install/mac.sh`, the package, and the agent's own self-update).
 COPY --from=builder --chown=bun:bun /app/apps/agent/dist/cloudable-agent-darwin-arm64 /app/binaries/cloudable-agent-darwin-arm64
+# The Mac installer package, served at GET /install/mac.pkg. Only in an image CI built with a Mac
+# (see the mac-agent stage); the directory is empty otherwise.
+COPY --from=builder --chown=bun:bun /app/mac-out/ /app/binaries/
 COPY --from=builder --chown=bun:bun /app/apps/tunnel-daemon/dist/cloudable-tunnel-daemon-linux-x64 /app/binaries/cloudable-tunnel-daemon-linux-x64
 COPY --from=builder --chown=bun:bun /app/apps/tunnel-daemon/dist/cloudable-tunnel-daemon-linux-arm64 /app/binaries/cloudable-tunnel-daemon-linux-arm64
 

@@ -824,6 +824,10 @@ The owner adds a Mac for themselves, or an admin adds one for any active person 
   curl -fsSL '<control plane>/install/mac.sh' | sudo sh -s -- '<enroll token>'
   ```
 
+  When the control plane serves the installer package, the response also has `macPackage`: the
+  package URL and the command that enrolls the Mac once the package is in. `cloudable devices
+  add-mac` prints both ways. See "The installer package".
+
 - On the agent's first attest the token is spent and the Mac gets its own credential
   (`device.enroll_token_used`, `device.credential_issued`). Its first check-in moves the device
   to `running` (`device.first_seen`). Its first posture fills `serial_number`, `model` and
@@ -857,8 +861,115 @@ file already there, it reinstalls and keeps the Mac's credential.
 
 curl sets no quarantine flag on what it downloads, so Gatekeeper never sees the binary and no
 notarization is needed (checked on macOS 27.2: only `com.apple.provenance`, which blocks
-nothing). The script removes `com.apple.quarantine` anyway, in case something else set it. A
-signed and notarized `.pkg` comes later.
+nothing). The script removes `com.apple.quarantine` anyway, in case something else set it. For
+IT tools there is the installer package, next.
+
+### The installer package
+
+`GET /install/mac.pkg`, served without authentication, like the binaries. One package for every
+Mac, built in CI from the same Mac agent the image serves (`apps/agent/macos/build-pkg.sh`). Its
+SHA-256 is in `agent-manifest.json` under `macPackage`, with `signed`, `notarized` and `teamId`.
+An image built without a Mac (a local `docker build`) has none, and the route answers 404.
+
+It installs:
+
+| Path | What |
+| :--- | :--- |
+| `/opt/cloudable/agent` | The agent |
+| `/opt/cloudable/uninstall.sh` | Removes everything again (see "Uninstall") |
+| `/Library/LaunchDaemons/com.cloudable.agent.plist` | The canonical plist, `apps/agent/launchd` |
+
+`preinstall` stops a running agent. `postinstall` signs the agent ad hoc unless it is Developer ID
+signed, drops a half-done self-update, and starts the LaunchDaemon. Apple Silicon and macOS 13 or
+later only. The package writes nothing in `/etc/cloudable`.
+
+**Enrollment.** A package cannot carry a per-device enroll token, so the agent it installs starts
+and waits, idle, until the Mac is enrolled. It logs once that it waits, and checks for its env
+file every 5 seconds. launchd does not restart it in a loop. Two ways to enroll, both need the
+token from adding the Mac:
+
+1. On the Mac, as an admin user, after the package:
+
+   ```sh
+   sudo /opt/cloudable/agent enroll --url '<control plane>' --token '<enroll token>'
+   ```
+
+   It writes `/etc/cloudable/agent.env` (directory 0700, file 0600) and restarts the agent. A new
+   token removes the old device credential, so the Mac enrolls again, as with the script.
+2. The IT tool writes `/etc/cloudable/agent.env` itself, before or after the package, owned by
+   root and 0600:
+
+   ```sh
+   CONTROL_PLANE_URL='<control plane>'
+   MACHINE_TOKEN='<enroll token>'
+   ```
+
+   The idle agent sees it within 5 seconds.
+
+Running the package again upgrades the agent and keeps its env file and credential. Self-update
+works the same as after the script.
+
+**Built by** the `mac-package` job of `.github/workflows/rebuild-base-image.yml`, on a macOS
+runner, before the image. The Linux image build takes its agent and package as the `mac-agent`
+build context (`apps/control-plane/Dockerfile`), so the image serves exactly the binary that is in
+the package. The steps:
+
+1. `bun build --compile` the Mac agent from this commit.
+2. With Apple's secrets: import both certificates into a temporary keychain
+   (`apps/agent/macos/signing-keychain.sh`), sign the agent with the Developer ID Application
+   identity, hardened runtime and `apps/agent/macos/entitlements.plist` (JIT, which Bun needs),
+   and the package with the Developer ID Installer identity. Both with Apple's timestamp.
+3. `pkgbuild` and `productbuild` (`apps/agent/macos/distribution.xml`).
+4. With the API key: `xcrun notarytool submit --wait`, then `xcrun stapler staple`
+   (`apps/agent/macos/notarize.sh`). Anything but Accepted fails the job, with Apple's log.
+5. Delete the temporary keychain, always.
+
+Without the secrets the job builds an unsigned package, says so loudly in the job summary and as
+a warning, and does not fail. An unsigned package installs with `sudo installer -pkg` and with IT
+tools. Gatekeeper blocks it when someone opens it by hand. Signed and notarized, Gatekeeper takes
+it either way.
+
+**Setting the secrets.** The Developer ID belongs to whoever builds the image: a self-hoster uses
+their own, or ships unsigned. You need an Apple Developer Program membership (the Account Holder
+creates Developer ID certificates).
+
+1. Team id: developer.apple.com, Account, Membership details. Ten characters.
+2. Developer ID Application certificate: on a Mac, Keychain Access, Certificate Assistant, Request
+   a Certificate From a Certificate Authority, saved to disk. Then developer.apple.com,
+   Certificates, +, "Developer ID Application" (profile type G2 Sub-CA), upload the request,
+   download the `.cer`, open it to add it to the keychain.
+3. Developer ID Installer certificate: the same, with "Developer ID Installer".
+4. Export each from Keychain Access (My Certificates, the certificate with its private key, Export,
+   `.p12`, with a password).
+5. App Store Connect API key: appstoreconnect.apple.com, Users and Access, Integrations, Team Keys,
+   +, access "Developer". Note the key id and the issuer id, and download the `.p8` (only once).
+6. Set them on the repository that builds the image:
+
+   ```sh
+   gh secret set APPLE_TEAM_ID --body 'ABCDE12345'
+   base64 -i developer-id-application.p12 | gh secret set APPLE_DEVELOPER_ID_APP_P12
+   gh secret set APPLE_DEVELOPER_ID_APP_P12_PASSWORD --body '<.p12 password>'
+   base64 -i developer-id-installer.p12 | gh secret set APPLE_DEVELOPER_ID_INSTALLER_P12
+   gh secret set APPLE_DEVELOPER_ID_INSTALLER_P12_PASSWORD --body '<.p12 password>'
+   gh secret set APPLE_NOTARY_KEY_ID --body '<key id>'
+   gh secret set APPLE_NOTARY_ISSUER_ID --body '<issuer id>'
+   gh secret set APPLE_NOTARY_KEY_P8 < AuthKey_<key id>.p8
+   ```
+
+7. Run "Rebuild control-plane image" (`gh workflow run rebuild-base-image.yml`). The job summary
+   says "signed and notarized". Check a Mac with `pkgutil --check-signature` and
+   `spctl --assess --type install -v` on the downloaded package.
+
+Signing needs the two certificates, their passwords and the team id; notarizing also needs the
+three `APPLE_NOTARY_*` secrets. With only the first five the package is signed and not notarized.
+These secrets sign code; they are not cloud credentials (invariant 1 is about cloud access).
+
+**Checked in CI.** The Mac install check builds the unsigned package, serves it from the control
+plane, installs it with `sudo installer -pkg`, checks the idle agent, enrolls it with `agent
+enroll`, and removes it with `uninstall.sh`. A second job signs the agent and the package with a
+throwaway self-signed certificate in a temporary keychain (`scripts/mac-package-signing-check.sh`):
+it proves the signing commands, the hardened runtime and the keychain handling. Notarizing is not
+checked there; only a real Developer ID can be notarized.
 
 ### launchd
 
@@ -877,14 +988,33 @@ an exact copy, and `install-mac.test.ts` fails if they differ.
 
 Apple Silicon runs only signed code. The Mac build that Bun 1.3.6 writes carries a signature
 that does not match its contents, so macOS kills it at start (exit 137). That is true for a
-native and a cross-compiled build alike. The Mac therefore signs the build ad hoc itself
-(`codesign --force --sign -`), after the SHA-256 matched: the install script, and the agent's
-self-update before it activates a new build. An ad hoc signature says nothing about who built
-the binary; the checksum against the control plane's manifest does that.
+native and a cross-compiled build alike. An image built with Apple's secrets serves a Mac build
+signed with a Developer ID (see "The installer package"). Otherwise the Mac signs the build ad
+hoc itself (`codesign --force --sign -`), after the SHA-256 matched: the install script, the
+package's postinstall, and the agent's self-update before it activates a new build. An ad hoc
+signature says nothing about who built the binary; the checksum against the control plane's
+manifest does that.
+
+A Developer ID signature does, and it is kept (`apps/agent/src/mac-signature.ts`, and the same
+rule in the install script):
+
+- A team counts only when the signature verifies against Apple's Developer ID requirement for it
+  (`anchor apple generic`, the Developer ID intermediate and leaf, `subject.OU` = the team). A
+  self-signed certificate naming a team does not.
+- The running agent is Developer ID signed: a new build must be signed by the same team, or it is
+  not installed. The self-update is recorded as failed (`could not prepare the staged binary`)
+  and the old agent keeps running; the install script stops before it changes anything. So a
+  control plane cannot swap a signed agent for code someone else signed.
+- The running agent is not: a Developer ID signed build keeps its signature, any other is signed
+  ad hoc, as before.
+- To go from a signed agent back to unsigned builds (an image built without the secrets), or to
+  another team, uninstall and install again.
 
 ### Uninstall
 
-As an admin user on the Mac:
+Installed from the package: `sudo /opt/cloudable/uninstall.sh`. It runs the steps below and also
+removes the package receipt (`pkgutil --forget com.cloudable.agent`). Installed with the script,
+as an admin user on the Mac:
 
 ```sh
 sudo launchctl bootout system/com.cloudable.agent
@@ -931,9 +1061,9 @@ After a successful normal report, a due update downloads to `<binary>.download`
 on the executable's filesystem. Downloads have a size cap, timeout, no redirects,
 and must match both the streamed and on-disk SHA-256. The worker exits only after
 the verified stage and journal have been flushed. The supervisor rechecks the
-checksum, on a Mac signs the stage ad hoc (see "macOS"), durably copies the current
+checksum, on a Mac checks or makes the stage's signature (see "Code signing"), durably copies the current
 executable to `<binary>.previous`, atomically renames the stage over the executable, and
-starts a new worker. A stage that cannot be signed is removed and the update recorded as failed. It confirms startup
+starts a new worker. A stage that cannot be signed, or is not signed by the running agent's Developer ID team, is removed and the update recorded as failed. It confirms startup
 only after the new version completes an authenticated poll/report cycle. The
 supervisor stays running during replacement; systemd need not be restarted.
 Identity, service environment, configuration, scanner installation, database/cache and

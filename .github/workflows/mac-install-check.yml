@@ -4,7 +4,9 @@ name: Mac install check
 # passwordless sudo): the control plane from source, a Mac added through the API, the install
 # command it returns run for real (`/install/mac.sh`, launchd, codesign), enrollment and the
 # posture, the software inventory, a vulnerability scan with brew vulns, running the installer again, a self-update to a newer agent, reporting the Mac lost,
-# and the uninstall steps from docs/agents.md.
+# and the uninstall steps from docs/agents.md. Then the installer package: built unsigned, served by
+# the control plane, installed with `installer`, enrolled with `agent enroll`, removed with its
+# uninstall script. A second job signs the package with a throwaway certificate (dry run).
 #
 # The steps live in scripts/mac-install-check.sh, one phase per step below. Never run that
 # script on your own Mac: it installs a launchd daemon and writes to /opt, /etc and /Library.
@@ -18,6 +20,7 @@ on:
       - "apps/control-plane/**"
       - "packages/**"
       - "scripts/mac-install-check.sh"
+      - "scripts/mac-package-signing-check.sh"
       - "docs/agents.md"
       - ".github/workflows/mac-install-check.yml"
   workflow_dispatch:
@@ -90,6 +93,29 @@ jobs:
       - name: Uninstall (docs/agents.md)
         run: scripts/mac-install-check.sh uninstall
 
+      - name: Installer package (unsigned), installed with installer
+        run: scripts/mac-install-check.sh package
+
+      - name: Enroll the package install (agent enroll)
+        run: scripts/mac-install-check.sh package-enroll
+
+      - name: Uninstall the package (/opt/cloudable/uninstall.sh)
+        run: scripts/mac-install-check.sh package-uninstall
+
       - name: Agent and control-plane logs
         if: failure()
         run: scripts/mac-install-check.sh logs
+
+  package-signing:
+    name: sign the installer package (dry run, throwaway certificate)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Bun workspace
+        uses: ./.github/actions/setup-bun
+
+      - name: Sign the agent and the package, check both
+        run: scripts/mac-package-signing-check.sh

@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import type { AgentRelease, AgentUpdateObservation, AgentUpdateReport } from "@cloudable/contracts";
+import { type CommandRunner, prepareMacBuild } from "./mac-signature";
 import { type AgentTarget, agentTargetFor } from "./platform";
 import { type Downloader, sha256OfFile } from "./vulnerability-scan/scanner-install";
 
@@ -41,24 +42,21 @@ interface Journal {
   target?: AgentTarget;
 }
 /**
- * Apple Silicon runs only signed code. The Mac build that `bun build --compile` writes (Bun
- * 1.3.6) carries a signature that no longer matches its contents, so macOS kills it on start.
- * The agent signs it ad hoc with the Mac's own `/usr/bin/codesign`, after the checksum matched.
- * An ad hoc signature proves nothing about who built it; the checksum against the control
- * plane's manifest does that. The install script (`/install/mac.sh`) does the same. Linux: nothing.
+ * Apple Silicon runs only signed code. Before a Mac build replaces the agent, after its checksum
+ * matched: a Developer ID signed agent takes only a build signed by the same team; otherwise a
+ * Developer ID signed build keeps its signature and any other is signed ad hoc with the Mac's
+ * own `/usr/bin/codesign` (`mac-signature.ts`). An ad hoc signature proves nothing about who
+ * built it; the checksum against the control plane's manifest does that. The install script
+ * (`/install/mac.sh`) does the same. Linux: nothing.
  */
-export async function signForMac(path: string, target: AgentTarget): Promise<void> {
+export async function signForMac(
+  path: string,
+  target: AgentTarget,
+  running?: string,
+  run?: CommandRunner,
+): Promise<void> {
   if (!target.startsWith("darwin-")) return;
-  const proc = Bun.spawn(["/usr/bin/codesign", "--force", "--sign", "-", path], {
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  const [stderr, code] = await Promise.all([
-    new Response(proc.stderr as ReadableStream).text(),
-    proc.exited,
-  ]);
-  if (code !== 0) throw new Error(`codesign failed (${code}): ${stderr.trim().slice(0, 200)}`);
+  await prepareMacBuild(path, running, run);
 }
 
 /** Only executable and adjacent updater files are touched. Credentials and scanner state stay put. */
@@ -70,12 +68,12 @@ export class AgentUpdater {
     readonly binary: string,
     /**
      * Makes a verified download runnable, right before it replaces the executable. On a Mac
-     * that is an ad hoc code signature (see `signForMac`). Replaced by tests.
+     * that checks or makes its code signature (see `signForMac`). Replaced by tests.
      */
-    private readonly makeRunnable: (
-      path: string,
-      target: AgentTarget,
-    ) => Promise<void> = signForMac,
+    private readonly makeRunnable: (path: string, target: AgentTarget) => Promise<void> = (
+      path,
+      target,
+    ) => signForMac(path, target, binary),
   ) {
     this.journal = `${binary}.update.json`;
     this.stage = `${binary}.download`;

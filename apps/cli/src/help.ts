@@ -44,7 +44,7 @@ const ENSURE_OPTIONS: ReadonlyArray<OptionSpec> = [
 const ENSURE_NOTES: ReadonlyArray<string> = [
   "Allowed: a device may have it, and a person installs it. Ensure installed: Cloudable installs it when it is missing. Ensure latest version: Cloudable also updates it when the repository has a newer version.",
   "Setting Ensure needs an approval. The installs it then causes do not. Back to Allowed applies at once.",
-  "home: packages cannot be ensured. Ensure latest version cannot have a version pin.",
+  "home: and mac: packages cannot be ensured, nor a brew: package with a version pin. Ensure latest version cannot have a version pin.",
 ];
 
 export const COMMANDS: ReadonlyArray<CommandSpec> = [
@@ -255,7 +255,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
       {
         name: "add-mac",
-        summary: "Add a Mac and print the command that installs its agent",
+        summary: "Add a Mac and print the commands that install its agent",
         options: [
           { flag: "--owner <email|id>", description: "Whose Mac it is (default: you)" },
           { flag: "--name <name>", description: "Device name (default: a generated one)" },
@@ -264,6 +264,7 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
           "You can add a Mac for yourself. An admin can add one for anyone. Recorded.",
           "Apple Silicon only. The agent reads the Mac's security settings and changes nothing.",
           "The command holds a single-use token that works for 7 days. It is printed once.",
+          "Two ways: the install script, or the installer package and then `agent enroll`.",
         ],
       },
       {

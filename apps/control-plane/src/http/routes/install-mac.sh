@@ -6,8 +6,9 @@
 #   curl -fsSL '<control plane>/install/mac.sh' | sudo sh -s -- '<enroll token>'
 #
 # What it does: checks this is an Apple Silicon Mac and it runs as root, downloads the agent,
-# checks its SHA-256 against the control plane's manifest, signs it ad hoc (Bun's own signature
-# does not match its contents, and macOS kills unsigned code), installs it to /opt/cloudable,
+# checks its SHA-256 against the control plane's manifest, keeps its Developer ID signature or
+# signs it ad hoc (Bun's own signature does not match its contents, and macOS kills unsigned
+# code; see docs/agents.md, "Code signing"), installs it to /opt/cloudable,
 # writes /etc/cloudable/agent.env (0600) and runs it under launchd as com.cloudable.agent.
 #
 # Safe to run again. With a new token it re-enrolls: the old device credential is removed and
@@ -26,8 +27,26 @@ ENV_FILE="$ENV_DIR/agent.env"
 CREDENTIAL="$ENV_DIR/device-credential"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 LOG=/var/log/cloudable-agent.log
+# Apple's requirement for a Developer ID signed program. apps/agent/src/mac-signature.ts holds
+# the same one.
+DEVELOPER_ID='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 
 say() { echo "cloudable: $*"; }
+
+# Prints the Developer ID team that signed the file, or nothing: ad hoc, unsigned, not Apple's
+# chain, or no file. The team codesign prints counts only once the signature verifies for it.
+developer_id_team() {
+  [ -f "$1" ] || return 0
+  t="$(/usr/bin/codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  case "$t" in
+    [A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]) ;;
+    *) return 0 ;;
+  esac
+  if /usr/bin/codesign --verify --strict -R="$DEVELOPER_ID and certificate leaf[subject.OU] = \"$t\"" "$1" 2>/dev/null; then
+    echo "$t"
+  fi
+  return 0
+}
 fail() {
   echo "cloudable: $*" >&2
   exit 1
@@ -68,7 +87,18 @@ main() {
   chmod 755 "$WORK/agent"
   # curl sets no quarantine flag. Removed anyway, in case something else did.
   xattr -d com.apple.quarantine "$WORK/agent" 2>/dev/null || true
-  /usr/bin/codesign --force --sign - "$WORK/agent" 2>/dev/null || fail "could not sign the agent with codesign."
+  # A Developer ID signed agent stays with its team: a new build must be signed by the same one.
+  # A Developer ID signed build keeps its signature. Any other is signed ad hoc.
+  NEW_TEAM="$(developer_id_team "$WORK/agent")"
+  OLD_TEAM="$(developer_id_team "$AGENT")"
+  if [ -n "$OLD_TEAM" ] && [ "$NEW_TEAM" != "$OLD_TEAM" ]; then
+    fail "the installed agent is signed by Developer ID team $OLD_TEAM and this build is not. Nothing was installed. To switch, uninstall first (docs/agents.md, \"Uninstall\")."
+  fi
+  if [ -n "$NEW_TEAM" ]; then
+    say "the agent is signed by Developer ID team $NEW_TEAM"
+  else
+    /usr/bin/codesign --force --sign - "$WORK/agent" 2>/dev/null || fail "could not sign the agent with codesign."
+  fi
 
   # Stop the running agent, if any, before its files change.
   launchctl bootout "system/$LABEL" 2>/dev/null || true

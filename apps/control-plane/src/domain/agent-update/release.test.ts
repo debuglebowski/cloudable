@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseAgentManifest } from "./release";
+import { parseAgentManifest, parseMacPackage } from "./release";
 const manifest = {
   version: "9e0f27f",
   releaseId: "release-9e0f27f",
@@ -107,4 +107,43 @@ test("the tunnel daemon builds are optional, and served from their own fixed pat
   expect(
     parseAgentManifest({ ...manifest, tunnelDaemon }, (file) => !file.includes("tunnel-daemon")),
   ).toBeNull();
+});
+
+test("the Mac package is read only when listed well and present", () => {
+  const withPackage = {
+    ...manifest,
+    macPackage: {
+      file: "cloudable-agent.pkg" as const,
+      sha256: "c".repeat(64),
+      signed: true,
+      notarized: true,
+      teamId: "ABCDE12345",
+    },
+  };
+  expect(parseMacPackage(withPackage, () => true)).toEqual(withPackage.macPackage);
+  // The agent release does not depend on it.
+  expect(parseAgentManifest(withPackage, () => true)?.version).toBe("9e0f27f");
+  expect(parseMacPackage(manifest, () => true)).toBeNull();
+  expect(parseMacPackage(withPackage, () => false)).toBeNull();
+  for (const bad of [
+    { ...withPackage.macPackage, file: "../etc/passwd" },
+    { ...withPackage.macPackage, sha256: "nope" },
+  ]) {
+    expect(parseMacPackage({ ...manifest, macPackage: bad }, () => true)).toBeNull();
+  }
+  expect(
+    parseMacPackage(
+      {
+        ...manifest,
+        macPackage: { file: "cloudable-agent.pkg", sha256: "c".repeat(64), teamId: 'x"' },
+      },
+      () => true,
+    ),
+  ).toEqual({
+    file: "cloudable-agent.pkg",
+    sha256: "c".repeat(64),
+    signed: false,
+    notarized: false,
+    teamId: null,
+  });
 });

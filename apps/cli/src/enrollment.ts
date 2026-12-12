@@ -43,8 +43,12 @@ export async function runEnrollTokensCreateCommand(argv: ReadonlyArray<string>):
   console.log(`Works once, until ${shortTime(created.enrollToken.expiresAt)}.`);
   console.log("This is the only time the token is shown:\n");
   console.log(`  ${created.token}\n`);
-  console.log("On the device, as an admin user, run:\n");
-  console.log(`  ${created.command}\n`);
+  if (created.macPackage !== undefined) {
+    printMacOptions(created);
+  } else {
+    console.log("On the device, as an admin user, run:\n");
+    console.log(`  ${created.command}\n`);
+  }
   console.log("The agent then gets its own device credential and stops needing the token.");
 }
 
@@ -65,10 +69,33 @@ export async function runDevicesAddMacCommand(argv: ReadonlyArray<string>): Prom
   }
   console.log(`Added Mac ${added.device.name} (${added.device.id}).`);
   console.log(`Its enroll token works once, until ${shortTime(added.enrollToken.expiresAt)}.`);
-  console.log("This is the only time the command is shown. On the Mac, in Terminal, run:\n");
-  console.log(`  ${added.command}\n`);
-  console.log("It asks for the Mac user's password (sudo). The agent then checks in and");
-  console.log("reports the Mac's security settings. It changes nothing on the Mac.");
+  console.log("This is the only time the token is shown.\n");
+  printMacOptions(added);
+  console.log("The agent then checks in and reports the Mac's security settings.");
+}
+
+/** The two ways onto a Mac: the install script, or the package and then `agent enroll`. */
+export function printMacOptions(
+  created: Pick<CreateEnrollTokenResponse, "command" | "macPackage">,
+  log: (line: string) => void = console.log,
+): void {
+  log("Option 1, on the Mac in Terminal (asks for the Mac user's password):\n");
+  log(`  ${created.command}\n`);
+  const pkg = created.macPackage;
+  if (!pkg) {
+    log("Option 2, the installer package: this control plane has none. See docs/agents.md,");
+    log('"The installer package".\n');
+    return;
+  }
+  log("Option 2, the installer package, for IT tools (Jamf, Kandji, Intune, ...) or by hand:");
+  log(`  ${pkg.url}`);
+  log(
+    pkg.notarized
+      ? "  Signed and notarized: Gatekeeper accepts it."
+      : "  Not signed: Gatekeeper blocks it when opened by hand. sudo installer -pkg works.",
+  );
+  log("Install it, then enroll the Mac with:\n");
+  log(`  ${pkg.enrollCommand}\n`);
 }
 
 export async function runEnrollTokensListCommand(argv: ReadonlyArray<string>): Promise<void> {

@@ -18,6 +18,10 @@
 #   update     restart the control plane on v2, wait for the agent to update itself
 #   lost       report the Mac lost, wait for the agent's next attest to be refused
 #   uninstall  run the uninstall steps from docs/agents.md, check nothing is left
+#   package    the installer package (unsigned, built in the build phase): add a Mac, download
+#              the package from the control plane, `installer -pkg`; the agent waits, idle
+#   package-enroll  `agent enroll` with the token the API returned: enrollment and check-in
+#   package-uninstall  /opt/cloudable/uninstall.sh from the package; nothing is left
 #   logs       print the agent and control-plane logs
 #
 # Needs: DATABASE_URL (migrated), WORK (an empty directory), and bun, jq, psql on PATH.
@@ -143,17 +147,25 @@ stop_control_plane() {
 
 # Builds the Mac agent with the given commit as its version, plus the manifest the control
 # plane reads, into $WORK/<name>. The manifest needs both Linux entries; nothing here runs
-# them, so placeholders stand in when no Linux build is there.
+# them, so placeholders stand in when no Linux build is there. With a third argument "package",
+# also the unsigned installer package, as the release job builds it without Apple's secrets.
 build_release() {
-  local name=$1 commit=$2
+  local name=$1 commit=$2 package=${3:-}
   local dist="$ROOT/apps/agent/dist"
+  rm -f "$dist/cloudable-agent.pkg" "$dist/mac-build.json"
   GIT_COMMIT="$commit" bun run --cwd "$ROOT/apps/agent" build:darwin-arm64
+  if [ "$package" = package ]; then
+    "$ROOT/apps/agent/macos/build-pkg.sh" "$dist/cloudable-agent-darwin-arm64" \
+      "$(printf '%s' "$commit" | cut -c1-7)" "$WORK/$name-package"
+    cp "$WORK/$name-package/cloudable-agent.pkg" "$WORK/$name-package/mac-build.json" "$dist/"
+  fi
   for target in linux-x64 linux-arm64; do
     [ -f "$dist/cloudable-agent-$target" ] || echo placeholder >"$dist/cloudable-agent-$target"
   done
   GIT_COMMIT="$commit" bun "$ROOT/apps/agent/scripts-manifest.ts"
   mkdir -p "$WORK/$name"
   cp "$dist/agent-manifest.json" "$dist"/cloudable-agent-* "$WORK/$name/"
+  if [ "$package" = package ]; then cp "$dist/cloudable-agent.pkg" "$WORK/$name/"; fi
   jq . "$WORK/$name/agent-manifest.json"
   # A placeholder Trivy and its manifest, so this control plane lets an admin turn scanning on.
   # The Mac must never be offered it: the vulnerabilities phase checks nothing was installed.
@@ -174,7 +186,7 @@ phase_build() {
   # Any other version will do: the agent updates whenever the control plane offers a
   # release that is not the one it runs.
   step "building v2"
-  build_release v2 "upd${commit}"
+  build_release v2 "upd${commit}" package
   save V1 "$(jq -r .version "$WORK/v1/agent-manifest.json")"
   save V2 "$(jq -r .version "$WORK/v2/agent-manifest.json")"
 }
@@ -486,6 +498,91 @@ phase_uninstall() {
   stop_control_plane
 }
 
+# The package phases run against v2, which has the package, with a second Mac.
+phase_package() {
+  start_control_plane "$WORK/v2"
+  sign_in
+  step "adding a second Mac, for the package"
+  api POST /api/v1/devices/physical '{"platform":"darwin","name":"ci-mac-pkg"}' >"$WORK/add-mac-pkg.json"
+  jq '{device: .device | {id, name}, macPackage: (.macPackage | .enrollCommand |= sub("cet_.*"; "cet_…"))}' \
+    "$WORK/add-mac-pkg.json"
+  jq -e '.macPackage.url == "'"$CP"'/install/mac.pkg" and .macPackage.notarized == false' "$WORK/add-mac-pkg.json" >/dev/null ||
+    fail "the API offers no package: $(jq -c .macPackage "$WORK/add-mac-pkg.json")"
+  save PKG_DEVICE_ID "$(jq -r .device.id "$WORK/add-mac-pkg.json")"
+  jq -r .macPackage.enrollCommand "$WORK/add-mac-pkg.json" >"$WORK/pkg-enroll-command"
+
+  step "downloading the package from the control plane"
+  curl -fsS -o "$WORK/cloudable-agent.pkg" "$CP/install/mac.pkg"
+  local want got
+  want="$(curl -fsS "$CP/_internal/binaries/agent-manifest.json" | jq -r .macPackage.sha256)"
+  got="$(shasum -a 256 "$WORK/cloudable-agent.pkg" | awk '{ print $1 }')"
+  [ "$got" = "$want" ] || fail "the package's SHA-256 $got is not the manifest's $want"
+  pkgutil --check-signature "$WORK/cloudable-agent.pkg" | grep -q 'no signature' ||
+    fail "the CI package should be unsigned"
+
+  step "installing it with installer"
+  sudo installer -pkg "$WORK/cloudable-agent.pkg" -target /
+  pkgutil --pkg-info com.cloudable.agent >/dev/null || fail "no package receipt"
+  [ -x "$AGENT" ] || fail "$AGENT missing"
+  sudo codesign -v "$AGENT" || fail "$AGENT is not validly signed"
+  codesign -dv "$AGENT" 2>&1 | grep -q 'Signature=adhoc' || fail "$AGENT is not signed ad hoc"
+  [ "$("$AGENT" version)" = "$V2" ] || fail "the package's agent is not $V2"
+  assert_mode /opt/cloudable "755 root wheel"
+  assert_mode "$AGENT" "755 root wheel"
+  assert_mode /opt/cloudable/uninstall.sh "755 root wheel"
+  assert_mode /Library/LaunchDaemons/$LABEL.plist "644 root wheel"
+  diff "$ROOT/apps/agent/launchd/$LABEL.plist" /Library/LaunchDaemons/$LABEL.plist ||
+    fail "the package's plist differs from apps/agent/launchd/$LABEL.plist"
+  if [ -n "$(sudo find /opt/cloudable /Library/LaunchDaemons -name '._*')" ]; then
+    fail "the package left AppleDouble ._ files"
+  fi
+  if sudo test -e /etc/cloudable; then fail "the package wrote /etc/cloudable"; fi
+
+  step "the agent runs and waits, idle, until the Mac is enrolled"
+  wait_for "launchd to run the agent" 30 agent_running
+  wait_for "the agent to say it waits" 30 sudo grep -q 'not enrolled, waiting for /etc/cloudable/agent.env' "$AGENT_LOG"
+  sleep 15
+  agent_running || fail "the idle agent stopped"
+  local runs
+  runs="$(sudo launchctl print "system/$LABEL" | sed -n 's/^[[:space:]]*runs = //p')"
+  [ "${runs:-0}" -le 1 ] || fail "launchd restarted the idle agent ($runs runs)"
+  DEVICE_ID="$PKG_DEVICE_ID"
+  device_has '.state == "provisioning"' || fail "the second Mac is not waiting for its first check-in"
+}
+
+phase_package_enroll() {
+  DEVICE_ID="$PKG_DEVICE_ID"
+  local command
+  command="$(cat "$WORK/pkg-enroll-command")"
+  [[ "$command" =~ ^sudo\ /opt/cloudable/agent\ enroll\ --url\ \'$CP\'\ --token\ \'cet_[A-Za-z0-9_-]+\'$ ]] ||
+    fail "unexpected enroll command: $command"
+  step "enrolling with the agent's enroll command"
+  bash -c "$command"
+  assert_mode /etc/cloudable "700 root wheel"
+  assert_mode /etc/cloudable/agent.env "600 root wheel"
+  wait_for "the device credential" 120 sudo test -f "$CREDENTIAL"
+  wait_for "the first check-in" 120 device_has '.state == "running"'
+  wait_for "the first posture" 120 device_has '.posture.reported != null'
+  device | jq '{state, physical, agentUpdate: .agentUpdate.installedVersion}'
+  device_has ".agentUpdate.installedVersion == \"$V2\"" || fail "installed version is not $V2"
+  [ "$(count_events device.credential_issued)" = 1 ] || fail "want exactly one device.credential_issued"
+  [ "$(count_events device.enroll_token_used)" = 1 ] || fail "want exactly one device.enroll_token_used"
+}
+
+phase_package_uninstall() {
+  sudo cp "$AGENT_LOG" "$WORK/agent-pkg.log"
+  sudo chmod 644 "$WORK/agent-pkg.log"
+  step "uninstalling with /opt/cloudable/uninstall.sh"
+  sudo /opt/cloudable/uninstall.sh
+  if sudo launchctl print "system/$LABEL" >/dev/null 2>&1; then fail "launchd still has $LABEL"; fi
+  for path in /Library/LaunchDaemons/$LABEL.plist /opt/cloudable /etc/cloudable "$AGENT_LOG"; do
+    if sudo test -e "$path"; then fail "$path is still there"; fi
+  done
+  if pkgutil --pkg-info com.cloudable.agent >/dev/null 2>&1; then fail "the package receipt is still there"; fi
+  if pgrep -f /opt/cloudable/agent; then fail "an agent process is still running"; fi
+  stop_control_plane
+}
+
 phase_logs() {
   step "agent log"
   if sudo test -f "$AGENT_LOG"; then sudo tail -n 200 "$AGENT_LOG"; else tail -n 200 "$WORK/agent.log" 2>/dev/null || true; fi
@@ -497,5 +594,6 @@ phase_logs() {
 
 case "${1:-}" in
   build | start | install | enroll | inventory | vulnerabilities | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
-  *) fail "usage: $0 build|start|install|enroll|inventory|vulnerabilities|reinstall|update|lost|uninstall|logs" ;;
+  package | package-enroll | package-uninstall) "phase_${1//-/_}" ;;
+  *) fail "usage: $0 build|start|install|enroll|inventory|vulnerabilities|reinstall|update|lost|uninstall|package|package-enroll|package-uninstall|logs" ;;
 esac

@@ -98,3 +98,60 @@ export function getAgentRelease(): AgentRelease | null {
   cached = { dir, release };
   return release;
 }
+
+/** The Mac installer package in the image (docs/agents.md, "The installer package"). */
+export const MAC_PACKAGE_FILE = "cloudable-agent.pkg";
+
+export interface MacPackage {
+  readonly file: typeof MAC_PACKAGE_FILE;
+  readonly sha256: string;
+  readonly signed: boolean;
+  readonly notarized: boolean;
+  readonly teamId: string | null;
+}
+
+/**
+ * The manifest's `macPackage`, or null when there is none, it is malformed, or its file is
+ * missing. Only an image that CI built with a Mac has one.
+ */
+export function parseMacPackage(
+  raw: unknown,
+  exists: (file: string) => boolean,
+): MacPackage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = (raw as Record<string, unknown>).macPackage as Record<string, unknown> | undefined;
+  if (
+    !p ||
+    typeof p !== "object" ||
+    p.file !== MAC_PACKAGE_FILE ||
+    typeof p.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(p.sha256) ||
+    !exists(MAC_PACKAGE_FILE)
+  )
+    return null;
+  const teamId = typeof p.teamId === "string" && /^[A-Z0-9]{10}$/.test(p.teamId) ? p.teamId : null;
+  return {
+    file: MAC_PACKAGE_FILE,
+    sha256: p.sha256,
+    signed: p.signed === true,
+    notarized: p.notarized === true,
+    teamId,
+  };
+}
+
+let cachedPackage: { dir: string; pkg: MacPackage | null } | undefined;
+export function getMacPackage(): MacPackage | null {
+  const dir = config.agentBinariesDir;
+  if (cachedPackage?.dir === dir) return cachedPackage.pkg;
+  let pkg: MacPackage | null = null;
+  try {
+    pkg = parseMacPackage(
+      JSON.parse(readFileSync(join(dir, AGENT_MANIFEST_FILE), "utf8")),
+      (file) => existsSync(join(dir, file)),
+    );
+  } catch {
+    /* No manifest: no package. */
+  }
+  cachedPackage = { dir, pkg };
+  return pkg;
+}

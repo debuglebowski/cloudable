@@ -45,6 +45,7 @@ export const EnrollmentLive = HttpApiBuilder.group(Api, "enrollment", (handlers)
           enrollToken: added.enrollToken,
           token: added.token,
           command: added.command,
+          macPackage: added.macPackage ?? null,
         };
       }),
     )

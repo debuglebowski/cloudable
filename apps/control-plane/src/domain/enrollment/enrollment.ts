@@ -13,6 +13,7 @@ import type {
   DeviceCredentialView,
   DeviceEnrollmentResponse,
   EnrollTokenView,
+  MacPackageEnrollment,
 } from "@cloudable/contracts";
 import type * as schema from "@cloudable/schema";
 import {
@@ -30,6 +31,7 @@ import { config } from "../../config";
 import { Db } from "../../db/layer";
 import { toEventRows } from "../../services/EventBus";
 import { hashSecret, newEnrollToken } from "../../services/attestation/enroll-secrets";
+import { getMacPackage } from "../agent-update/release";
 import { buildEvent } from "../build-event";
 
 /** How long a new enroll token works if nobody uses it. */
@@ -121,6 +123,24 @@ export const linuxEnrollCommandFor = (controlPlaneUrl: string, token: string): s
  */
 export const macInstallCommandFor = (controlPlaneUrl: string, token: string): string =>
   `curl -fsSL '${controlPlaneUrl.replace(/\/+$/, "")}/install/mac.sh' | sudo sh -s -- '${token}'`;
+
+/**
+ * The other way onto a Mac: the installer package from this control plane, then the agent's own
+ * `enroll` subcommand with the token. Null when the image has no package.
+ */
+export const macPackageEnrollmentFor = (
+  controlPlaneUrl: string,
+  token: string,
+  pkg: { notarized: boolean } | null = getMacPackage(),
+): MacPackageEnrollment | null => {
+  if (pkg === null) return null;
+  const url = controlPlaneUrl.replace(/\/+$/, "");
+  return {
+    url: `${url}/install/mac.pkg`,
+    enrollCommand: `sudo /opt/cloudable/agent enroll --url '${url}' --token '${token}'`,
+    notarized: pkg.notarized,
+  };
+};
 
 /** The enroll command for a device of this kind. A physical device is a Mac in Phase 1. */
 export const enrollCommandFor = (
@@ -224,6 +244,9 @@ export const createEnrollToken = (input: {
       enrollToken: toTokenView(row, now),
       token,
       command: enrollCommandFor(config.controlPlaneBaseUrl, token, device.kind),
+      ...(device.kind === "physical"
+        ? { macPackage: macPackageEnrollmentFor(config.controlPlaneBaseUrl, token) }
+        : {}),
     };
   });
 

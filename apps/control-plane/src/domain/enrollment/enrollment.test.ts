@@ -24,6 +24,7 @@ import {
   createEnrollToken,
   enrollCommandFor,
   listEnrollment,
+  macPackageEnrollmentFor,
   revokeDeviceCredential,
   revokeEnrollToken,
 } from "./enrollment";
@@ -302,4 +303,16 @@ test("a Mac's enroll command runs the install script with the token", () => {
   expect(enrollCommandFor("https://cp.example.com/", "cet_abc", "physical")).toBe(
     "curl -fsSL 'https://cp.example.com/install/mac.sh' | sudo sh -s -- 'cet_abc'",
   );
+});
+
+test("a Mac's package option: the package URL and the agent's enroll command, when there is one", () => {
+  expect(
+    macPackageEnrollmentFor("https://cp.example.com/", "cet_abc", { notarized: true }),
+  ).toEqual({
+    url: "https://cp.example.com/install/mac.pkg",
+    enrollCommand:
+      "sudo /opt/cloudable/agent enroll --url 'https://cp.example.com' --token 'cet_abc'",
+    notarized: true,
+  });
+  expect(macPackageEnrollmentFor("https://cp.example.com", "cet_abc", null)).toBeNull();
 });
