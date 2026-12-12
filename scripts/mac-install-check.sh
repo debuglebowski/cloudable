@@ -14,6 +14,9 @@
 #              "no undeclared software" check; declaring one Allowed clears it
 #   vulnerabilities  scanning on, Scan now on the Mac: brew vulns runs as Homebrew's owner and
 #              its report reaches the device's vulnerabilities; nothing is installed
+#   homebrew   installs through recorded decisions: brew:hello set to Ensure installed (approved
+#              by a second admin), then a person asks for brew:figlet (approved) and removes it.
+#              The agent runs brew as Homebrew's owner; the outcome events say which user
 #   reinstall  same token again (keeps the credential), then a new token (enrolls again)
 #   update     restart the control plane on v2, wait for the agent to update itself
 #   lost       report the Mac lost, wait for the agent's next attest to be refused
@@ -297,7 +300,7 @@ phase_inventory() {
     echo "$items" | jq -e '[.items[] | select(.packageName | startswith("brew:")) | select(.installedAsDependency)] | length > 0' >/dev/null ||
       fail "no Homebrew dependency read as one"
   fi
-  # Inventory only: nothing was queued for the Mac.
+  # Inventory only: nothing was queued for the Mac. Installs come later, in the homebrew phase.
   [ "$(count_events device.package_action_requested)" = 0 ] || fail "a package action was queued for a Mac"
 
   step "undeclared software on the Mac"
@@ -389,6 +392,99 @@ phase_vulnerabilities() {
     jq -e --arg id "$DEVICE_ID" '.checks[] | select(.checkId == "vulnerabilities-remediated") | .findings[] | select(.deviceId == $id) | .detail.reasons[] | select(. != "fix_overdue")' >/dev/null; then
     fail "the check holds a scan reason against a Mac that just scanned"
   fi
+}
+
+# action_outcome <package> <op>: 0 once the action finished, 1 while it waits. Stops the check
+# when it failed, with the agent's reason.
+action_outcome() {
+  local where="and payload->>'packageName' = '$1' and payload->>'op' = '$2'"
+  if has_events 1 device.package_action_failed "$where"; then
+    sql "select payload from events where device_id = '$DEVICE_ID' and type = 'device.package_action_failed' $where"
+    fail "the $2 of $1 failed"
+  fi
+  has_events 1 device.package_action_completed "$where"
+}
+
+# brew_has <formula>: whether Homebrew on this Mac has it, read as Homebrew's owner.
+brew_has() { /opt/homebrew/bin/brew list --versions --formula "$1" >/dev/null 2>&1; }
+
+# installed_in_table <package>: the packages table shows it installed.
+installed_in_table() {
+  packages | jq -e --arg name "$1" '.items[] | select(.packageName == $name) | select(.installed == "installed")' >/dev/null
+}
+
+# approve <approval id>: the second admin says yes.
+approve() {
+  curl -sS --fail-with-body -X POST -H "authorization: Bearer $APPROVER_TOKEN" \
+    -H 'content-type: application/json' --data '{"decision":"approved"}' \
+    "$CP/api/v1/approvals/$1/decide" | jq -c '{status}'
+}
+
+phase_homebrew() {
+  local owner
+  owner="$(stat -f %Su /opt/homebrew/bin/brew)"
+  echo "Homebrew: $(/opt/homebrew/bin/brew --version | head -1), owned by $owner; console user $(stat -f %Su /dev/console)"
+  # Both formulae must be missing, so Cloudable is what installs them.
+  for formula in hello figlet; do
+    if brew_has "$formula"; then
+      step "$formula came with the runner image: removing it first"
+      /opt/homebrew/bin/brew uninstall --formula "$formula"
+    fi
+  done
+
+  # Approvals need a second person: the admin cannot approve their own request. A second admin,
+  # with a CLI token signed by the control plane's development secret.
+  step "adding a second admin, to approve"
+  local org approver
+  org="$(sql "select org_id from people where email = '$ADMIN_EMAIL'")"
+  approver="$(sql "insert into people (org_id, email, role, approver) values ('$org', 'approver@mac-install-check.local', 'admin', true) returning id" | head -1)"
+  APPROVER_TOKEN="$(cd "$ROOT/apps/control-plane" && PERSON_ID="$approver" bun -e 'import { issueCliToken } from "./src/services/CliToken"; console.log(issueCliToken({ personId: process.env.PERSON_ID ?? "" }))')"
+  save APPROVER_TOKEN "$APPROVER_TOKEN"
+
+  step "brew:hello set to Ensure installed"
+  local ensured approval
+  ensured="$(api PATCH "/api/v1/devices/$DEVICE_ID/packages" '{"upserts":[{"packageName":"brew:hello","setting":"ensure_installed"}]}')"
+  echo "$ensured" | jq -c '.ensureApprovals'
+  approval="$(echo "$ensured" | jq -r '.ensureApprovals[0].approvalId')"
+  [ -n "$approval" ] && [ "$approval" != null ] || fail "no approval for the Ensure setting"
+  approve "$approval"
+
+  step "waiting for the agent to install brew:hello (brew update, then brew install)"
+  wait_for "the install of brew:hello" 900 action_outcome brew:hello install
+  brew_has hello || fail "Homebrew does not have hello after the install"
+  /opt/homebrew/bin/brew list --versions hello
+  has_events 1 device.package_action_requested "and payload->>'packageName' = 'brew:hello' and payload->>'trigger' = 'ensure_installed'" ||
+    fail "the install of brew:hello was not recorded as asked for by its Ensure setting"
+  has_events 1 device.package_action_completed "and payload->>'packageName' = 'brew:hello' and payload->>'osUser' = '$owner'" ||
+    fail "the install of brew:hello does not say it ran as $owner"
+  sql "select type, payload from events where device_id = '$DEVICE_ID' and type like 'device.package_action%' order by occurred_at"
+  wait_for "brew:hello installed in the packages table" 300 installed_in_table brew:hello
+
+  step "removing brew:hello is refused while it is ensured"
+  local status
+  status="$(curl -sS -o "$WORK/remove.json" -w '%{http_code}' -b "$JAR" -X POST \
+    -H 'content-type: application/json' --data '{"op":"uninstall","reason":"check"}' \
+    "$CP/api/v1/devices/$DEVICE_ID/packages/brew:hello/actions")"
+  [ "$status" = 422 ] && jq -e '.error.code == "ensured_package"' "$WORK/remove.json" >/dev/null ||
+    fail "removing an ensured package answered $status: $(cat "$WORK/remove.json")"
+
+  step "a person asks for brew:figlet"
+  local asked
+  asked="$(api POST "/api/v1/devices/$DEVICE_ID/packages/brew:figlet/actions" '{"op":"install","reason":"mac install check"}')"
+  echo "$asked" | jq -c .
+  echo "$asked" | jq -e '.action == null and .approval.status == "pending"' >/dev/null || fail "the install did not wait for an approval"
+  approve "$(echo "$asked" | jq -r .approval.id)"
+  wait_for "the install of brew:figlet" 900 action_outcome brew:figlet install
+  brew_has figlet || fail "Homebrew does not have figlet after the install"
+  has_events 1 device.package_action_requested "and payload->>'packageName' = 'brew:figlet' and payload->>'trigger' = 'person'" ||
+    fail "the install of brew:figlet was not recorded as a person's"
+  wait_for "brew:figlet installed in the packages table" 300 installed_in_table brew:figlet
+
+  step "the person removes brew:figlet (no approval)"
+  api POST "/api/v1/devices/$DEVICE_ID/packages/brew:figlet/actions" '{"op":"uninstall","reason":"mac install check"}' | jq -c .
+  wait_for "the removal of brew:figlet" 600 action_outcome brew:figlet uninstall
+  if brew_has figlet; then fail "Homebrew still has figlet after the removal"; fi
+  sudo grep -E 'brew|Homebrew' "$AGENT_LOG" | tail -20 || true
 }
 
 phase_reinstall() {
@@ -593,7 +689,7 @@ phase_logs() {
 }
 
 case "${1:-}" in
-  build | start | install | enroll | inventory | vulnerabilities | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
+  build | start | install | enroll | inventory | vulnerabilities | homebrew | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
   package | package-enroll | package-uninstall) "phase_${1//-/_}" ;;
   *) fail "usage: $0 build|start|install|enroll|inventory|vulnerabilities|reinstall|update|lost|uninstall|package|package-enroll|package-uninstall|logs" ;;
 esac
