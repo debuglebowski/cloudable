@@ -647,8 +647,9 @@ export function DeviceDetailPage() {
               deviceId={deviceId}
               profileId={device.profileId}
               canEditManifest={can("editManifest")}
-              // A Mac is read-only: Cloudable installs and removes nothing on it.
-              canRequestActions={can("packages") && !isMac}
+              // On a Mac only Homebrew (brew:) rows get install and remove: the table offers
+              // them for installable kinds, and mac: apps are not one.
+              canRequestActions={can("packages")}
               isMac={isMac}
             />
           </TabsContent>

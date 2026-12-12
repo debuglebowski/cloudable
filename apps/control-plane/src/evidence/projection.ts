@@ -294,9 +294,11 @@ function summarize(row: RawEventRow): string {
     }
     case "device.package_action_completed": {
       const version = event.payload.installedVersion ? ` (${event.payload.installedVersion})` : "";
+      // On a Mac: whose Homebrew it went into.
+      const asUser = event.payload.osUser ? `, as OS user "${event.payload.osUser}"` : "";
       return event.payload.op === "install"
-        ? `Installed "${event.payload.packageName}"${version} on this device.`
-        : `Removed "${event.payload.packageName}" from this device.`;
+        ? `Installed "${event.payload.packageName}"${version} on this device${asUser}.`
+        : `Removed "${event.payload.packageName}" from this device${asUser}.`;
     }
     case "device.package_action_failed": {
       const verb = event.payload.op === "install" ? "Install" : "Removal";

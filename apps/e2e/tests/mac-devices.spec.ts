@@ -295,9 +295,9 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
   await shot(page, testInfo, "04-mac-page-member");
   expect(snapshotCalls).toEqual([]);
 
-  // The packages table, read-only: what the Mac has, nothing to install or remove.
+  // The packages table: what the Mac has. Only Homebrew packages can be installed or removed.
   await main.getByRole("tab", { name: "Manifest" }).click();
-  await expect(main.getByText(/Cloudable only reads a Mac/)).toBeVisible();
+  await expect(main.getByText(/It installs and removes only Homebrew packages/)).toBeVisible();
   const table = main.getByRole("table");
   await expect(table.getByRole("row").filter({ hasText: "mac:com.google.Chrome" })).toBeVisible();
   await expect(table.getByRole("row").filter({ hasText: "brew:jq" })).toBeVisible();
@@ -311,7 +311,11 @@ test("after its agent enrolls and reports, the Mac page shows what the Mac said 
   await expect(table.getByRole("row").filter({ hasText: "brew:oniguruma" })).toContainText(
     "dependency",
   );
-  await expect(main.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
+  // The owner may ask to remove a Homebrew package; a Mac app has nothing to act on.
+  await expect(main.getByRole("button", { name: /^Actions for mac:/ })).toHaveCount(0);
+  await main.getByRole("button", { name: "Actions for brew:jq" }).click();
+  await expect(page.getByRole("menuitem", { name: /Uninstall/ })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(main.getByRole("button", { name: "Add package" })).toHaveCount(0);
   await shot(page, testInfo, "04b-mac-packages-member");
 
@@ -345,7 +349,7 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
   await shot(page, testInfo, "05-mac-page-admin");
 
   // The admin declares Chrome Allowed on this Mac. Ensure is not on offer for a Mac app, and
-  // nothing in the row's menu installs or removes software.
+  // nothing in the row's menu installs or removes it.
   await main.getByRole("tab", { name: "Manifest" }).click();
   const chrome = main.getByRole("row").filter({ hasText: "mac:com.google.Chrome" });
   await chrome.getByLabel("Permission").click();
@@ -356,6 +360,12 @@ test("an admin sees the same Mac page, with only the admin tabs added", async ({
   await chrome.getByRole("button", { name: "Actions for mac:com.google.Chrome" }).click();
   await expect(page.getByRole("menuitem", { name: /Install|Uninstall/ })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: /Remove from this device/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // A Homebrew package can be ensured. Looked at, not picked: brew:jq stays undeclared.
+  const jq = main.getByRole("row").filter({ hasText: "brew:jq" });
+  await jq.getByLabel("Permission").click();
+  await expect(page.getByRole("option", { name: /Ensure installed/ })).toBeEnabled();
+  await expect(page.getByRole("option", { name: /Ensure latest version/ })).toBeEnabled();
   await page.keyboard.press("Escape");
   await shot(page, testInfo, "05b-mac-packages-admin");
 

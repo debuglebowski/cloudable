@@ -25,6 +25,7 @@ const timingDeps = {
   platform: {
     ...agentPlatformFor("linux"),
     packages: false,
+    brewPackages: false,
     macInventory: false,
     vulnerabilityScan: "trivy" as const,
     tunnelSignal: false,
@@ -651,9 +652,10 @@ for (const acknowledged of [true, false]) {
   });
 }
 
-test("on a Mac the loop is read-only: posture and inventory go out, no package work runs", async () => {
+test("on a Mac: posture and inventory go out, Homebrew actions run, nothing else does", async () => {
   const controller = new AbortController();
   let reported: import("@cloudable/contracts").AgentReportRequest | undefined;
+  const brewRan: string[] = [];
   const server = Bun.serve({
     port,
     async fetch(req, srv) {
@@ -674,8 +676,11 @@ test("on a Mac the loop is read-only: posture and inventory go out, no package w
           version: "v1",
           packages: ["jq", "mac:com.google.Chrome", "brew:jq"],
           settings: { vulnerabilityScan: { enabled: true } },
-          // A physical device is never sent any. If one arrives, it is closed, not run.
-          pendingActions: [{ id: "a1", op: "install", packageName: "jq", versionPin: null }],
+          // A Mac is sent only brew: actions. Any other is closed, not run.
+          pendingActions: [
+            { id: "a1", op: "install", packageName: "jq", versionPin: null },
+            { id: "a2", op: "install", packageName: "brew:hello", versionPin: null },
+          ],
         });
       if (path.endsWith("/report")) {
         reported = (await req.json()) as import("@cloudable/contracts").AgentReportRequest;
@@ -709,6 +714,25 @@ test("on a Mac the loop is read-only: posture and inventory go out, no package w
         signal: controller.signal,
         platform: agentPlatformFor("darwin"),
         readPosture: Object.assign(async () => posture, { invalidateUpdates() {} }),
+        // A fake Homebrew: no test touches the real one.
+        brewPackages: {
+          apply: async () => {
+            throw new Error("not used");
+          },
+          applyAll: async (actions) => {
+            brewRan.push(...actions.map((action) => action.packageName));
+            return actions.map((action) => ({
+              id: action.id,
+              outcome: "succeeded" as const,
+              installedVersion: "2.12.2",
+              osUser: "runner",
+            }));
+          },
+          availableVersions: (allowed) =>
+            allowed.includes("brew:jq") ? { "brew:jq": "1.8.1" } : {},
+          invalidateOutdated: () => {},
+          settled: async () => undefined,
+        },
         readMacInventory: async () => ({
           installed: new Map<string, string | undefined>([
             ["brew:jq", "1.7.1"],
@@ -739,13 +763,17 @@ test("on a Mac the loop is read-only: posture and inventory go out, no package w
       "mac:com.google.Chrome": "138.0.7204.101",
     });
     expect(reported?.openPorts).toEqual([]);
+    expect(brewRan).toEqual(["brew:hello"]);
     expect(reported?.actionResults).toEqual([
       {
         id: "a1",
         outcome: "failed",
-        detail: "this device is read-only: the agent runs no package actions on it",
+        detail: "this Mac runs only Homebrew (brew:) package actions",
       },
+      { id: "a2", outcome: "succeeded", installedVersion: "2.12.2", osUser: "runner" },
     ]);
+    // What Homebrew offers, for Ensure latest version.
+    expect(reported?.availablePackageVersions).toEqual({ "brew:jq": "1.8.1" });
     expect(reported?.volumeUsage).toBeUndefined();
     expect(reported?.hardeningBaseline).toBeUndefined();
     expect(reported?.scanner).toBeUndefined();

@@ -1,12 +1,13 @@
 /**
  * What the agent does on each OS. One binary per OS and CPU, one place that says which parts
- * run where. Linux is the cloud device: everything. macOS is a person's laptop, read-only: it
- * attests, polls, reports posture, its software inventory and its vulnerability scan, and
- * updates itself. Nothing on the Mac changes.
+ * run where. Linux is the cloud device: everything. macOS is a person's laptop: it attests,
+ * polls, reports posture, its software inventory and its vulnerability scan, and updates
+ * itself. The one thing it changes on the Mac is Homebrew software, through recorded package
+ * actions (`brew-package-actions.ts`).
  *
  * Skipped on a Mac, and why:
- * - Packages (apt, Nix, npm/pipx/cargo inventory, package actions, apt repositories): Phase 1
- *   changes nothing on a Mac. The control plane sends no package work to a physical device.
+ * - Packages other than Homebrew (apt, Nix, npm/pipx/cargo inventory and actions, apt
+ *   repositories): a Mac has none of them. The control plane sends a Mac only `brew:` actions.
  * - Trivy: the bundled scanner is a Linux build, and scans Linux packages. A Mac scans its
  *   Homebrew formulae with the owner's own `brew vulns` instead (`vulnerability-scan/brew-scan.ts`).
  * - Tunnel signal: there is no tunnel daemon on a Mac. No terminal, files or SSH to a laptop.
@@ -15,7 +16,10 @@
  * - Open ports and access methods: read from `/proc`, which a Mac does not have.
  */
 export interface AgentPlatform {
+  /** apt, npm, pipx, cargo and Nix: inventory and actions. */
   readonly packages: boolean;
+  /** Homebrew package actions, as Homebrew's owner. See `brew-package-actions.ts`. */
+  readonly brewPackages: boolean;
   /** Apps and Homebrew, read only. See `mac-inventory.ts`. */
   readonly macInventory: boolean;
   /**
@@ -31,6 +35,7 @@ export interface AgentPlatform {
 
 const EVERYTHING: AgentPlatform = {
   packages: true,
+  brewPackages: false,
   macInventory: false,
   vulnerabilityScan: "trivy",
   tunnelSignal: true,
@@ -39,8 +44,9 @@ const EVERYTHING: AgentPlatform = {
   procScans: true,
 };
 
-const READ_ONLY: AgentPlatform = {
+const MAC: AgentPlatform = {
   packages: false,
+  brewPackages: true,
   macInventory: true,
   vulnerabilityScan: "brew-vulns",
   tunnelSignal: false,
@@ -50,7 +56,7 @@ const READ_ONLY: AgentPlatform = {
 };
 
 export function agentPlatformFor(platform: NodeJS.Platform): AgentPlatform {
-  return platform === "darwin" ? READ_ONLY : EVERYTHING;
+  return platform === "darwin" ? MAC : EVERYTHING;
 }
 
 /** The binary this machine runs, as the release manifest names it. Undefined when there is none. */

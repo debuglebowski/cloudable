@@ -1,5 +1,6 @@
 import {
   type PackageSetting,
+  canInstallAtPin,
   isInstallablePackageName,
   isValidVersionPin,
   packageAppliesToDeviceKind,
@@ -201,14 +202,19 @@ export const packageNameFromSettingKey = (key: string): string | null =>
  */
 export interface EnsureSettingProblem {
   packageName: string;
-  reason: "not_installable" | "ensure_latest_with_pin" | "invalid_version_pin";
+  reason:
+    | "not_installable"
+    | "ensure_latest_with_pin"
+    | "invalid_version_pin"
+    | "version_pin_not_installable";
   message: string;
 }
 
 /**
  * The ensure rules that do not depend on anything but the entry itself:
  * Cloudable can only ensure what it can install, and "latest" and a version
- * pin contradict each other. Also, for every setting, a pin on an npm, pipx,
+ * pin contradict each other. Homebrew cannot install a chosen version, so a
+ * pinned `brew:` entry cannot be ensured at all (`canInstallAtPin`). Also, for every setting, a pin on an npm, pipx,
  * cargo or nix package must be a version that manager understands
  * (`isValidVersionPin`): it becomes that manager's argument on the device. apt
  * pins are left as they were, free text apt itself judges.
@@ -246,6 +252,15 @@ export function findEnsureSettingProblems(
         packageName: entry.packageName,
         reason: "not_installable",
         message: `Cloudable cannot install "${entry.packageName}", so it cannot ensure it.`,
+      });
+    } else if (
+      entry.setting === "ensure_installed" &&
+      !canInstallAtPin(entry.packageName, entry.versionPin)
+    ) {
+      problems.push({
+        packageName: entry.packageName,
+        reason: "version_pin_not_installable",
+        message: `"${entry.packageName}" has a version pin, and Homebrew installs only the current version. Remove the pin, or declare the versioned formula (brew:python@3.12).`,
       });
     } else if (entry.setting === "ensure_latest" && entry.versionPin !== null) {
       problems.push({

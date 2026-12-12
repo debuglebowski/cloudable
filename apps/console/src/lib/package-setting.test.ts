@@ -23,6 +23,27 @@ describe("settingUnavailableReason", () => {
     ).toBeNull();
   });
 
+  test("Homebrew can be ensured, but not with a pin; a Mac app never", () => {
+    expect(
+      settingUnavailableReason("ensure_installed", { packageName: "brew:jq", versionPin: null }),
+    ).toBeNull();
+    expect(
+      settingUnavailableReason("ensure_latest", {
+        packageName: "brew:visual-studio-code",
+        versionPin: null,
+      }),
+    ).toBeNull();
+    expect(
+      settingUnavailableReason("ensure_installed", { packageName: "brew:jq", versionPin: "1.7" }),
+    ).toBe("not with a version pin");
+    expect(
+      settingUnavailableReason("ensure_installed", {
+        packageName: "mac:com.google.Chrome",
+        versionPin: null,
+      }),
+    ).not.toBeNull();
+  });
+
   test("Ensure latest version cannot take a version pin", () => {
     expect(
       settingUnavailableReason("ensure_latest", { packageName: "ripgrep", versionPin: "14" }),

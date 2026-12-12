@@ -491,6 +491,11 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         const versionByAction = new Map(
           (payload.actionResults ?? []).map((result) => [result.id, result.installedVersion]),
         );
+        // Whose Homebrew it was, on a Mac. Recorded only when the agent said.
+        const osUserOf = (id: string) => {
+          const osUser = payload.actionResults?.find((result) => result.id === id)?.osUser;
+          return osUser ? { osUser } : {};
+        };
 
         const actionEvents: DomainEvent[] = [
           ...finished.map((row) =>
@@ -500,6 +505,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
                   packageName: row.packageName,
                   op: row.op,
                   installedVersion: versionByAction.get(row.id) ?? null,
+                  ...osUserOf(row.id),
                 })
               : makeEvent("device.package_action_failed", identityFields, {
                   actionId: row.id,
@@ -507,6 +513,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
                   op: row.op,
                   reason: row.failureReason ?? "the package manager reported a failure",
                   expired: false,
+                  ...osUserOf(row.id),
                 }),
           ),
           ...expired.map((row) =>
@@ -527,7 +534,7 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
         // its finished actions are stored. The agent reports state; deciding what that state
         // calls for is the control plane's (invariant 12). Logged, not fatal: the next report
         // decides again.
-        // `ensurePackages` itself does nothing for a device that is not a cloud device.
+        // On a Mac it considers `brew:` entries only, on a cloud device everything else.
         yield* deviceService
           .ensurePackages({ deviceId: device.id, orgId: identity.orgId, now })
           .pipe(

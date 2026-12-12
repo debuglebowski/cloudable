@@ -117,8 +117,11 @@ export class PackageActionRejected extends Schema.TaggedError<PackageActionRejec
       "reason_required",
       // Uninstalling a package set to Ensure: Cloudable would put it straight back.
       "ensured_package",
-      // A physical device (a Mac): Phase 1 changes nothing on it. Added later, additive.
+      // A physical device (a Mac): only brew: packages can be installed or removed on it.
+      // Added later, additive.
       "read_only_device",
+      // An install of a pinned brew: entry: Homebrew installs only the current version.
+      "version_pin_not_installable",
     ),
     message: Schema.String,
     requestId: Schema.String,
@@ -145,6 +148,8 @@ export class PackageEnsureSettingError extends Schema.TaggedError<PackageEnsureS
             "not_installable",
             "ensure_latest_with_pin",
             "invalid_version_pin",
+            // A pinned brew: entry: Homebrew installs only the current version. Additive.
+            "version_pin_not_installable",
           ),
           message: Schema.String,
         }),
@@ -194,7 +199,11 @@ export const cloudDeviceNotSupported = (what: string): DeviceKindNotSupportedErr
 export const ensureSettingError = (
   problems: ReadonlyArray<{
     packageName: string;
-    reason: "not_installable" | "ensure_latest_with_pin" | "invalid_version_pin";
+    reason:
+      | "not_installable"
+      | "ensure_latest_with_pin"
+      | "invalid_version_pin"
+      | "version_pin_not_installable";
     message: string;
   }>,
 ): PackageEnsureSettingError =>

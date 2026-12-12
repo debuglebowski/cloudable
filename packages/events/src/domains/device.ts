@@ -190,6 +190,11 @@ export type DeviceEvent =
         packageName: string;
         op: "install" | "uninstall";
         installedVersion: string | null;
+        /**
+         * The OS user the package manager ran as, when the agent said: on a Mac, the macOS
+         * user who owns Homebrew. Absent for apt (root) and from older agents. Additive.
+         */
+        osUser?: string;
       };
     })
   | (EventEnvelope & {
@@ -205,6 +210,8 @@ export type DeviceEvent =
         op: "install" | "uninstall";
         reason: string;
         expired: boolean;
+        /** As on `device.package_action_completed`. Absent for an expired action. */
+        osUser?: string;
       };
     })
   | (EventEnvelope & {

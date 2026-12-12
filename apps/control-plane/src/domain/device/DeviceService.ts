@@ -1177,12 +1177,13 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
     const ensurePackages = (input: { deviceId: string; orgId: string; now: Date }) =>
       Effect.gen(function* () {
         const device = yield* fetchDevice(input.deviceId, input.orgId);
-        // An archived device is governed by nothing; it gets nothing installed either. A
-        // physical device (a Mac) is read-only in Phase 1: Ensure settings do not reach it.
-        if (device.archivedAt !== null || device.kind !== "cloud") return [];
+        // An archived device is governed by nothing; it gets nothing installed either.
+        if (device.archivedAt !== null) return [];
         const chain = yield* chainFor(device);
         const rows = (yield* fetchManifestRows(chain)).map(toManifestRow);
-        const manifest = resolveManifest(rows, chain);
+        // Only what applies to this kind of device: `brew:` on a Mac, everything else on a
+        // cloud device. An org's Ensure for `brew:hello` must not queue it on a Linux device.
+        const manifest = manifestForDeviceKind(resolveManifest(rows, chain), device.kind);
         if (!manifest.some((entry) => entry.setting !== "allowed")) return [];
 
         const outstanding = yield* outstandingActionsByPackage(db, device.id);

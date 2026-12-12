@@ -24,8 +24,8 @@ import { devicePackageActionRequestedEvent } from "./events";
 import {
   type ActionRow,
   type PackageActionError,
+  deviceKindError,
   enqueuePackageAction,
-  readOnlyDeviceError,
 } from "./package-actions";
 
 export interface PackageInstallPayload {
@@ -123,16 +123,13 @@ export const requestPackageAction = (input: {
       return yield* Effect.fail(
         rejected(
           "invalid_package_name",
-          `"${input.packageName}" is not a valid package name.`,
+          input.packageName.startsWith("mac:")
+            ? `"${input.packageName}" is a Mac app, which Cloudable only reads. Install it through its Homebrew cask (brew:<cask>).`
+            : `"${input.packageName}" is not a valid package name.`,
           requestId,
         ),
       );
     }
-    // Before any approval is asked for: an approver must never be asked about a Mac install.
-    const readOnly = yield* readOnlyDeviceError(yield* Db, input.deviceId).pipe(
-      Effect.mapError((error) => toRejected(error, requestId)),
-    );
-    if (readOnly) return yield* Effect.fail(toRejected(readOnly, requestId));
     const deviceService = yield* DeviceService;
     const view = yield* deviceService
       .packagesView(input.deviceId, input.orgId)
@@ -145,6 +142,15 @@ export const requestPackageAction = (input: {
       versionPin: row?.versionPin ?? null,
       isBaselinePackage: row?.isBaseline ?? false,
     };
+    // Before any approval is asked for: an approver must never be asked about something the
+    // device cannot do (an apt package on a Mac, a pinned brew: install).
+    const wrongKind = yield* deviceKindError(yield* Db, {
+      deviceId: input.deviceId,
+      packageName: input.packageName,
+      op: input.op,
+      versionPin: payload.versionPin,
+    }).pipe(Effect.mapError((error) => toRejected(error, requestId)));
+    if (wrongKind) return yield* Effect.fail(toRejected(wrongKind, requestId));
     if (payload.isBaselinePackage) {
       return yield* Effect.fail(
         rejected(

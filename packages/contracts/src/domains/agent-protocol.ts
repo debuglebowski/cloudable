@@ -120,8 +120,11 @@ export const isValidPackageName = (value: string): boolean =>
  *
  * `mac` and `brew` are a Mac's: an app in `/Applications` by its bundle id
  * (`mac:com.google.Chrome`), and a Homebrew formula or cask by its name
- * (`brew:jq`, `brew:visual-studio-code`). The Mac agent reports both. They are
- * inventory only: Cloudable installs nothing on a Mac.
+ * (`brew:jq`, `brew:visual-studio-code`). The Mac agent reports both. `brew:`
+ * is the only thing Cloudable installs on a Mac, through Homebrew, as its owner.
+ * `mac:` is declaration only: there is no source for an arbitrary app. An app
+ * comes through its cask (`brew:google-chrome`), and its `mac:` entry is then a
+ * part of that cask's entry.
  *
  * Which of these Cloudable can install is `INSTALLABLE_PACKAGE_MANAGERS`. Which
  * apply to which kind of device is `packageAppliesToDeviceKind`.
@@ -177,7 +180,25 @@ export const INSTALLABLE_PACKAGE_MANAGERS: readonly PackageManagerName[] = [
   "pipx",
   "cargo",
   "nix",
+  // Mac only (`packageAppliesToDeviceKind`): Homebrew, as the owner of its prefix.
+  "brew",
 ];
+
+/**
+ * The installable managers that cannot install a chosen version. Homebrew installs only a
+ * formula's or cask's current version; an older major version is its own formula
+ * (`brew:python@3.12`). So a `brew:` entry with a version pin can be Allowed (the pin is
+ * compared as reported), but Cloudable cannot install it: not as Ensure installed, and not
+ * when a person asks.
+ */
+export const MANAGERS_WITHOUT_VERSIONED_INSTALL: readonly PackageManagerName[] = ["brew"];
+
+/** Whether Cloudable can install this declared name at the given pin (null: no pin). */
+export const canInstallAtPin = (packageName: string, versionPin: string | null): boolean => {
+  if (versionPin === null) return true;
+  const parsed = parseDeclaredPackageName(packageName);
+  return parsed === null || !MANAGERS_WITHOUT_VERSIONED_INSTALL.includes(parsed.manager);
+};
 
 const PREFIXED_NAME_PATTERNS: Record<Exclude<PackageManagerName, "apt">, RegExp> = {
   // npm allows a scope and lowercase names; uppercase is tolerated for old packages.
@@ -221,8 +242,9 @@ export const isInstallablePackageName = (value: string): boolean => {
  * - nix: a nixpkgs commit (40 hex characters). Nix pins a snapshot of the whole
  *   package collection, not a package version; see `packages.nix.snapshot`.
  * - mac, brew: the version the Mac reports (`138.0.7204.101`, `1.7.1_1`, a cask's
- *   `1.95.3,ddc367ed`). Compared as is: a different version is flagged, and
- *   nothing is installed.
+ *   `1.95.3,ddc367ed`). Compared as is: a different version is flagged. Homebrew
+ *   cannot install a chosen version, so a pinned `brew:` entry is never installed
+ *   (`canInstallAtPin`).
  */
 const VERSION_PIN_PATTERNS: Record<Exclude<PackageManagerName, "home">, RegExp> = {
   apt: /^[a-zA-Z0-9][a-zA-Z0-9.+~:-]*$/,
@@ -324,6 +346,12 @@ export interface PackageActionResult {
    * `nodejs 20` and silently getting 18 should not read as a clean install.
    */
   readonly installedVersion?: string;
+  /**
+   * The OS user the package manager ran as, when it was not root. On a Mac, the
+   * macOS user who owns Homebrew. Recorded on the action's outcome event, so the
+   * audit says whose Homebrew changed. Absent from older agents and for apt.
+   */
+  readonly osUser?: string;
 }
 
 /** `POST /api/v1/agent/report` request: observed state, submitted after the agent reconciles locally. */

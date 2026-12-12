@@ -1,6 +1,7 @@
 /**
  * The software on a Mac: apps in `/Applications` and Homebrew formulae and casks. Inventory
- * only. Nothing here installs, updates or removes anything, and nothing is written.
+ * only. Nothing here installs, updates or removes anything, and nothing is written. Homebrew
+ * installs, which Cloudable runs only as recorded actions, are `brew-package-actions.ts`.
  *
  * - Apps: every `*.app` directly in `/Applications`, and one folder down
  *   (`/Applications/Utilities`, a vendor's folder). Named `mac:<bundle id>`, with
@@ -311,7 +312,10 @@ export function macPackageVersions(
   return versions;
 }
 
-export type CachedMacInventory = () => Promise<MacInventory | null>;
+/** `invalidate` makes the next call read again: after a Homebrew action, the report shows it. */
+export type CachedMacInventory = (() => Promise<MacInventory | null>) & {
+  invalidate?: () => void;
+};
 
 /**
  * The last inventory, read again when it is older than `intervalMs`. A failed read is not
@@ -324,7 +328,7 @@ export function cachedMacInventory(
 ): CachedMacInventory {
   let last: { at: number; value: MacInventory } | null = null;
   let inFlight: Promise<MacInventory | null> | null = null;
-  return async () => {
+  const cached = async () => {
     if (last && now() - last.at < intervalMs) return last.value;
     inFlight ??= read()
       .catch(() => null)
@@ -337,4 +341,9 @@ export function cachedMacInventory(
       });
     return inFlight;
   };
+  return Object.assign(cached, {
+    invalidate: () => {
+      last = null;
+    },
+  });
 }

@@ -49,9 +49,10 @@ test("a named file that cannot be read says so", () => {
   ).toThrow("cannot read the agent env file /nope");
 });
 
-test("a Mac runs the read-only agent; only Apple Silicon has a build", () => {
+test("a Mac runs Homebrew actions only; only Apple Silicon has a build", () => {
   expect(agentPlatformFor("darwin")).toEqual({
     packages: false,
+    brewPackages: true,
     macInventory: true,
     vulnerabilityScan: "brew-vulns",
     tunnelSignal: false,
@@ -61,6 +62,7 @@ test("a Mac runs the read-only agent; only Apple Silicon has a build", () => {
   });
   expect(agentPlatformFor("linux").packages).toBe(true);
   expect(agentPlatformFor("linux").macInventory).toBe(false);
+  expect(agentPlatformFor("linux").brewPackages).toBe(false);
   expect(agentTargetFor("darwin", "arm64")).toBe("darwin-arm64");
   expect(agentTargetFor("darwin", "x64")).toBeUndefined();
   expect(agentTargetFor("linux", "x64")).toBe("linux-x64");

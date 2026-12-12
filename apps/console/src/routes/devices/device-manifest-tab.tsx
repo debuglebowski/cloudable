@@ -53,7 +53,7 @@ export function DeviceManifestTab({
   canEditManifest: boolean;
   /** Asking for an install or a removal: the owner or an admin. Installs wait for an approver. */
   canRequestActions: boolean;
-  /** A Mac: its apps and Homebrew packages, read-only. */
+  /** A Mac: its apps (read-only) and Homebrew packages. */
   isMac?: boolean;
 }) {
   const historyQuery = useQuery({
@@ -68,7 +68,7 @@ export function DeviceManifestTab({
           <CardTitle>Packages</CardTitle>
           <CardDescription>
             {isMac
-              ? "What this Mac is allowed to have, and what it has: its apps (mac:) and Homebrew packages (brew:). Each entry comes from the org, the device's profile, or the device itself. Cloudable only reads a Mac. It installs and removes nothing."
+              ? "What this Mac is allowed to have, and what it has: its apps (mac:) and Homebrew packages (brew:). Each entry comes from the org, the device's profile, or the device itself. Cloudable reads a Mac's apps. It installs and removes only Homebrew packages, when a person asks or an Ensure setting needs it."
               : "What this device is allowed to have, and what it actually has. Each package comes from the org, the device's profile, or the device itself. Installing and removing happen on the device's next check-in."}
           </CardDescription>
         </CardHeader>

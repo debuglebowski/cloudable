@@ -5,8 +5,8 @@
 //   the packages table and the "no undeclared software" check judge it against the entries
 //   that apply to a Mac -> declaring one as Allowed (on the device, or its profile) clears it.
 //
-// Also: a Mac agent from before inventory stores nothing; Ensure is refused for mac: and brew:
-// names; Linux entries do not apply to a Mac and Mac entries do not apply to a cloud device.
+// Also: a Mac agent from before inventory stores nothing; Ensure is refused for mac: names and
+// pinned brew: ones; brew: installs go through Ensure or a person's approved ask; Linux entries do not apply to a Mac and Mac entries do not apply to a cloud device.
 //
 // The same handlers the server runs, called as `Request -> Response`, against the Postgres at
 // DATABASE_URL.
@@ -251,19 +251,28 @@ describe.skipIf(!reachable)("a Mac's software inventory (requires Postgres)", ()
     await report(mac.bearer, {});
     await report(mac.bearer, macReport);
 
-    // Ensure: refused for both kinds, on the device and on the org, before anything is written.
-    for (const [path, packageName] of [
-      [`/api/v1/devices/${mac.deviceId}/packages`, "brew:jq"],
-      ["/api/v1/organisation/packages", "mac:com.google.Chrome"],
+    // Ensure: refused for a Mac app, on the device and on the org, before anything is written.
+    // And for a pinned Homebrew package: Homebrew installs only the current version.
+    for (const [path, upsert] of [
+      [
+        `/api/v1/devices/${mac.deviceId}/packages`,
+        { packageName: "mac:com.google.Chrome", setting: "ensure_installed" },
+      ],
+      [
+        "/api/v1/organisation/packages",
+        { packageName: "mac:com.google.Chrome", setting: "ensure_latest" },
+      ],
+      [
+        `/api/v1/devices/${mac.deviceId}/packages`,
+        { packageName: "brew:jq", setting: "ensure_installed", versionPin: "1.7" },
+      ],
     ] as const) {
-      for (const setting of ["ensure_installed", "ensure_latest"]) {
-        const refused = await call("PATCH", path, {
-          bearer: mac.adminToken,
-          body: { upserts: [{ packageName, setting }] },
-        });
-        expect(refused.status).toBe(422);
-        expect((refused.body.error as { code: string }).code).toBe("invalid_ensure_setting");
-      }
+      const refused = await call("PATCH", path, {
+        bearer: mac.adminToken,
+        body: { upserts: [upsert] },
+      });
+      expect(refused.status).toBe(422);
+      expect((refused.body.error as { code: string }).code).toBe("invalid_ensure_setting");
     }
 
     // Allowed on the device.
@@ -308,12 +317,102 @@ describe.skipIf(!reachable)("a Mac's software inventory (requires Postgres)", ()
     );
     expect(chrome).toMatchObject({ permission: "allowed", installedVersion: "138.0.7204.101" });
 
-    // Package actions stay refused on a Mac.
-    const action = await call("POST", `/api/v1/devices/${mac.deviceId}/packages/brew:jq/actions`, {
+    // Only Homebrew packages can be installed or removed on a Mac. A Mac app cannot.
+    const app = await call(
+      "POST",
+      `/api/v1/devices/${mac.deviceId}/packages/mac:com.google.Chrome/actions`,
+      { bearer: mac.adminToken, body: { op: "uninstall", reason: "test" } },
+    );
+    expect(app.status).toBe(422);
+    expect(app.body.error).toMatchObject({ code: "invalid_package_name" });
+    expect((app.body.error as { message: string }).message).toContain("Homebrew cask");
+    // A removal of a Homebrew package is queued without an approval, as on a cloud device.
+    const removal = await call("POST", `/api/v1/devices/${mac.deviceId}/packages/brew:jq/actions`, {
       bearer: mac.adminToken,
       body: { op: "uninstall", reason: "test" },
     });
-    expect(action.status).toBe(422);
+    expect(removal.status).toBe(202);
+    expect(removal.body.action).toMatchObject({ op: "uninstall", status: "pending" });
+  });
+
+  test("Homebrew through recorded decisions: Ensure installed, and a person's ask once approved", async () => {
+    const mac = await seedMac();
+    const [approver] = await db
+      .insert(people)
+      .values({ orgId: mac.orgId, email: `${crypto.randomUUID()}@example.com`, role: "admin" })
+      .returning();
+    if (!approver) throw new Error("person");
+    const approverToken = issueCliToken({ personId: approver.id });
+    const approve = async (approvalId: string) => {
+      const decided = await call("POST", `/api/v1/approvals/${approvalId}/decide`, {
+        bearer: approverToken,
+        body: { decision: "approved" },
+      });
+      expect(decided.status).toBe(200);
+    };
+    await report(mac.bearer, {});
+    await report(mac.bearer, macReport);
+
+    // Ensure installed for a formula the Mac does not have: approved, then queued on a report.
+    const ensured = await call("PATCH", `/api/v1/devices/${mac.deviceId}/packages`, {
+      bearer: mac.adminToken,
+      body: { upserts: [{ packageName: "brew:hello", setting: "ensure_installed" }] },
+    });
+    expect(ensured.status).toBe(200);
+    const ensureApprovals = ensured.body.ensureApprovals as Array<{ approvalId: string }>;
+    expect(ensureApprovals).toHaveLength(1);
+    await approve(ensureApprovals[0]?.approvalId ?? "");
+    expect((await report(mac.bearer, macReport)).status).toBe(200);
+
+    const pendingOf = async () => {
+      const poll = await call("GET", "/api/v1/agent/poll", { bearer: mac.bearer });
+      expect(poll.status).toBe(200);
+      return poll.body.pendingActions as Array<{ id: string; packageName: string; op: string }>;
+    };
+    const [ensureAction] = await pendingOf();
+    expect(ensureAction).toMatchObject({ packageName: "brew:hello", op: "install" });
+
+    // The agent reports it done, and which macOS user's Homebrew ran it.
+    const done = await report(mac.bearer, {
+      ...macReport,
+      installedPackages: [...INSTALLED, "brew:hello"],
+      manuallyInstalledPackages: [...MANUAL, "brew:hello"],
+      actionResults: [
+        { id: ensureAction?.id, outcome: "succeeded", installedVersion: "2.12.2", osUser: "kalle" },
+      ],
+    });
+    expect(done.status).toBe(200);
+    const recorded = await db
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(eq(events.deviceId, mac.deviceId));
+    expect(
+      recorded.find(
+        (e) =>
+          e.type === "device.package_action_requested" &&
+          (e.payload as { packageName?: string }).packageName === "brew:hello",
+      )?.payload,
+    ).toMatchObject({ trigger: "ensure_installed", op: "install" });
+    expect(
+      recorded.find((e) => e.type === "device.package_action_completed")?.payload,
+    ).toMatchObject({ packageName: "brew:hello", installedVersion: "2.12.2", osUser: "kalle" });
+    // Installed: nothing more to queue.
+    expect(await pendingOf()).toEqual([]);
+
+    // A person asks for a formula: it waits for an approver, then is queued.
+    const asked = await call("POST", `/api/v1/devices/${mac.deviceId}/packages/brew:wget/actions`, {
+      bearer: mac.adminToken,
+      body: { op: "install", reason: "need wget" },
+    });
+    expect(asked.status).toBe(202);
+    expect(asked.body.action).toBeNull();
+    const approval = asked.body.approval as { id: string; status: string };
+    expect(approval.status).toBe("pending");
+    expect(await pendingOf()).toEqual([]);
+    await approve(approval.id);
+    expect(await pendingOf()).toEqual([
+      expect.objectContaining({ packageName: "brew:wget", op: "install" }),
+    ]);
   });
 
   test("Mac entries do not apply to a cloud device", async () => {
@@ -334,5 +433,12 @@ describe.skipIf(!reachable)("a Mac's software inventory (requires Postgres)", ()
     if (!cloud) throw new Error("device");
     const rows = await packagesOf(mac.adminToken, cloud.id);
     expect(rows.map((r) => r.packageName)).toEqual(["curl"]);
+    // Nor can a Homebrew package be asked for on one.
+    const brew = await call("POST", `/api/v1/devices/${cloud.id}/packages/brew:jq/actions`, {
+      bearer: mac.adminToken,
+      body: { op: "install", reason: "test" },
+    });
+    expect(brew.status).toBe(422);
+    expect((brew.body.error as { code: string }).code).toBe("invalid_package_name");
   });
 });

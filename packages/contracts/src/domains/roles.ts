@@ -106,8 +106,8 @@ export const canActOnDevice = (
  * (`not_supported_for_physical_device` or `not_supported_for_cloud_device`), and the console
  * hides them.
  *
- * Package requests on a Mac are refused separately, as `read_only_device`: the manifest still
- * applies to a Mac in Phase 2.
+ * Package requests apply to both. On a Mac only `brew:` packages can be installed or removed;
+ * any other is refused as `read_only_device`.
  */
 export const deviceActionAppliesTo = (
   action: DeviceAction,

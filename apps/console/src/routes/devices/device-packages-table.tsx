@@ -780,8 +780,8 @@ function RowMenu({
   const known = row.installed !== "unknown";
 
   // Installing and uninstalling: never on a package the image shipped with,
-  // and only for a kind Cloudable installs through: apt, npm, pipx, cargo or nix, never home:,
-  // mac: or brew:.
+  // and only for a kind Cloudable installs through: apt, npm, pipx, cargo or nix on a cloud
+  // device, brew: on a Mac. Never home: or mac:. A device lists only the kinds that apply to it.
   const canAct =
     canRequestActions && !row.isBaseline && known && isInstallablePackageName(row.packageName);
   // An ensured package that is missing is installed by Cloudable anyway; only offer a

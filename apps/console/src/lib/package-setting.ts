@@ -2,6 +2,7 @@ import {
   PACKAGE_SETTINGS,
   type PackageEnsureApprovalView,
   type PackageSetting,
+  canInstallAtPin,
   isInstallablePackageName,
 } from "@cloudable/contracts";
 
@@ -31,6 +32,8 @@ export function settingUnavailableReason(
   if (setting === "allowed") return null;
   if (!isInstallablePackageName(entry.packageName)) return "Cloudable cannot install this kind";
   if (setting === "ensure_latest" && entry.versionPin) return "not with a version pin";
+  // Homebrew installs only the current version, never a pinned one.
+  if (!canInstallAtPin(entry.packageName, entry.versionPin)) return "not with a version pin";
   return null;
 }
 

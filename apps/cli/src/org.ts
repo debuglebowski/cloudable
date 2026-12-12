@@ -258,7 +258,7 @@ export async function runOrgPackagesListCommand(argv: ReadonlyArray<string>): Pr
 
 export async function runOrgPackagesSetCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    "org packages set [--add <pkg>[@<version>]] [--lock <pkg>[@<version>]] [--remove <pkg>] [--part-of <parent>] [--description <text>] [--standalone <pkg>] [--ensure <pkg>] [--ensure-latest <pkg>] [--allow <pkg>]\n\n<pkg> is an apt name, or npm:<name>, pipx:<name>, cargo:<name>, home:<name>. home: packages cannot be ensured.",
+    "org packages set [--add <pkg>[@<version>]] [--lock <pkg>[@<version>]] [--remove <pkg>] [--part-of <parent>] [--description <text>] [--standalone <pkg>] [--ensure <pkg>] [--ensure-latest <pkg>] [--allow <pkg>]\n\n<pkg> is an apt name, or npm:<name>, pipx:<name>, cargo:<name>, home:<name>. For Macs: brew:<formula or cask>, or mac:<bundle id>. home: and mac: cannot be ensured, nor a brew: with a version.",
   );
   const args = parseArgs(
     argv,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  canInstallAtPin,
   isInstallablePackageName,
   isMacBaselinePackage,
   isValidDeclaredPackageName,
@@ -30,13 +31,27 @@ describe("nix package names", () => {
 });
 
 describe("installable managers", () => {
-  test("apt, npm, pipx, cargo and nix; never home, mac or brew", () => {
-    for (const name of ["curl", "npm:prettier", "pipx:black", "cargo:ripgrep", "nix:jq"]) {
+  test("apt, npm, pipx, cargo, nix and brew; never home or mac", () => {
+    for (const name of [
+      "curl",
+      "npm:prettier",
+      "pipx:black",
+      "cargo:ripgrep",
+      "nix:jq",
+      "brew:jq",
+      "brew:visual-studio-code",
+    ]) {
       expect(isInstallablePackageName(name)).toBe(true);
     }
     expect(isInstallablePackageName("home:chromium")).toBe(false);
     expect(isInstallablePackageName("mac:com.google.Chrome")).toBe(false);
-    expect(isInstallablePackageName("brew:jq")).toBe(false);
+  });
+
+  test("Homebrew cannot install a chosen version; the others can", () => {
+    expect(canInstallAtPin("brew:jq", null)).toBe(true);
+    expect(canInstallAtPin("brew:jq", "1.7.1")).toBe(false);
+    expect(canInstallAtPin("nodejs", "24.*")).toBe(true);
+    expect(canInstallAtPin("npm:prettier", "^3.3.0")).toBe(true);
   });
 });
 

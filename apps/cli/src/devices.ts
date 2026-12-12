@@ -549,7 +549,7 @@ export async function runDevicesPackagesListCommand(argv: ReadonlyArray<string>)
 
 export async function runDevicesPackagesSetCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    "devices packages set <device> [--add <pkg>[@<version>]] [--lock <pkg>[@<version>]] [--remove <pkg>] [--exclude <pkg>] [--include <pkg>] [--part-of <parent>] [--description <text>] [--standalone <pkg>] [--ensure <pkg>] [--ensure-latest <pkg>] [--allow <pkg>]\n\n<pkg> is an apt name, or npm:<name>, pipx:<name>, cargo:<name>, home:<name>. home: packages cannot be ensured.",
+    "devices packages set <device> [--add <pkg>[@<version>]] [--lock <pkg>[@<version>]] [--remove <pkg>] [--exclude <pkg>] [--include <pkg>] [--part-of <parent>] [--description <text>] [--standalone <pkg>] [--ensure <pkg>] [--ensure-latest <pkg>] [--allow <pkg>]\n\n<pkg> is an apt name, or npm:<name>, pipx:<name>, cargo:<name>, home:<name>. On a Mac: brew:<formula or cask>, or mac:<bundle id>. home: and mac: cannot be ensured, nor a brew: with a version.",
   );
   const args = parseArgs(
     argv,

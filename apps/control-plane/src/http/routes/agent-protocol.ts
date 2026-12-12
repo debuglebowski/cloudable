@@ -106,6 +106,9 @@ const PackageActionResult = Schema.Struct({
   outcome: Schema.Literal("succeeded", "failed"),
   detail: Schema.optional(Schema.String),
   installedVersion: Schema.optional(Schema.String),
+  // The OS user the package manager ran as (a Mac's Homebrew owner). A macOS short name.
+  // It lands in an event, so it is held to that shape.
+  osUser: Schema.optional(Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/))),
 });
 
 /**

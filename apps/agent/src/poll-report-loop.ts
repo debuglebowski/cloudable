@@ -18,6 +18,7 @@ import {
 } from "./apt-repositories";
 import { AttestationRejectedError, attest, clearCachedSession } from "./attestation";
 import { DEFAULT_BACKOFF, fullJitterBackoffMs } from "./backoff";
+import { type BrewPackages, createBrewPackages, isBrewAction } from "./brew-package-actions";
 import { config } from "./config";
 import { cachedUserPackages } from "./global-tools";
 import { readHardeningBaseline } from "./hardening-baseline";
@@ -187,12 +188,16 @@ export async function runAgentLoop(
     platform?: AgentPlatform;
     /** A Mac's apps and Homebrew, read at most hourly. Replaced by tests. */
     readMacInventory?: CachedMacInventory;
+    /** Homebrew package actions on a Mac. Replaced by tests, so none touch real Homebrew. */
+    brewPackages?: BrewPackages;
   } = {},
 ): Promise<never> {
   const platform = options.platform ?? agentPlatformFor(process.platform);
   const readPosture = options.readPosture ?? cachedPosture(postureCollectorFor(process.platform));
-  const readMacInventory =
+  const readMacInventory: CachedMacInventory =
     options.readMacInventory ?? (platform.macInventory ? cachedMacInventory() : async () => null);
+  const brewPackages =
+    options.brewPackages ?? (platform.brewPackages ? createBrewPackages() : undefined);
   // Vulnerability scanning. It remembers the org's scan settings from the last poll that sent
   // them, so a 304 (no body) does not make it forget them, and it does its slow work in the
   // background so a scan never holds up this loop. See `vulnerability-scan/scan-manager.ts`.
@@ -311,9 +316,32 @@ export async function runAgentLoop(
 
         // A candidate must confirm its check-in before starting a potentially long package
         // operation. Otherwise the startup watchdog could interrupt dpkg mid-install.
-        if (!platform.packages && pendingActions.length > 0) {
-          // The control plane sends a read-only device no package work. If some arrives, it
-          // is closed as failed rather than left hanging. Nothing on the device changes.
+        if (brewPackages && pendingActions.length > 0) {
+          if (updater?.read()?.phase !== "starting") {
+            // A Mac runs Homebrew actions, as Homebrew's owner, and nothing else. The control
+            // plane sends a Mac no other kind. If one arrives, it is closed as failed rather
+            // than left hanging, and nothing changes.
+            const brew = pendingActions.filter(isBrewAction);
+            const other = pendingActions.filter((action) => !isBrewAction(action));
+            pendingActions = [];
+            if (brew.length > 0) console.log(`poll: applying ${brew.length} Homebrew action(s)`);
+            actionResults = [
+              ...other.map((action) => ({
+                id: action.id,
+                outcome: "failed" as const,
+                detail: "this Mac runs only Homebrew (brew:) package actions",
+              })),
+              ...(await brewPackages.applyAll(brew)),
+            ];
+            if (brew.length > 0) {
+              // The report below should show what the actions just did.
+              readMacInventory.invalidate?.();
+              brewPackages.invalidateOutdated();
+            }
+          }
+        } else if (!platform.packages && pendingActions.length > 0) {
+          // The control plane sends a device without package managers no package work. If
+          // some arrives, it is closed as failed rather than left hanging.
           actionResults = pendingActions.map((action) => ({
             id: action.id,
             outcome: "failed" as const,
@@ -386,6 +414,8 @@ export async function runAgentLoop(
         const allRepoVersions = {
           ...repoVersions,
           ...(platform.packages ? availableUserVersions(allowedPackages, nixSnapshot) : {}),
+          // On a Mac: what Homebrew offers, for *Ensure latest version*. Never waits.
+          ...(brewPackages ? brewPackages.availableVersions(allowedPackages, macInventory) : {}),
         };
         // Synchronous and cheap (two statfs calls), so it stays out of the Promise.all.
         const volumeUsage = platform.volumeUsage ? readAllVolumeUsage() : {};

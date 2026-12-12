@@ -389,22 +389,26 @@ describe("findEnsureSettingProblems", () => {
     ]);
   });
 
-  test("Mac apps and Homebrew packages are Allowed only, and their pins are checked", () => {
+  test("Mac apps are Allowed only; Homebrew can be ensured without a pin", () => {
     expect(
       findEnsureSettingProblems([
         { packageName: "mac:com.google.Chrome", setting: "allowed", versionPin: "138.0" },
         { packageName: "brew:jq", setting: "allowed", versionPin: "1.7.1" },
+        { packageName: "brew:hello", setting: "ensure_installed", versionPin: null },
+        { packageName: "brew:visual-studio-code", setting: "ensure_latest", versionPin: null },
       ]),
     ).toEqual([]);
     expect(
       findEnsureSettingProblems([
         { packageName: "mac:com.google.Chrome", setting: "ensure_installed", versionPin: null },
-        { packageName: "brew:jq", setting: "ensure_latest", versionPin: null },
+        { packageName: "brew:jq", setting: "ensure_installed", versionPin: "1.7.1" },
+        { packageName: "brew:gh", setting: "ensure_latest", versionPin: "2.0" },
         { packageName: "brew:wget", setting: "allowed", versionPin: "1 2" },
       ]).map((problem) => [problem.packageName, problem.reason]),
     ).toEqual([
       ["mac:com.google.Chrome", "not_installable"],
-      ["brew:jq", "not_installable"],
+      ["brew:jq", "version_pin_not_installable"],
+      ["brew:gh", "ensure_latest_with_pin"],
       ["brew:wget", "invalid_version_pin"],
     ]);
   });

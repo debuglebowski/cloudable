@@ -1,4 +1,9 @@
-import { isInstallablePackageName, isValidDeclaredPackageName } from "@cloudable/contracts";
+import {
+  canInstallAtPin,
+  isInstallablePackageName,
+  isValidDeclaredPackageName,
+  packageAppliesToDeviceKind,
+} from "@cloudable/contracts";
 import type {
   PackageActionOp,
   PackageActionTrigger,
@@ -19,35 +24,63 @@ export class PackageActionError extends Data.TaggedError("PackageActionError")<{
     | "already_pending"
     | "device_not_found"
     | "read_only_device"
+    | "version_pin_not_installable"
     | "write_failed";
   message: string;
   cause?: unknown;
 }> {}
 
 /**
- * Package work runs only on a cloud device. A physical one (a Mac) is read-only in Phase 1:
- * its agent reports, and nothing on it changes. One check here, so a person's request, an
- * approved install and an *Ensure* setting are all refused the same way.
+ * Whether this device can take an action for this package. A cloud device takes every
+ * installable manager but Homebrew. A physical device (a Mac) takes Homebrew only
+ * (`packageAppliesToDeviceKind`): Cloudable installs nothing else on a Mac, and a `mac:` app
+ * has no source to install from. One check here, so a person's request, an approved install
+ * and an *Ensure* setting are all refused the same way.
+ *
+ * Homebrew cannot install a chosen version, so an install of a pinned `brew:` entry is
+ * refused too (`canInstallAtPin`). A removal ignores the pin.
  */
-export const readOnlyDeviceError = (
+export const deviceKindError = (
   db: DbHandle,
-  deviceId: string,
+  input: {
+    deviceId: string;
+    packageName: string;
+    op: PackageActionOp;
+    versionPin: string | null;
+  },
 ): Effect.Effect<PackageActionError | null, PackageActionError> =>
   Effect.tryPromise({
     try: () =>
-      db.select({ kind: devices.kind }).from(devices).where(eq(devices.id, deviceId)).limit(1),
+      db
+        .select({ kind: devices.kind })
+        .from(devices)
+        .where(eq(devices.id, input.deviceId))
+        .limit(1),
     catch: (cause) =>
       new PackageActionError({ reason: "write_failed", message: "reading the device", cause }),
   }).pipe(
-    Effect.map(([row]) =>
-      row && row.kind !== "cloud"
-        ? new PackageActionError({
-            reason: "read_only_device",
-            message:
-              "This is a physical device. Cloudable does not install or remove packages on it.",
-          })
-        : null,
-    ),
+    Effect.map(([row]) => {
+      if (!row) return null;
+      const kind = row.kind === "cloud" ? "cloud" : "physical";
+      if (!packageAppliesToDeviceKind(input.packageName, kind)) {
+        return kind === "physical"
+          ? new PackageActionError({
+              reason: "read_only_device",
+              message: `This is a Mac. Cloudable installs and removes only Homebrew packages (brew:) on it, not "${input.packageName}".`,
+            })
+          : new PackageActionError({
+              reason: "invalid_package_name",
+              message: `"${input.packageName}" is for Macs. This is a cloud device.`,
+            });
+      }
+      if (input.op === "install" && !canInstallAtPin(input.packageName, input.versionPin)) {
+        return new PackageActionError({
+          reason: "version_pin_not_installable",
+          message: `"${input.packageName}" is pinned to ${input.versionPin}, and Homebrew installs only the current version. Remove the pin first.`,
+        });
+      }
+      return null;
+    }),
   );
 
 /**
@@ -77,6 +110,8 @@ const EXPIRY_MS_BY_MANAGER: Record<string, number> = {
   pipx: 15 * 60 * 1000,
   cargo: 35 * 60 * 1000,
   nix: 35 * 60 * 1000,
+  // `brew update` (up to 5 minutes) and then an install that may build from source (30).
+  brew: 40 * 60 * 1000,
 };
 
 export const actionExpiryMs = (packageName: string): number =>
@@ -168,8 +203,8 @@ export const enqueuePackageAction = (
       );
     }
 
-    const readOnly = yield* readOnlyDeviceError(db, input.deviceId);
-    if (readOnly) return yield* Effect.fail(readOnly);
+    const wrongKind = yield* deviceKindError(db, input);
+    if (wrongKind) return yield* Effect.fail(wrongKind);
 
     if (input.isBaselinePackage) {
       return yield* Effect.fail(
