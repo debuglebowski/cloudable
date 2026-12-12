@@ -7,6 +7,7 @@ import type {
   DevicePostureView,
   DevicePowerResponse,
   DevicePowerTransition,
+  MacPackageEnrollment,
   MarkDeviceFoundResponse,
   PackageActionTrigger,
   PackageEnsureApprovalView,
@@ -604,7 +605,12 @@ export async function resizeDevice(
 export async function addMac(input: {
   ownerPersonId?: string | undefined;
   name?: string;
-}): Promise<{ device: Device; command: string; expiresAt: string }> {
+}): Promise<{
+  device: Device;
+  command: string;
+  expiresAt: string;
+  macPackage: MacPackageEnrollment | null;
+}> {
   const res = await apiPost<AddPhysicalDeviceResponse>("/api/v1/devices/physical", {
     platform: "darwin",
     ...(input.ownerPersonId ? { ownerPersonId: input.ownerPersonId } : {}),
@@ -614,6 +620,7 @@ export async function addMac(input: {
     device: toDevice(res.device as unknown as DeviceSummaryWire),
     command: res.command,
     expiresAt: res.enrollToken.expiresAt,
+    macPackage: res.macPackage ?? null,
   };
 }
 

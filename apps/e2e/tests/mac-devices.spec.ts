@@ -193,7 +193,7 @@ test("a member adds a Mac for themselves and gets its enroll command once", asyn
   await dialog.getByRole("button", { name: "Add Mac" }).click();
 
   await expect(dialog.getByRole("heading", { name: "Run this on the Mac" })).toBeVisible();
-  const command = (await dialog.locator("pre").textContent())?.trim() ?? "";
+  const command = (await dialog.locator("pre").first().textContent())?.trim() ?? "";
   const match = command.match(
     /^curl -fsSL '(http[^']+)\/install\/mac\.sh' \| sudo sh -s -- '(cet_[A-Za-z0-9_-]+)'$/,
   );

@@ -25,7 +25,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorWords } from "@/lib/api-client";
 import { useIsAdmin, useRoleSubject } from "@/lib/role";
-import { SecretBlock } from "./device-enrollment-card";
+import { MacPackageOption, SecretBlock } from "./device-enrollment-card";
 
 export interface AddMacDialogProps {
   open: boolean;
@@ -92,8 +92,13 @@ export function AddMacDialog({ open, onOpenChange }: AddMacDialogProps) {
               </DialogDescription>
             </DialogHeader>
             <SecretBlock label="Enroll command" value={result.command} />
+            {result.macPackage && <MacPackageOption pkg={result.macPackage} />}
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              <li>The command works once.</li>
+              <li>
+                {result.macPackage
+                  ? "The token in these commands works once."
+                  : "The command works once."}
+              </li>
               <li>
                 It expires on{" "}
                 <span className="font-medium text-foreground">
@@ -128,7 +133,8 @@ export function AddMacDialog({ open, onOpenChange }: AddMacDialogProps) {
                 {isAdmin
                   ? "Add a Mac for a person. You get a command to run on it once."
                   : "Add your Mac. You get a command to run on it once."}{" "}
-                Cloudable only reads the Mac's state. It changes nothing on it.
+                Cloudable reads the Mac's state. It changes only Homebrew packages, and only through
+                a recorded decision.
               </DialogDescription>
             </DialogHeader>
 

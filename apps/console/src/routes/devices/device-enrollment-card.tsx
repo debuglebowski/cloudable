@@ -2,6 +2,7 @@ import type {
   CreateEnrollTokenResponse,
   DeviceCredentialView,
   EnrollTokenView,
+  MacPackageEnrollment,
 } from "@cloudable/contracts";
 import { Copy, KeyRound } from "lucide-react";
 import { useState } from "react";
@@ -265,6 +266,7 @@ function CreatedTokenDialog({
           <div className="flex flex-col gap-3">
             <SecretBlock label="Command" value={created.command} />
             <SecretBlock label="Token" value={created.token} />
+            {created.macPackage && <MacPackageOption pkg={created.macPackage} />}
           </div>
         )}
         <DialogFooter>
@@ -272,6 +274,33 @@ function CreatedTokenDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The other way onto a Mac: the installer package, for IT tools (Jamf, Kandji, Intune) or by
+ * hand, then the agent's `enroll` subcommand with the token. Shown only when the control plane's
+ * image carries a package. See docs/agents.md, "The installer package".
+ */
+export function MacPackageOption({ pkg }: { pkg: MacPackageEnrollment }) {
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3">
+      <p className="text-sm font-medium">Or use the installer package</p>
+      <p className="text-sm text-muted-foreground">
+        For IT tools such as Jamf, Kandji or Intune, or by hand. Download{" "}
+        <a href={pkg.url} className="font-medium text-foreground underline underline-offset-4">
+          the package
+        </a>
+        , install it, then run the enroll command below on the Mac.{" "}
+        {pkg.notarized
+          ? "It is signed and notarized, so macOS opens it."
+          : "It is not signed yet, so macOS blocks it when opened by hand. sudo installer -pkg works."}
+      </p>
+      <SecretBlock
+        label="Enroll command, after the package is installed"
+        value={pkg.enrollCommand}
+      />
+    </div>
   );
 }
 
