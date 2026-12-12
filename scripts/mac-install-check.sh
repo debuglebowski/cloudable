@@ -604,7 +604,8 @@ phase_package() {
     "$WORK/add-mac-pkg.json"
   jq -e '.macPackage.url == "'"$CP"'/install/mac.pkg" and .macPackage.notarized == false' "$WORK/add-mac-pkg.json" >/dev/null ||
     fail "the API offers no package: $(jq -c .macPackage "$WORK/add-mac-pkg.json")"
-  save PKG_DEVICE_ID "$(jq -r .device.id "$WORK/add-mac-pkg.json")"
+  PKG_DEVICE_ID="$(jq -r .device.id "$WORK/add-mac-pkg.json")"
+  save PKG_DEVICE_ID "$PKG_DEVICE_ID"
   jq -r .macPackage.enrollCommand "$WORK/add-mac-pkg.json" >"$WORK/pkg-enroll-command"
 
   step "downloading the package from the control plane"
