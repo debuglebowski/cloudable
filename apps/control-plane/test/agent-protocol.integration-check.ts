@@ -37,6 +37,7 @@ import { PeopleLive } from "../src/http/handlers/people";
 import { ProfilesLive } from "../src/http/handlers/profiles";
 import { ProvisioningCapabilitiesLive } from "../src/http/handlers/provisioning-capabilities";
 import { RestartLive } from "../src/http/handlers/restart";
+import { ScimTokensLive } from "../src/http/handlers/scim-tokens";
 import { TunnelLive } from "../src/http/handlers/tunnel";
 import { TunnelSignalLive } from "../src/http/handlers/tunnel-signal";
 import { UpgradeLive } from "../src/http/handlers/upgrade";
@@ -140,6 +141,7 @@ describe("agent-protocol handlers (integration)", () => {
           CliAuthLive,
           VulnerabilityScanLive,
           EnrollmentLive,
+          ScimTokensLive,
         ),
       ),
     );

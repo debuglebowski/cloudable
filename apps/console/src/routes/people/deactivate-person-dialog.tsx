@@ -32,11 +32,12 @@ export function DeactivatePersonDialog({
         <DialogHeader>
           <DialogTitle>Deactivate {person?.email}?</DialogTitle>
           <DialogDescription>
-            Deactivating a person disqualifies them as a device owner. The compliance check
-            &quot;Device has an active owner&quot; will fail for any device still assigned to this
-            person once deactivated — reassign ownership first if they currently own any live
-            devices. This page doesn&apos;t have device-ownership data wired in yet, so verify that
-            separately before confirming.
+            They are signed out everywhere right away: console, CLI, SSH certificates and live
+            sessions. Their devices stay as they are. Deactivating a person disqualifies them as a
+            device owner. The compliance check &quot;Device has an active owner&quot; will fail for
+            any device still assigned to this person once deactivated — reassign ownership first if
+            they currently own any live devices. This page doesn&apos;t have device-ownership data
+            wired in yet, so verify that separately before confirming.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -48,7 +48,8 @@ export interface Approval {
   actionType: ApprovalActionType;
   mode: ApprovalMode;
   status: ApprovalStatus;
-  requestedByPersonId: string;
+  /** Null when the identity provider asked, over SCIM (an offboarding after a disable). */
+  requestedByPersonId: string | null;
   requestedByName: string;
   /** Who the request is about, for offboarding. */
   targetPersonId: string | null;
@@ -175,7 +176,7 @@ interface ApprovalResourceWire {
   actionType: ApprovalActionType;
   mode: ApprovalMode;
   status: ApprovalStatus;
-  requestedByPersonId: string;
+  requestedByPersonId: string | null;
   targetDeviceId: string | null;
   /** Set only by person-targeted action types (today: `offboarding`). */
   targetPersonId: string | null;
@@ -208,7 +209,7 @@ async function toApproval(wire: ApprovalResourceWire): Promise<Approval> {
     mode: wire.mode,
     status: wire.status,
     requestedByPersonId: wire.requestedByPersonId,
-    requestedByName: requester?.email ?? wire.requestedByPersonId,
+    requestedByName: requester?.email ?? wire.requestedByPersonId ?? "Identity provider (SCIM)",
     targetPersonId: wire.targetPersonId,
     targetDeviceOwnerId: device?.ownerPersonId ?? null,
     details: describePayload(wire.actionType, wire.payload),

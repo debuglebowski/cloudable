@@ -88,7 +88,14 @@ Same artefact in all three. Self-hosted is the simplest deployment: one trust bo
 
 SCIM 2.0 + SAML against Microsoft Entra ID. IdP and cloud provider are independent axes.
 
-SCIM is **not required**. With no IdP connected, Cloudable's People section is the system of record and fully editable. When SCIM is connected, synced fields become read-only with an indicator of origin.
+**SCIM is optional.** People is the system of record for users managed in Cloudable. For synced
+users, the directory owns email, name and active status so the two systems agree about who has
+access. Match by email on first sync to preserve the person ID, device ownership and audit
+history. Keep the provider's `externalId` and `userName` for subsequent lookups.
+
+SAML handles sign-in. SCIM delivers lifecycle changes even when a person never signs in again.
+Each org's bearer token can be revoked independently. Store only its hash and use its ID to
+attribute directory actions in the audit log. See [SCIM provisioning](access.md#scim-provisioning).
 
 **Roles.** A person is a member or an admin, and either can also be an approver. A member works on their own device only. An admin runs the org but has no live access to anyone else's device. Approvers and admins decide approval requests. Full rules: `docs/access.md`, "Roles". Why: the buyer answers the auditor, and "one person cannot see or reach another person's device" has to hold for admins too, or it is not a control.
 
@@ -345,9 +352,10 @@ Never silently reattach secret bindings. Every restore writes an event.
 Exactly one owner, always a person. No shared, team-owned or unowned devices.
 
 ### Offboarding
-Approval-gated action: revoke live certificates, stop device, clear owner, move to archived, start retention clock.
-
-**Build the action first, wire the trigger later.** SCIM changes the trigger from a human to a webhook; it does not change the action. It must work with a human pressing it.
+Disabling a person ends their access immediately. An admin or the directory can request offboarding
+of their devices. Both use the same approval policy and archive action. This lets a directory
+disable access as soon as someone leaves while Cloudable records who authorized archiving their
+devices.
 
 ### BYOC cost
 An archived snapshot is a real Azure disk snapshot billed to the customer for the hold period. **Surface projected snapshot cost on the Archive page.**

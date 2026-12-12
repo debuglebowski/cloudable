@@ -313,6 +313,11 @@ export const applyApprovedEnsureEdit = (
       return yield* Effect.logError(`approval ${approval.id}: package_ensure payload unreadable`);
     }
     const { scope, deviceId, profileId } = decoded.value;
+    // Only an admin asks for this, so a person always did.
+    const requestedBy = approval.requestedByPersonId;
+    if (requestedBy === null) {
+      return yield* Effect.logError(`approval ${approval.id}: package_ensure has no requester`);
+    }
     if (scope === "profile" && profileId === undefined) {
       return yield* Effect.logError(
         `approval ${approval.id}: package_ensure for a profile names none`,
@@ -327,14 +332,14 @@ export const applyApprovedEnsureEdit = (
             orgId: approval.orgId,
             profileId: scope === "profile" ? profileId : undefined,
             upserts: [edit],
-            actor: { actorType: "person", actorId: approval.requestedByPersonId },
+            actor: { actorType: "person", actorId: requestedBy },
           }).pipe(Effect.asVoid)
         : Effect.flatMap(DeviceService, (deviceService) =>
             deviceService.updatePackages({
               deviceId,
               orgId: approval.orgId,
               upserts: [edit],
-              actorPersonId: approval.requestedByPersonId,
+              actorPersonId: requestedBy,
             }),
           ).pipe(Effect.asVoid);
     // The approval stands either way; it is evidence of the decision. What usually fails here is

@@ -30,7 +30,8 @@ export const DefaultDeviceArchiverLive = Layer.effect(
       archivePhysicalDevice({
         deviceId: input.deviceId,
         orgId: input.orgId,
-        actorPersonId: input.requestedByPersonId,
+        actorPersonId: input.actor.actorId,
+        actor: input.actor,
         trigger: "offboarding",
         correlationId: input.approvalId,
       }).pipe(Effect.asVoid, Effect.provideService(Db, db));

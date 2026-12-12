@@ -17,6 +17,7 @@ import { AgentWakeRouteLive, WakeRegistry } from "./http/routes/agent-wake";
 import { AuthRouteLive } from "./http/routes/auth";
 import { BinariesRouteLive } from "./http/routes/binaries";
 import { ConsoleStaticRouteLive } from "./http/routes/console";
+import { ScimRouteLive } from "./http/routes/scim";
 import { ensureActivation } from "./idp-roles/activation";
 import { buildAppLive } from "./layers";
 import { migrateOnBoot } from "./migrate-on-boot";
@@ -142,6 +143,7 @@ const ServerLive = HttpApiBuilder.serve((httpApp) =>
   Layer.provide(TunnelRoutesLive),
   Layer.provide(AuthRouteLive),
   Layer.provide(BinariesRouteLive),
+  Layer.provide(ScimRouteLive),
   Layer.provide(ConsoleStaticRouteLive),
   Layer.provide(StatusRefreshDaemonLive),
   Layer.provide(ExpirySweepDaemonLive),

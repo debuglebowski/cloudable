@@ -161,4 +161,10 @@ export const EVENT_TYPES = [
 
   // --- vulnerability scanning: a person asks a device to scan now ---
   "device.scan_requested",
+
+  // --- SCIM provisioning from the identity provider ---
+  "org.scim_token_created",
+  "org.scim_token_revoked",
+  "person.name_changed",
+  "person.scim_linked",
 ] as const satisfies ReadonlyArray<DomainEvent["type"]>;

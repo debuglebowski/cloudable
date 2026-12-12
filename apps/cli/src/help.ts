@@ -602,15 +602,24 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
         notes: [
           "Admin only.",
-          "Email and role only for people this org manages itself. A SCIM-sourced person is refused.",
+          "A person synced from Entra (source scim): their email is the identity provider's. Role and approver stay yours.",
         ],
       },
-      { name: "activate", summary: "Let a person sign in again", args: "<email|id>" },
+      {
+        name: "activate",
+        summary: "Let a person sign in again",
+        args: "<email|id>",
+        notes: ["Refused for a person synced from Entra: enable them there."],
+      },
       {
         name: "deactivate",
-        summary: "Stop a person signing in",
+        summary: "Stop a person signing in, and sign them out everywhere",
         args: "<email|id>",
-        notes: ["Leaves their devices alone. `cloudable offboard start` archives those."],
+        notes: [
+          "Ends their console sessions, CLI tokens, SSH certificates and live sessions. Recorded.",
+          "Leaves their devices alone. `cloudable offboard start` archives those.",
+          "Refused for a person synced from Entra: disable them there.",
+        ],
       },
     ],
   },
@@ -926,6 +935,34 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
       },
       { name: "disconnect", summary: "Disconnect an integration", args: "<id>" },
     ],
+  },
+  {
+    name: "scim",
+    summary: "Provisioning from Microsoft Entra ID",
+    subcommands: [
+      {
+        name: "token",
+        summary: "The token Entra uses to provision people",
+        subcommands: [
+          { name: "list", summary: "The Tenant URL and every token, never the tokens themselves" },
+          {
+            name: "create",
+            summary: "Create a token for Entra",
+            notes: [
+              "Admins only. Recorded. The token is printed once and never again.",
+              "Paste it into Entra as the Secret Token. It is not a cloud credential.",
+            ],
+          },
+          {
+            name: "revoke",
+            summary: "Stop a token working",
+            args: "<token-id>",
+            notes: ["Recorded. Entra's provisioning fails until it has a new token."],
+          },
+        ],
+      },
+    ],
+    notes: ['See docs/access.md, "SCIM provisioning", for the Entra setup.'],
   },
   {
     name: "notifications",

@@ -1,16 +1,17 @@
 // ---------------------------------------------------------------------------
 // `cloudable people *` and `cloudable offboard *`.
 //
-// People are editable here only while no SCIM source owns them: the API
-// refuses to edit a `scim`-sourced row, and that refusal is surfaced as-is
-// rather than worked around. Offboarding is an approval-gated sequence over
+// A person synced from Entra (`source: scim`) has their email, name and
+// active state from the identity provider: the API refuses to change those
+// here, and that refusal ("Managed by your identity provider (SCIM).") is
+// surfaced as-is. Role and approver stay editable. Offboarding is an approval-gated sequence over
 // every device the person owns, so it reports per-device outcomes.
 // ---------------------------------------------------------------------------
 import { parseArgs, patchable, readSpec, required, requiredFlag } from "./args";
 import { UsageError } from "./errors";
 import { authenticatedApiRequest, patchJson, postJson } from "./http-client";
 import { type PersonWire, listPeople } from "./identity";
-import { printEmpty, printFields, printJson, printTable, shortTime } from "./output";
+import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
 import { personId } from "./resolve";
 
@@ -25,6 +26,7 @@ function printPerson(person: PersonWire): void {
   printFields([
     ["id", person.id],
     ["email", person.email],
+    ["name", dash(person.displayName)],
     ["role", person.role],
     ["approver", person.approver ? "yes" : "no"],
     ["source", person.source],

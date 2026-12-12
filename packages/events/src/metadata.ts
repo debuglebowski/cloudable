@@ -29,6 +29,15 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
     tier: 1,
     description: "An IdP, cloud, or secret store integration was removed from the org.",
   },
+  "org.scim_token_created": {
+    tier: 1,
+    description:
+      "An admin created a SCIM token, the bearer token the identity provider uses to provision people. Carries the token id, never the token.",
+  },
+  "org.scim_token_revoked": {
+    tier: 1,
+    description: "An admin revoked a SCIM token. SCIM requests with it are refused from then on.",
+  },
   "org.events_expired": {
     tier: 1,
     description:
@@ -43,7 +52,8 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   // --- person --- (tier 1: identity and access lifecycle is always audited)
   "person.added": {
     tier: 1,
-    description: "A person was added to the org, manually or via SCIM.",
+    description:
+      "A person was added to the org: by an admin, at their first sign-in, or by SCIM (actor type `idp`, `source` `scim`, with the identity provider's `externalId`).",
   },
   "person.activated": {
     tier: 1,
@@ -51,12 +61,23 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   },
   "person.deactivated": {
     tier: 1,
-    description: "A person's account was deactivated, manually or via SCIM.",
+    description:
+      "A person's account was deactivated: by an admin, or by SCIM when the identity provider disabled or removed them (actor type `idp`). They were signed out: sessions and CLI tokens revoked, SSH certificates revoked, open sessions ended. Carries `personId` and the counts.",
   },
   "person.email_changed": {
     tier: 1,
     description:
-      "An admin changed a person's email. Every session and CLI token the person held was revoked.",
+      "A person's email changed: by an admin, or by SCIM (actor type `idp`). Every session and CLI token the person held was revoked.",
+  },
+  "person.name_changed": {
+    tier: 1,
+    description:
+      "The identity provider sent a new display name for a person over SCIM. Carries `personId`, `previous` and `current`.",
+  },
+  "person.scim_linked": {
+    tier: 1,
+    description:
+      "SCIM took over a person who already existed, matched by email, or set a new `externalId` on one. From then on the identity provider manages their email, name and whether they are active. Carries `previousSource`.",
   },
   "person.approver_changed": {
     tier: 1,

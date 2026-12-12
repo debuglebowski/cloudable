@@ -1,9 +1,10 @@
 import type * as schema from "@cloudable/schema";
 import { authSession, authUser, people } from "@cloudable/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { Data, Effect, Schema } from "effect";
 import { Db } from "../../db/layer";
+import { type PersonActiveChange, changeActiveInTransaction } from "./active";
 
 type DbHandle = PostgresJsDatabase<typeof schema>;
 
@@ -15,9 +16,9 @@ type DbHandle = PostgresJsDatabase<typeof schema>;
  * written against the real `people` table's actual columns from the start,
  * just without anything real behind it yet.
  *
- * Every mutation here is a no-op error, not a silent no-op, against a
- * `source: "scim"` row: once SCIM is connected, synced fields are
- * read-only and driven by the IdP, never by this API.
+ * For a `source: "scim"` row the fields SCIM syncs (email, name, active) are
+ * read-only here: changing one answers 409, not a silent no-op. Role and the
+ * approver flag stay Cloudable's own. See `docs/access.md`, "SCIM".
  */
 
 export type PersonRow = typeof people.$inferSelect;
@@ -29,10 +30,17 @@ export class PersonNotFoundError extends Schema.TaggedError<PersonNotFoundError>
   { personId: Schema.String },
 ) {}
 
+/** The person is synced over SCIM, and the change is to a field the identity provider owns. */
 export class PersonNotManuallyManagedError extends Schema.TaggedError<PersonNotManuallyManagedError>()(
   "PersonNotManuallyManagedError",
-  { personId: Schema.String },
+  { personId: Schema.String, message: Schema.String },
 ) {}
+
+const managedBySCIM = (personId: string) =>
+  new PersonNotManuallyManagedError({
+    personId,
+    message: "Managed by your identity provider (SCIM).",
+  });
 
 export class PersonAlreadyExistsError extends Schema.TaggedError<PersonAlreadyExistsError>()(
   "PersonAlreadyExistsError",
@@ -157,11 +165,15 @@ export const updatePerson = (
   Effect.gen(function* () {
     const db = yield* Db;
     const existing = yield* findById(db, input.personId, input.orgId);
-    // Email and role come from the IdP for a synced person. The approver flag is Cloudable's own,
-    // so it can be set on anyone.
+    // Email comes from the identity provider for a SCIM person. SCIM does not send roles, so
+    // role and the approver flag stay editable here for everyone.
     // An `idp` person was added by their first sign-in, not synced: nothing else manages them.
-    if (existing.source === "scim" && (input.email !== undefined || input.role !== undefined)) {
-      return yield* Effect.fail(new PersonNotManuallyManagedError({ personId: input.personId }));
+    if (
+      existing.source === "scim" &&
+      input.email !== undefined &&
+      input.email.trim() !== existing.email
+    ) {
+      return yield* Effect.fail(managedBySCIM(input.personId));
     }
 
     const nextEmail = input.email?.trim();
@@ -182,9 +194,14 @@ export const updatePerson = (
               ...(input.role !== undefined ? { role: input.role } : {}),
               ...(input.approver !== undefined ? { approver: input.approver } : {}),
             })
-            .where(eq(people.id, input.personId))
+            .where(
+              and(
+                eq(people.id, input.personId),
+                emailChanges ? ne(people.source, "scim") : undefined,
+              ),
+            )
             .returning();
-          if (emailChanges) {
+          if (emailChanges && updated.length > 0) {
             const oldUsers = tx
               .select({ id: authUser.id })
               .from(authUser)
@@ -196,6 +213,10 @@ export const updatePerson = (
       "update_person_failed",
     );
     const row = rows[0];
+    if (!row && emailChanges) {
+      const current = yield* findById(db, input.personId, input.orgId);
+      if (current.source === "scim") return yield* Effect.fail(managedBySCIM(input.personId));
+    }
     if (!row) return yield* Effect.fail(new PersonNotFoundError({ personId: input.personId }));
     return row;
   });
@@ -206,32 +227,40 @@ export interface SetPersonActiveInput {
   active: boolean;
 }
 
+/**
+ * An admin's deactivation or reactivation. Writes the change only: the caller records it and
+ * ends live sessions with `recordActiveChange` (`./active`).
+ */
 export const setPersonActive = (
   input: SetPersonActiveInput,
 ): Effect.Effect<
-  PersonRow,
+  PersonActiveChange,
   PeopleDbError | PersonNotFoundError | PersonNotManuallyManagedError,
   Db
 > =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const existing = yield* findById(db, input.personId, input.orgId);
-    // Only a SCIM-synced person is the directory's to deactivate. One added by their first
-    // sign-in (`idp`) must stay deactivatable here: nothing else would ever do it.
-    if (existing.source === "scim") {
-      return yield* Effect.fail(new PersonNotManuallyManagedError({ personId: input.personId }));
-    }
-
-    const rows = yield* dbTry(
-      () =>
-        db
-          .update(people)
-          .set({ active: input.active, deactivatedAt: input.active ? null : new Date() })
-          .where(eq(people.id, input.personId))
-          .returning(),
-      "set_person_active_failed",
-    );
-    const row = rows[0];
-    if (!row) return yield* Effect.fail(new PersonNotFoundError({ personId: input.personId }));
-    return row;
+    return yield* Effect.tryPromise({
+      try: () =>
+        db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(people)
+            .where(and(eq(people.id, input.personId), eq(people.orgId, input.orgId)))
+            .for("update")
+            .limit(1);
+          if (!existing) throw new PersonNotFoundError({ personId: input.personId });
+          if (existing.source === "scim") throw managedBySCIM(input.personId);
+          return changeActiveInTransaction(
+            tx,
+            existing,
+            input.active,
+            "person deactivated by an admin",
+          );
+        }),
+      catch: (cause) =>
+        cause instanceof PersonNotFoundError || cause instanceof PersonNotManuallyManagedError
+          ? cause
+          : new PeopleDbError({ reason: "set_person_active_failed", cause }),
+    });
   });

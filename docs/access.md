@@ -95,10 +95,30 @@ deployment declares an identity provider (`PASSWORD_SIGN_IN`, default off then).
 
 A deactivated person is refused on every request (401) and cannot create a sign-in account.
 
-Only an admin can change a person's email. A console session is matched to a person by email, so
-whoever can change an email can sign in as someone else. When an admin changes one, every console
-session and CLI token the person held is revoked (`people.credentials_revoked_at`) and a
-`person.email_changed` event is written.
+An admin can change an email for a person managed in Cloudable. The directory changes it for a
+SCIM-managed person. A console session matches a person by email. An email change revokes their
+console sessions and CLI tokens (`people.credentials_revoked_at`) and records `person.email_changed`.
+
+### SCIM provisioning
+
+An org admin can create, list and revoke directory sync tokens under **Integrations → Directory
+sync (SCIM)** or with `cloudable scim token create|list|revoke`. The bearer token appears once.
+Cloudable stores only its hash, scopes it to one org, and shows when it was last used. See the
+[Microsoft Entra setup guide](entra-scim.md).
+
+The `/scim/v2` endpoint supports Users (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) and discovery at
+`ServiceProviderConfig`, `Schemas` and `ResourceTypes`. Users supports `userName eq` and
+`externalId eq` filters and one-based `startIndex` and `count` pagination, capped at 200 per page.
+Group sync is disabled.
+
+Cloudable matches an existing person in the same org by email and keeps their person ID and
+devices. It stores `externalId`, `userName`, email and display name. New people have source `scim`
+and start as members. For linked people, the directory manages email, name and active status.
+Edits to synced fields through the People API return 409 with “Managed by your identity provider
+(SCIM)”. Roles and approver flags follow the separate role settings below.
+
+Setting `active=false` or sending `DELETE` disables sign-in, revokes access and requests
+approval-gated offboarding for owned devices. See [Device lifecycle](lifecycle.md#scim-offboarding).
 
 ### Roles from the identity provider
 
@@ -481,9 +501,8 @@ of the session file. CI gets a credential with no browser and no password.
 
 ### The real IdP seam: SAML, not the old dev flags
 
-Build order step 10 is partially here: real login SSO (SAML, via `@better-auth/sso` — see
-`apps/control-plane/src/services/IdpSsoService.ts` and `docs/spec.md` §3) is wired; SCIM
-provisioning is not — `people.source` still only ever gets set to `"manual"` today.
+Sign-in SSO uses SAML through `@better-auth/sso` and `IdpSsoService.ts`. Directory provisioning
+uses the separate SCIM endpoint above.
 
 `cloudable login [--os-user <user>] [--device-scope all|m1,m2]` opens the system browser to the
 console's `/cli-auth` page, which sits behind the ordinary session guard: an unauthenticated visit

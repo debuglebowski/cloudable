@@ -18,6 +18,7 @@ import {
   SecretStoreConnectDialog,
 } from "./connect-dialogs";
 import { IntegrationCard } from "./integration-card";
+import { ScimSection } from "./scim-section";
 
 /** Self-hosted (public/logos/azure.svg — from github.com/gilbarbara/logos, CC0)
  * since Microsoft's mark isn't in @icons-pack/react-simple-icons. Used for both
@@ -113,7 +114,7 @@ export function IntegrationsPage() {
               <IntegrationCard
                 title="Microsoft Entra ID"
                 icon={MicrosoftLogo}
-                description="SAML sign-in against your Entra tenant. Optional — without one, People stays Cloudable's fully editable system of record. Directory sync is not wired up: people are managed here either way."
+                description="SAML sign-in against your Entra tenant. Optional. Without directory sync below, People stays Cloudable's own, fully editable list."
                 integration={idp}
                 connectForm={<IdpConnectDialog />}
                 onDisconnect={handleDisconnect}
@@ -125,6 +126,7 @@ export function IntegrationsPage() {
                 )}
               </IntegrationCard>
             </div>
+            <ScimSection />
           </CategorySection>
 
           <CategorySection

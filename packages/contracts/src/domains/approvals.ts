@@ -49,7 +49,8 @@ export interface ApprovalResource {
   actionType: ApprovalActionType;
   mode: ApprovalMode;
   status: ApprovalStatus;
-  requestedByPersonId: string;
+  /** Null when no person asked: SCIM started an offboarding (`payload.trigger` is "scim"). */
+  requestedByPersonId: string | null;
   targetDeviceId: string | null;
   reason: string;
   /** 0 for "none" mode, 1 for "single", 2 for "dual". */

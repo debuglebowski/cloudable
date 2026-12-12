@@ -29,7 +29,8 @@ export interface DeviceArchiver {
   archivePhysical: (input: {
     deviceId: string;
     orgId: string;
-    requestedByPersonId: string;
+    /** Who asked for the offboarding: a person, or the identity provider over SCIM. */
+    actor: { actorType: "person" | "idp"; actorId: string };
     approvalId: string;
   }) => Effect.Effect<void, PhysicalDeviceConflictError>;
 }

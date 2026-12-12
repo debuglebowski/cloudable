@@ -6,6 +6,15 @@ import type { EventEnvelope } from "../envelope";
  */
 export type OrgEvent =
   | (EventEnvelope & {
+      type: "org.scim_token_created";
+      /** An admin created a SCIM token for the identity provider. Ids only, never the token. */
+      payload: { tokenId: string };
+    })
+  | (EventEnvelope & {
+      type: "org.scim_token_revoked";
+      payload: { tokenId: string };
+    })
+  | (EventEnvelope & {
       type: "org.created";
       payload: { name: string };
     })

@@ -9,7 +9,10 @@ export {
   offboardPerson,
   offboardPersonDetailed,
   resumeOffboarding,
+  requestOffboarding,
   type OffboardPersonOutcome,
+  type OffboardingActor,
+  type OffboardingRequester,
 } from "./offboardPerson";
 export { OffboardingError } from "./errors";
 export { OffboardingRepoTag, type OffboardingRepo } from "./OffboardingRepo";

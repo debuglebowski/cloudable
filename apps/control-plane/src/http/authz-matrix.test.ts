@@ -646,6 +646,25 @@ const CASES: readonly Case[] = [
     allow: ADMIN,
   },
   {
+    endpoint: "scimTokens.list",
+    method: "GET",
+    path: () => "/api/v1/scim/tokens",
+    allow: ADMIN,
+  },
+  {
+    endpoint: "scimTokens.create",
+    method: "POST",
+    path: () => "/api/v1/scim/tokens",
+    allow: ADMIN,
+  },
+  {
+    // No such token: an admin gets 404, anyone else 403 before the lookup.
+    endpoint: "scimTokens.revoke",
+    method: "POST",
+    path: () => `/api/v1/scim/tokens/${crypto.randomUUID()}/revoke`,
+    allow: ADMIN,
+  },
+  {
     endpoint: "catalog.list",
     method: "GET",
     path: () => "/api/v1/organisation/catalog/azure/sku",

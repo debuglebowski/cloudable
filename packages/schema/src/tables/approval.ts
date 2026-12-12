@@ -21,7 +21,9 @@ export const approvals = pgTable("approvals", {
   status: text("status", { enum: ["pending", "approved", "rejected", "expired"] })
     .notNull()
     .default("pending"),
-  requestedByPersonId: uuid("requested_by_person_id").notNull(),
+  // Null only when no person asked: SCIM started an offboarding because the identity provider
+  // disabled or removed the person. `payload` then says so (`{ trigger: "scim", actorId }`).
+  requestedByPersonId: uuid("requested_by_person_id"),
   targetDeviceId: uuid("target_device_id"),
   // Nullable, like `targetDeviceId` — a person-targeted action type (today: only
   // `offboarding`) sets this instead. An approval has at most one real target; both

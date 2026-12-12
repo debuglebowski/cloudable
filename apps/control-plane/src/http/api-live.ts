@@ -29,6 +29,7 @@ import { PeopleLive } from "./handlers/people";
 import { ProfilesLive } from "./handlers/profiles";
 import { ProvisioningCapabilitiesLive } from "./handlers/provisioning-capabilities";
 import { RestartLive } from "./handlers/restart";
+import { ScimTokensLive } from "./handlers/scim-tokens";
 import { TunnelLive } from "./handlers/tunnel";
 import { TunnelSignalLive } from "./handlers/tunnel-signal";
 import { UpgradeLive } from "./handlers/upgrade";
@@ -63,6 +64,7 @@ export const ApiLive = HttpApiBuilder.api(Api).pipe(
       CliAuthLive,
       VulnerabilityScanLive,
       EnrollmentLive,
+      ScimTokensLive,
     ),
   ),
   Layer.provide(DbLive),

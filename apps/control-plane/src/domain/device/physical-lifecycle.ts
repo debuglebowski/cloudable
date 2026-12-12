@@ -69,7 +69,8 @@ const isArchived = (state: string) =>
   state === "archived_restorable" || state === "archived_expired";
 
 interface Actor {
-  readonly actorType: "person";
+  // `idp`: SCIM started the offboarding that archives the Mac.
+  readonly actorType: "person" | "idp";
   readonly actorId: string;
 }
 
@@ -333,6 +334,8 @@ export const archivePhysicalDevice = (input: {
   deviceId: string;
   orgId: string;
   actorPersonId: string;
+  /** Overrides the actor: offboarding records whoever asked for it, a person or SCIM. */
+  actor?: Actor;
   trigger: "owner" | "offboarding";
   correlationId?: string;
   now?: Date;
@@ -340,7 +343,7 @@ export const archivePhysicalDevice = (input: {
   Effect.gen(function* () {
     const db = yield* Db;
     const now = input.now ?? new Date();
-    const actor: Actor = { actorType: "person", actorId: input.actorPersonId };
+    const actor: Actor = input.actor ?? { actorType: "person", actorId: input.actorPersonId };
     const correlationId = input.correlationId ?? ulid();
     const outcome = yield* dbTry("archiving physical device", () =>
       db.transaction(async (tx) => {

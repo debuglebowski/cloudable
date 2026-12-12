@@ -14,17 +14,21 @@ Generated from `packages/events`. Do not hand-edit — run `bun run gen-docs` in
 | `org.apt_repository_removed` | 1 | An approved apt repository was removed after its approval. Packages installed from it stay installed. |
 | `org.events_expired` | 1 | The retention sweep deleted events older than the org's retention window. Carries the cutoff and a count, nothing else. |
 | `org.events_rewritten` | 1 | A one-time database migration rewrote this org's stored events: `machine.*` types became `device.*`, and payload keys and values that named a machine now name a device. Carries each old and new type name with its count, and the total rows changed. |
+| `org.scim_token_created` | 1 | An admin created a SCIM token, the bearer token the identity provider uses to provision people. Carries the token id, never the token. |
+| `org.scim_token_revoked` | 1 | An admin revoked a SCIM token. SCIM requests with it are refused from then on. |
 
 ## Person
 
 | Type | Tier | Description |
 | :--- | :--- | :--- |
-| `person.added` | 1 | A person was added to the org, manually or via SCIM. |
+| `person.added` | 1 | A person was added to the org: by an admin, at their first sign-in, or by SCIM (actor type `idp`, `source` `scim`, with the identity provider's `externalId`). |
 | `person.activated` | 1 | A person's account was activated. |
-| `person.deactivated` | 1 | A person's account was deactivated, manually or via SCIM. |
+| `person.deactivated` | 1 | A person's account was deactivated: by an admin, or by SCIM when the identity provider disabled or removed them (actor type `idp`). They were signed out: sessions and CLI tokens revoked, SSH certificates revoked, open sessions ended. Carries `personId` and the counts. |
 | `person.role_changed` | 1 | A person's role was changed. |
-| `person.email_changed` | 1 | An admin changed a person's email. Every session and CLI token the person held was revoked. |
+| `person.email_changed` | 1 | A person's email changed: by an admin, or by SCIM (actor type `idp`). Every session and CLI token the person held was revoked. |
 | `person.approver_changed` | 1 | A person was made an approver, or lost the flag: by an admin, or at sign-in when roles come from the identity provider. |
+| `person.name_changed` | 1 | The identity provider sent a new display name for a person over SCIM. Carries `personId`, `previous` and `current`. |
+| `person.scim_linked` | 1 | SCIM took over a person who already existed, matched by email, or set a new `externalId` on one. From then on the identity provider manages their email, name and whether they are active. Carries `previousSource`. |
 
 ## IdP roles
 

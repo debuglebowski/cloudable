@@ -24,6 +24,7 @@ import { PeopleGroup } from "./routes/people";
 import { ProfilesGroup } from "./routes/profiles";
 import { ProvisioningCapabilitiesGroup } from "./routes/provisioning-capabilities";
 import { RestartGroup } from "./routes/restart";
+import { ScimTokensGroup } from "./routes/scim-tokens";
 import { TunnelGroup } from "./routes/tunnel";
 import { TunnelSignalGroup } from "./routes/tunnel-signal";
 import { UpgradeGroup } from "./routes/upgrade";
@@ -62,6 +63,7 @@ export class Api extends HttpApi.make("cloudable")
   .add(VulnerabilityScanGroup)
   .add(ProfilesGroup)
   .add(EnrollmentGroup)
+  .add(ScimTokensGroup)
   // Role checks can refuse any endpoint (see `domain/authz`), so every endpoint declares them.
   .addError(NotPermittedError)
   .addError(DeviceNotVisibleError)

@@ -40,8 +40,8 @@ function formatAddedAt(iso: string): string {
 }
 
 /**
- * People — the system of record for who can own devices. Fully editable while no
- * IdP is connected; `source: "scim"` rows render as read-only. Real backend — see
+ * People — the system of record for who can own devices. A `source: "scim"` row's email and
+ * status are read-only here; its role is not. Real backend — see
  * `src/api/people.ts`. "Offboard" (any active person) is distinct from "Deactivate"
  * (manual people only) — see `offboard-person-dialog.tsx`'s own doc comment.
  */
@@ -98,8 +98,8 @@ export function PeoplePage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">People</h1>
           <p className="max-w-prose text-sm text-muted-foreground">
-            System of record for who can own devices. With no IdP connected this list is fully
-            editable; once SCIM is connected, synced people become read-only here.
+            System of record for who can own devices. People synced from Entra get their email, name
+            and status from there; their role is still set here.
           </p>
           {rolesFromIdp && (
             <p className="max-w-prose text-sm text-muted-foreground">
@@ -212,7 +212,7 @@ export function PeoplePage() {
                   <TableRow key={person.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <PersonAvatar name={person.email} />
+                        <PersonAvatar name={person.displayName ?? person.email} />
                         {isManual ? (
                           <EditableCell
                             value={person.email}
@@ -221,12 +221,20 @@ export function PeoplePage() {
                             }
                           />
                         ) : (
-                          <span>{person.email}</span>
+                          <span className="flex flex-col">
+                            <span>{person.email}</span>
+                            {person.displayName && (
+                              <span className="text-xs text-muted-foreground">
+                                {person.displayName}
+                              </span>
+                            )}
+                          </span>
                         )}
                       </div>
                     </TableCell>
                     <TableCell>
-                      {isManual && !rolesFromIdp ? (
+                      {/* SCIM sends no roles: a synced person's role is set here too. */}
+                      {!rolesFromIdp ? (
                         <EditableCell
                           value={person.role}
                           onSave={(next) =>
@@ -267,8 +275,11 @@ export function PeoplePage() {
                       {isManual ? (
                         <Badge variant="outline">Manual</Badge>
                       ) : (
-                        <Badge variant="secondary" title="Synced from SCIM — read-only here">
-                          Synced from SCIM
+                        <Badge
+                          variant="secondary"
+                          title="Email, name and status come from Entra over SCIM. Role is set here."
+                        >
+                          Synced from Entra
                         </Badge>
                       )}
                     </TableCell>
@@ -316,7 +327,12 @@ export function PeoplePage() {
                             </Button>
                           )
                         ) : (
-                          <span className="text-xs text-muted-foreground">Managed by IdP</span>
+                          <span
+                            className="text-xs text-muted-foreground"
+                            title="Disable or enable them in Entra."
+                          >
+                            Managed in Entra
+                          </span>
                         )}
                       </div>
                     </TableCell>

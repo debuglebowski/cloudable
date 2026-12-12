@@ -63,7 +63,7 @@ export interface EndSessionInput {
   /** Defaults to `{actorType: "person", actorId: <the session's own personId>}` — the one
    * real production caller (a person ending their own session). A system-triggered end
    * (policy change, re-authorization sweep) passes its own actor instead. */
-  actor?: { actorType: "person" | "system"; actorId: string };
+  actor?: { actorType: "person" | "system" | "idp"; actorId: string };
 }
 
 const durationSecondsSince = (startedAt: Date, now: Date): number =>

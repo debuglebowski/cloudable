@@ -168,7 +168,9 @@ function summarize(row: RawEventRow): string {
     case "person.activated":
       return "A person's account was activated.";
     case "person.deactivated":
-      return `A person's account was deactivated (${event.payload.source}).`;
+      return event.payload.certificatesRevoked === undefined
+        ? `A person's account was deactivated (${event.payload.source}).`
+        : `A person's account was deactivated (${event.payload.source}). They were signed out: ${event.payload.certificatesRevoked} certificate(s) revoked, ${event.payload.sessionsEnded ?? 0} live session(s) ended.`;
     case "person.role_changed":
       return `A person's role changed from "${event.payload.previous}" to "${event.payload.current}".`;
     case "person.email_changed":
@@ -177,6 +179,14 @@ function summarize(row: RawEventRow): string {
       return event.payload.current
         ? "A person was made an approver."
         : "A person is no longer an approver.";
+    case "person.name_changed":
+      return `A person's name changed from ${event.payload.previous ?? "none"} to ${event.payload.current ?? "none"}.`;
+    case "person.scim_linked":
+      return `A person added ${event.payload.previousSource === "idp" ? "at first sign-in" : event.payload.previousSource === "manual" ? "by hand" : "by SCIM"} is now managed by the identity provider over SCIM${event.payload.externalId ? ` (external id ${event.payload.externalId})` : ""}.`;
+    case "org.scim_token_created":
+      return `A SCIM token (${event.payload.tokenId}) was created for the identity provider.`;
+    case "org.scim_token_revoked":
+      return `A SCIM token (${event.payload.tokenId}) was revoked.`;
 
     case "device.created":
       return `Device "${event.payload.name}" was declared (${event.payload.region}, ${event.payload.size}, ${event.payload.image})${event.payload.profileId ? ` on profile ${event.payload.profileId}` : ""}.`;
@@ -460,6 +470,10 @@ function extensionsFor(row: RawEventRow): EvidenceExtensions | undefined {
     case "person.role_changed":
     case "person.email_changed":
     case "person.approver_changed":
+    case "person.name_changed":
+    case "person.scim_linked":
+    case "org.scim_token_created":
+    case "org.scim_token_revoked":
     case "device.created":
     case "device.provisioned":
     case "device.provisioning_failed":

@@ -40,7 +40,8 @@ export const ApprovalResource = Schema.Struct({
   actionType: ActionType,
   mode: Mode,
   status: Status,
-  requestedByPersonId: Schema.String,
+  // Null when no person asked: SCIM started an offboarding (`payload.trigger` is "scim").
+  requestedByPersonId: Schema.NullOr(Schema.String),
   targetDeviceId: Schema.NullOr(Schema.String),
   // Set only by person-targeted action types (today: `offboarding`) — see
   // `services/ApprovalService.ts`. Lets a caller (an approver deciding an

@@ -19,6 +19,8 @@ const Person = Schema.Struct({
   id: Schema.String,
   orgId: Schema.String,
   email: Schema.String,
+  /** The name the identity provider sent over SCIM. Null for anyone else. */
+  displayName: Schema.NullOr(Schema.String),
   source: PersonSource,
   active: Schema.Boolean,
   role: Schema.String,

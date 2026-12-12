@@ -35,6 +35,7 @@ export * from "./tables/auth-verification";
 export * from "./tables/auth-sso-provider";
 export * from "./tables/restore-request";
 export * from "./tables/enroll-token";
+export * from "./tables/scim-token";
 
 export * from "./shared";
 export * from "./relations";

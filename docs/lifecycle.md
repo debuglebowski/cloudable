@@ -99,6 +99,18 @@ Archiving a device directly is **not** itself on the approval-consumer list —
 "Actor attribution" below). Offboarding (unit 16) is the approval-gated flow that calls
 this primitive after obtaining its own approval.
 
+## SCIM offboarding
+
+A SCIM `active=false` update or `DELETE` deactivates the person. Cloudable revokes console and
+CLI credentials and SSH certificates, ends live sessions, and requests offboarding if the person
+owns a device that has yet to be archived. The org's `offboarding` approval mode controls when
+archiving runs. Cloud devices go through the existing stop, archive and data retention flow.
+Macs are archived and their device credentials and enroll tokens are revoked.
+Archived devices retain the person's ownership.
+
+The person record remains. Setting `active=true` allows fresh sign-ins. Revoked credentials and
+archived devices keep their recorded states.
+
 ## Sub-states
 
 `archived_restorable` vs. `archived_expired` are real values of `devices.state`. For a
@@ -779,10 +791,9 @@ to the `"system"` actor, since neither function's signature carries a person (bo
 exact, load-bearing signatures per the cross-unit dependency note — see below). A restore
 that DID complete attributes `snapshot.restored` to the person in `requestedByPersonId`
 (a real input to `restoreSnapshot`). `archiveDevice`'s `device.archived` event
-attributes to the person who requested the given `approvalId`, when one is supplied
-(looked up on a best-effort basis — a lookup failure falls back to `"system"` rather than
-failing the already-approved archive action over an attribution nicety); to `"system"`
-otherwise.
+uses the requester on the supplied approval, with a fallback to `system` if the approval cannot
+be resolved. For SCIM offboarding the requester is `actor_type: idp` with
+`actor_id: scim:<token-id>`. Approval decisions record the person who made them.
 
 ## BYOC cost estimate — not billing
 

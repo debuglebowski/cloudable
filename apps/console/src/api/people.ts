@@ -16,6 +16,8 @@ export interface Person {
   id: string;
   orgId: string;
   email: string;
+  /** The name the identity provider sent over SCIM. Null for anyone else. */
+  displayName: string | null;
   source: PersonSource;
   active: boolean;
   role: string;
@@ -31,11 +33,17 @@ export const peopleKeys = {
   list: () => [...peopleKeys.all, "list"] as const,
 };
 
-/** The single source of truth for "is this row editable here" — used by the API and the page. */
+/**
+ * Whether email and active status are edited here. A person synced from Entra over SCIM has
+ * those from the identity provider; role and approver stay editable for everyone.
+ */
 export function isManuallyManaged(person: Person): boolean {
   // `idp`: added by their first sign-in. Nothing syncs them, so they are managed here.
   return person.source !== "scim";
 }
+
+/** What the control plane says when a synced field is changed here. */
+export const MANAGED_BY_SCIM = "Managed by your identity provider (SCIM).";
 
 export async function listPeople(): Promise<Person[]> {
   const res = await apiGet<{ items: Person[] }>("/api/v1/people");
@@ -68,14 +76,13 @@ export interface UpdatePersonInput {
   approver?: boolean;
 }
 
-/** Only valid for `source: "manual"` people — SCIM-synced fields are never edited here
- * (the real endpoint rejects with a 409, translated to a plain message below). */
+/** A SCIM person's email is the identity provider's: the endpoint answers 409 for it. */
 export async function updatePerson(id: string, patch: UpdatePersonInput): Promise<Person> {
   try {
     return await apiPatch<Person>(`/api/v1/people/${id}`, patch);
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
-      throw new Error("This person is synced from an IdP and can't be edited here.");
+      throw new Error(MANAGED_BY_SCIM);
     }
     throw err;
   }
@@ -83,15 +90,15 @@ export async function updatePerson(id: string, patch: UpdatePersonInput): Promis
 
 /**
  * Sets active/deactivated status. Deactivating stamps `deactivatedAt`; reactivating clears it.
- * Only valid for `source: "manual"` people — once SCIM is connected, active status for synced
- * people is driven by the IdP, not toggled here.
+ * Deactivating signs the person out everywhere. Refused (409) for a person synced over SCIM:
+ * the identity provider decides whether they are active.
  */
 export async function setPersonActive(id: string, active: boolean): Promise<Person> {
   try {
     return await apiPatch<Person>(`/api/v1/people/${id}/active`, { active });
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
-      throw new Error("This person is synced from an IdP and can't be deactivated here.");
+      throw new Error(MANAGED_BY_SCIM);
     }
     throw err;
   }

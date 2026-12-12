@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { ulid } from "ulid";
 import { config } from "../../config";
 import { NotPermittedError, isApproverOrAdmin, requireAdminUser } from "../../domain/authz";
+import { recordActiveChange } from "../../domain/people/active";
 import {
   type PersonRow,
   createPerson,
@@ -24,6 +25,7 @@ const toWire = (row: PersonRow) => ({
   id: row.id,
   orgId: row.orgId,
   email: row.email,
+  displayName: row.displayName,
   source: row.source,
   active: row.active,
   role: row.role,
@@ -192,6 +194,7 @@ export const PeopleLive = HttpApiBuilder.group(Api, "people", (handlers) =>
         if (before && before.email !== row.email) {
           events.push(
             personEvent(currentUser, correlationId, "person.email_changed", {
+              personId: row.id,
               previous: before.email,
               current: row.email,
             }),
@@ -234,24 +237,19 @@ export const PeopleLive = HttpApiBuilder.group(Api, "people", (handlers) =>
             new NotPermittedError({ reason: "Ask another admin to deactivate you." }),
           );
         }
-        const before = yield* getPersonById(path.id);
-        const row = yield* setPersonActive({
+        const change = yield* setPersonActive({
           personId: path.id,
           orgId: currentUser.orgId,
           active: payload.active,
         });
-        if (before && before.active !== row.active) {
-          yield* publish([
-            row.active
-              ? personEvent(currentUser, ulid(), "person.activated", {
-                  personId: row.id,
-                  role: row.role,
-                  approver: row.approver,
-                })
-              : personEvent(currentUser, ulid(), "person.deactivated", { source: row.source }),
-          ]);
-        }
-        return row;
+        // Deactivating signs them out everywhere: see `domain/people/active.ts`.
+        yield* recordActiveChange(
+          change,
+          { actorType: "person", actorId: currentUser.personId },
+          ulid(),
+          "person deactivated by an admin",
+        );
+        return change.row;
       }).pipe(
         Effect.map(toWire),
         Effect.catchTag("PeopleDbError", (e) => Effect.die(e)),

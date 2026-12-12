@@ -17,6 +17,7 @@ const mapError = (error: ApprovalError) => {
       return new HttpApiError.NotFound();
     case "already_decided":
     case "duplicate_decision":
+    case "request_superseded":
       return new HttpApiError.Conflict();
     case "reason_required":
       return new HttpApiError.BadRequest();

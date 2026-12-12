@@ -5,14 +5,16 @@ import {
   approvalDecisions,
   approvals,
   devices,
+  people,
   resolveSetting,
   settingValues,
 } from "@cloudable/schema";
-import { type SQL, and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { type Context, Data, Effect } from "effect";
 import { ulid } from "ulid";
 import { Db } from "../db/layer";
 import { toEventRows } from "./EventBus";
+import { requesterActor } from "./approval-requester";
 
 export type ApprovalActionType =
   | "snapshot_restore"
@@ -31,7 +33,12 @@ export type ApprovalDecisionValue = "approved" | "rejected";
 export interface ApprovalRequest {
   orgId: string;
   actionType: ApprovalActionType;
-  requestedByPersonId: string;
+  /** Null only when no person asked: SCIM started an offboarding. Set `requestedByIdp` then. */
+  requestedByPersonId: string | null;
+  /** The `idp` actor id recorded on `approval.requested` when `requestedByPersonId` is null
+   * (`scim:<tokenId>`). Ignored otherwise. */
+  requestedByIdp?: string | undefined;
+  scimDeactivatedAt?: Date | undefined;
   targetDeviceId: string | null;
   /** A person-targeted action (today: only `offboarding`) sets this instead of
    * `targetDeviceId`. Optional, not just nullable — most call sites never set it. */
@@ -60,7 +67,8 @@ export interface ApprovalResult {
   actionType: ApprovalActionType;
   mode: ApprovalMode;
   status: ApprovalStatus;
-  requestedByPersonId: string;
+  /** Null when no person asked (SCIM started an offboarding); see `requesterActor`. */
+  requestedByPersonId: string | null;
   targetDeviceId: string | null;
   targetPersonId: string | null;
   reason: string;
@@ -71,6 +79,7 @@ export interface ApprovalResult {
   createdAt: Date;
   expiresAt: Date;
   decidedAt: Date | null;
+  reused?: boolean;
 }
 
 export class ApprovalError extends Data.TaggedError("ApprovalError")<{
@@ -83,11 +92,14 @@ export class ApprovalError extends Data.TaggedError("ApprovalError")<{
     | "conflict_of_interest"
     | "reason_required"
     | "query_failed"
-    | "insert_failed";
+    | "insert_failed"
+    | "request_superseded";
   cause?: unknown;
 }> {}
 
 type ApprovalRow = typeof approvals.$inferSelect;
+
+export { requesterActor };
 
 // No policy configured for an action type: require at least one approval —
 // the safe default for actions this object exists to gate.
@@ -182,9 +194,15 @@ const toResult = (row: ApprovalRow, approvedCount: number): ApprovalResult => ({
   decidedAt: row.decidedAt,
 });
 
+const requestActor = (req: ApprovalRequest) =>
+  requesterActor({
+    requestedByPersonId: req.requestedByPersonId,
+    payload: { actorId: req.requestedByIdp },
+  });
+
 const baseEnvelope = (
   row: Pick<ApprovalRow, "orgId" | "targetDeviceId">,
-  actorType: "person" | "system",
+  actorType: "person" | "system" | "idp",
   actorId: string,
   correlationId: string,
 ) => ({
@@ -292,6 +310,42 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
         catch: (cause) => new ApprovalError({ reason: "query_failed", cause }),
       });
 
+    const previousOffboarding = async (
+      tx: Parameters<Parameters<Db["Type"]["transaction"]>[0]>[0],
+      req: ApprovalRequest,
+    ) => {
+      if (!req.scimDeactivatedAt || !req.targetPersonId) return undefined;
+      const [person] = await tx
+        .select({ deactivatedAt: people.deactivatedAt })
+        .from(people)
+        .where(and(eq(people.id, req.targetPersonId), eq(people.orgId, req.orgId)))
+        .for("no key update")
+        .limit(1);
+      if (person?.deactivatedAt?.getTime() !== req.scimDeactivatedAt.getTime()) {
+        throw new ApprovalError({ reason: "request_superseded" });
+      }
+      const [existing] = await tx
+        .select()
+        .from(approvals)
+        .where(
+          and(
+            eq(approvals.orgId, req.orgId),
+            eq(approvals.targetPersonId, req.targetPersonId),
+            eq(approvals.actionType, "offboarding"),
+            or(
+              and(eq(approvals.status, "pending"), gt(approvals.expiresAt, new Date())),
+              and(
+                isNull(approvals.requestedByPersonId),
+                gte(approvals.createdAt, req.scimDeactivatedAt),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(approvals.createdAt))
+        .limit(1);
+      return existing;
+    };
+
     /**
      * Inserts a `pending` row, immediately flips it to `approved`, and
      * emits `approval.requested` -> `approval.granted` in one transaction —
@@ -332,6 +386,8 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
         const granted = yield* Effect.tryPromise({
           try: () =>
             db.transaction(async (tx) => {
+              const previous = await previousOffboarding(tx, req);
+              if (previous) return { ...toResult(previous, 0), reused: true };
               const [requested] = await tx
                 .insert(approvals)
                 .values({
@@ -363,11 +419,20 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
 
               const eventsToInsert: DomainEvent[] = [
                 {
-                  ...baseEnvelope(requested, "person", req.requestedByPersonId, correlationId),
+                  ...baseEnvelope(
+                    requested,
+                    requestActor(req).actorType,
+                    requestActor(req).actorId,
+                    correlationId,
+                  ),
                   type: "approval.requested",
                   payload: {
                     actionType: req.actionType,
-                    actionRef: req.targetDeviceId ?? req.targetPersonId ?? req.requestedByPersonId,
+                    actionRef:
+                      req.targetDeviceId ??
+                      req.targetPersonId ??
+                      req.requestedByPersonId ??
+                      requestActor(req).actorId,
                     reason: req.reason,
                     mode,
                   },
@@ -379,12 +444,15 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
                 },
               ];
               await tx.insert(events).values(toEventRows(eventsToInsert));
-              return granted;
+              return toResult(granted, 0);
             }),
-          catch: (cause) => new ApprovalError({ reason: "insert_failed", cause }),
+          catch: (cause) =>
+            cause instanceof ApprovalError
+              ? cause
+              : new ApprovalError({ reason: "insert_failed", cause }),
         });
 
-        return toResult(granted, 0);
+        return granted;
       });
 
     const request = (req: ApprovalRequest): Effect.Effect<ApprovalResult, ApprovalError> =>
@@ -424,6 +492,8 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
         const requested = yield* Effect.tryPromise({
           try: () =>
             db.transaction(async (tx) => {
+              const previous = await previousOffboarding(tx, req);
+              if (previous) return { ...toResult(previous, 0), reused: true };
               const [requested] = await tx
                 .insert(approvals)
                 .values({
@@ -443,22 +513,34 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
               if (!requested) throw new Error("approvals insert returned no row");
 
               const eventToInsert: DomainEvent = {
-                ...baseEnvelope(requested, "person", req.requestedByPersonId, ulid()),
+                ...baseEnvelope(
+                  requested,
+                  requestActor(req).actorType,
+                  requestActor(req).actorId,
+                  ulid(),
+                ),
                 type: "approval.requested",
                 payload: {
                   actionType: req.actionType,
-                  actionRef: req.targetDeviceId ?? req.targetPersonId ?? req.requestedByPersonId,
+                  actionRef:
+                    req.targetDeviceId ??
+                    req.targetPersonId ??
+                    req.requestedByPersonId ??
+                    requestActor(req).actorId,
                   reason: req.reason,
                   mode,
                 },
               };
               await tx.insert(events).values(toEventRows([eventToInsert]));
-              return requested;
+              return toResult(requested, 0);
             }),
-          catch: (cause) => new ApprovalError({ reason: "insert_failed", cause }),
+          catch: (cause) =>
+            cause instanceof ApprovalError
+              ? cause
+              : new ApprovalError({ reason: "insert_failed", cause }),
         });
 
-        return toResult(requested, 0);
+        return requested;
       });
 
     /**

@@ -5,6 +5,8 @@ export interface PersonWire {
   id: string;
   orgId: string;
   email: string;
+  /** The name the identity provider sent over SCIM. Null for anyone else. */
+  displayName: string | null;
   source: "manual" | "scim" | "idp";
   active: boolean;
   role: string;

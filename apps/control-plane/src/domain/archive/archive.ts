@@ -5,6 +5,7 @@ import { ulid } from "ulid";
 import { Db } from "../../db/layer";
 import { EventBus, type EventBusError } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
+import { requesterActor } from "../../services/approval-requester";
 import { ArchiveDbError, DeviceAlreadyArchivedError } from "./errors";
 import { SYSTEM_ACTOR, makeEnvelope } from "./events";
 import { type DeviceRow, dbTry, fetchDevice } from "./queries";
@@ -36,9 +37,7 @@ const resolveArchiveActor = (approvalId: string | undefined, device: DeviceRow) 
     ).pipe(Effect.orElseSucceed(() => [] as (typeof approvals.$inferSelect)[]));
     const approval = rows[0];
     const isUsable = approval && approval.orgId === device.orgId && approval.status === "approved";
-    return isUsable
-      ? { actorType: "person" as const, actorId: approval.requestedByPersonId }
-      : SYSTEM_ACTOR;
+    return isUsable ? requesterActor(approval) : SYSTEM_ACTOR;
   });
 
 /**

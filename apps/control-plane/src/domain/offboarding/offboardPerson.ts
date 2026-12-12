@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { type ApprovalResult, ApprovalService } from "../../services/ApprovalService";
 import { EventBus } from "../../services/EventBus";
 import { type ProvisioningError, ProvisioningServiceTag } from "../../services/ProvisioningService";
+import { requesterActor } from "../../services/approval-requester";
 import { buildEvent } from "../build-event";
 import { CertificateRevokerTag } from "./CertificateRevoker";
 import { DeviceArchiverTag } from "./DeviceArchiver";
@@ -35,6 +36,21 @@ const wrap = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, OffboardingEr
   effect.pipe(
     Effect.mapError((cause) => new OffboardingError({ reason: "sub_operation_failed", cause })),
   );
+
+/** Who asked for an offboarding, as recorded on every event it writes. */
+export interface OffboardingActor {
+  readonly actorType: "person" | "idp";
+  readonly actorId: string;
+}
+
+/**
+ * Who starts an offboarding: an admin (a person), or SCIM, when the identity provider disabled
+ * or removed the person. The action is the same either way (`docs/spec.md`, "Build the action
+ * first, wire the trigger later"); only the requester differs.
+ */
+export type OffboardingRequester =
+  | { readonly kind: "person"; readonly personId: string }
+  | { readonly kind: "idp"; readonly actorId: string; readonly deactivatedAt: Date };
 
 type SequenceServices =
   | OffboardingRepoTag
@@ -78,7 +94,7 @@ type SequenceServices =
 const runOffboardingSequence = (
   person: OffboardingPerson,
   approvalId: string,
-  requestedByPersonId: string,
+  actor: OffboardingActor,
   reason: string,
 ): Effect.Effect<
   { devicesOffboarded: string[]; deviceFailures: DeviceOffboardFailure[] },
@@ -106,8 +122,7 @@ const runOffboardingSequence = (
         eventBus.publish([
           buildEvent("access.certificate_revoked", {
             orgId: person.orgId,
-            actorType: "person",
-            actorId: requestedByPersonId,
+            ...actor,
             deviceId: null,
             correlationId: approvalId,
             payload: { certificateId, reason: revokeReason },
@@ -122,13 +137,14 @@ const runOffboardingSequence = (
 
     const clearOwner = (deviceId: string) =>
       Effect.gen(function* () {
+        // Directory offboarding archives the device under its existing owner.
+        if (actor.actorType === "idp") return;
         yield* wrap(repo.clearDeviceOwner(deviceId));
         yield* wrap(
           eventBus.publish([
             buildEvent("device.owner_cleared", {
               orgId: person.orgId,
-              actorType: "person",
-              actorId: requestedByPersonId,
+              ...actor,
               deviceId,
               correlationId: approvalId,
               payload: { previousPersonId: person.id },
@@ -142,8 +158,7 @@ const runOffboardingSequence = (
         eventBus.publish([
           buildEvent("device.offboarded", {
             orgId: person.orgId,
-            actorType: "person",
-            actorId: requestedByPersonId,
+            ...actor,
             deviceId,
             correlationId: approvalId,
             payload: { previousOwnerId: person.id, approvalId },
@@ -151,12 +166,7 @@ const runOffboardingSequence = (
         ]),
       );
 
-    /**
-     * A Mac: clear owner -> archive -> `device.offboarded`. Nothing to stop, and Cloudable
-     * holds none of its data, so no snapshot. Archiving revokes its credentials and unused
-     * enroll tokens, so its agent can no longer attest. The person's certificates were
-     * revoked above, as for every device.
-     */
+    // Archiving a Mac revokes its device credentials and unused enroll tokens.
     const offboardOnePhysicalDevice = (deviceId: string): Effect.Effect<void, OffboardingError> =>
       Effect.gen(function* () {
         yield* clearOwner(deviceId);
@@ -164,7 +174,7 @@ const runOffboardingSequence = (
           deviceArchiver.archivePhysical({
             deviceId,
             orgId: person.orgId,
-            requestedByPersonId,
+            actor,
             approvalId,
           }),
         );
@@ -196,8 +206,7 @@ const runOffboardingSequence = (
           eventBus.publish([
             buildEvent("device.stopped", {
               orgId: person.orgId,
-              actorType: "person",
-              actorId: requestedByPersonId,
+              ...actor,
               deviceId,
               correlationId: approvalId,
               payload: { initiator: "offboarding" },
@@ -259,6 +268,18 @@ export const offboardPersonDetailed = (
   requestedByPersonId: string,
   reason: string,
 ): Effect.Effect<OffboardPersonOutcome, OffboardingError, SequenceServices | ApprovalService> =>
+  requestOffboarding(personId, { kind: "person", personId: requestedByPersonId }, reason);
+
+/**
+ * `offboardPersonDetailed` for any requester, a person or SCIM. SCIM's request carries no
+ * requesting person: `approval.requested` names the identity provider as actor, and the
+ * approval's payload says `{ trigger: "scim", actorId }` so whoever decides it can see why.
+ */
+export const requestOffboarding = (
+  personId: string,
+  requester: OffboardingRequester,
+  reason: string,
+): Effect.Effect<OffboardPersonOutcome, OffboardingError, SequenceServices | ApprovalService> =>
   Effect.gen(function* () {
     const repo = yield* OffboardingRepoTag;
     const approvals = yield* ApprovalService;
@@ -279,7 +300,14 @@ export const offboardPersonDetailed = (
       approvals.request({
         orgId: person.orgId,
         actionType: "offboarding",
-        requestedByPersonId,
+        requestedByPersonId: requester.kind === "person" ? requester.personId : null,
+        ...(requester.kind === "idp"
+          ? {
+              requestedByIdp: requester.actorId,
+              scimDeactivatedAt: requester.deactivatedAt,
+              payload: { trigger: "scim", actorId: requester.actorId },
+            }
+          : {}),
         targetDeviceId: null,
         targetPersonId: personId,
         reason,
@@ -289,7 +317,26 @@ export const offboardPersonDetailed = (
     // Only an already-granted approval proceeds. Denied/pending/expired halt
     // right here — no certs queried, no device touched: a confirmation
     // dialog is self-approval and is not an approval.
-    if (approval.status !== "approved") {
+    if (approval.status !== "approved" || approval.reused) {
+      return {
+        approvalId: approval.id,
+        status: approval.status,
+        devicesOffboarded: [],
+        deviceFailures: [],
+      };
+    }
+
+    if (requester.kind === "idp") {
+      // The approval is durable. Archive in the background so Entra can continue syncing.
+      yield* resumeOffboarding(approval.id, person.orgId).pipe(
+        Effect.tap((result) =>
+          result.deviceFailures.length
+            ? Effect.logError("SCIM offboarding failed for some devices", result)
+            : Effect.void,
+        ),
+        Effect.catchAllCause((cause) => Effect.logError("SCIM offboarding failed", cause)),
+        Effect.forkDaemon,
+      );
       return {
         approvalId: approval.id,
         status: approval.status,
@@ -301,7 +348,7 @@ export const offboardPersonDetailed = (
     const { devicesOffboarded, deviceFailures } = yield* runOffboardingSequence(
       person,
       approval.id,
-      requestedByPersonId,
+      requesterActor(approval),
       reason,
     );
 
@@ -382,7 +429,7 @@ export const resumeOffboarding = (
     const { devicesOffboarded, deviceFailures } = yield* runOffboardingSequence(
       person,
       approval.id,
-      approval.requestedByPersonId,
+      requesterActor(approval),
       approval.reason,
     );
 

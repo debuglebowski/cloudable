@@ -87,6 +87,10 @@ export const applyApprovalSettingsChange = (
     if (decoded._tag === "None") {
       return yield* Effect.fail(new OrgSettingsError({ reason: "approval_payload_unreadable" }));
     }
+    // Only an admin asks for this, so a person always did.
+    if (approval.requestedByPersonId === null) {
+      return yield* Effect.fail(new OrgSettingsError({ reason: "approval_payload_unreadable" }));
+    }
     yield* updateOrgSettings({
       orgId: approval.orgId,
       approvalModes: decoded.value.approvalModes,

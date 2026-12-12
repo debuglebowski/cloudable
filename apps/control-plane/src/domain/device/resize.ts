@@ -22,6 +22,7 @@ import { getCatalogEntry } from "../../services/CloudCatalogService";
 import { EventBus } from "../../services/EventBus";
 import { ProvisioningServiceTag } from "../../services/ProvisioningService";
 import { UBUNTU_IMAGES } from "../../services/ProvisioningService.azure";
+import { requesterActor } from "../../services/approval-requester";
 import { resolveCreationFields } from "../profile/creation-fields";
 import { cloudDeviceColumns, cloudDeviceJoin } from "./cloud-device";
 
@@ -167,8 +168,7 @@ const runResize = (approval: ApprovalResult, deviceId: string, fromSize: string,
       occurredAt: new Date(),
       recordedAt: new Date(0),
       orgId: approval.orgId,
-      actorType: "person" as const,
-      actorId: approval.requestedByPersonId,
+      ...requesterActor(approval),
       deviceId,
       correlationId: ulid(),
       schemaVersion: 1,

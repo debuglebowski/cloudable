@@ -377,6 +377,18 @@ export const HANDLERS: Readonly<Record<string, CommandHandler>> = {
     const { runIntegrationsDisconnectCommand } = await import("./integrations");
     await runIntegrationsDisconnectCommand(rest);
   },
+  "scim token list": async (rest) => {
+    const { runScimTokenListCommand } = await import("./scim");
+    await runScimTokenListCommand(rest);
+  },
+  "scim token create": async (rest) => {
+    const { runScimTokenCreateCommand } = await import("./scim");
+    await runScimTokenCreateCommand(rest);
+  },
+  "scim token revoke": async (rest) => {
+    const { runScimTokenRevokeCommand } = await import("./scim");
+    await runScimTokenRevokeCommand(rest);
+  },
 
   "notifications list": async (rest) => {
     const { runNotificationsListCommand } = await import("./notifications");
