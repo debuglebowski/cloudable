@@ -218,6 +218,14 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
       row.payload = expectedApprovalPayload(row.payload);
     },
   },
+  people: {
+    newName: "people",
+    transform: (row) => {
+      row.external_id = null;
+      row.display_name = null;
+      row.scim_user_name = null;
+    },
+  },
   certificates: { newName: "certificates", renameColumns: { machine_scope: "device_scope" } },
   compliance_finding_state: {
     newName: "compliance_finding_state",
@@ -266,12 +274,13 @@ export const TABLE_RULES: Readonly<Record<string, TableRule>> = {
   upgrade_attempts: { newName: "upgrade_attempts", renameColumns: { machine_id: "device_id" } },
 };
 
-/** Tables 0039-0042 add. Checked on their own. */
+/** Tables added since the old checkout. Checked on their own. */
 export const NEW_TABLES = [
   "cloud_devices",
   "physical_devices",
   "enroll_tokens",
   "device_credentials",
+  "scim_tokens",
 ];
 
 export function expectedRow(oldTable: string, oldRow: Row): Row {

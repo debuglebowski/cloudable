@@ -333,7 +333,11 @@ export class ApprovalService extends Effect.Service<ApprovalService>()("Approval
             eq(approvals.targetPersonId, req.targetPersonId),
             eq(approvals.actionType, "offboarding"),
             or(
-              and(eq(approvals.status, "pending"), gt(approvals.expiresAt, new Date())),
+              and(
+                eq(approvals.status, "pending"),
+                gt(approvals.expiresAt, new Date()),
+                sql`${approvals.requestedByPersonId} is not null`,
+              ),
               and(
                 isNull(approvals.requestedByPersonId),
                 gte(approvals.createdAt, req.scimDeactivatedAt),

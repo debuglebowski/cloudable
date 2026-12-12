@@ -39,7 +39,7 @@ export class PersonNotManuallyManagedError extends Schema.TaggedError<PersonNotM
 const managedBySCIM = (personId: string) =>
   new PersonNotManuallyManagedError({
     personId,
-    message: "Managed by your identity provider (SCIM).",
+    message: "Managed by your identity provider (SCIM)",
   });
 
 export class PersonAlreadyExistsError extends Schema.TaggedError<PersonAlreadyExistsError>()(
@@ -153,6 +153,7 @@ export interface UpdatePersonInput {
   email?: string | undefined;
   role?: string | undefined;
   approver?: boolean | undefined;
+  syncedFieldProvided?: boolean;
 }
 
 export const updatePerson = (
@@ -170,14 +171,15 @@ export const updatePerson = (
     // An `idp` person was added by their first sign-in, not synced: nothing else manages them.
     if (
       existing.source === "scim" &&
-      input.email !== undefined &&
-      input.email.trim() !== existing.email
+      (input.syncedFieldProvided ||
+        (input.email !== undefined && input.email.trim() !== existing.email))
     ) {
       return yield* Effect.fail(managedBySCIM(input.personId));
     }
 
     const nextEmail = input.email?.trim();
     const emailChanges = nextEmail !== undefined && nextEmail !== existing.email;
+    if (!emailChanges && input.role === undefined && input.approver === undefined) return existing;
 
     // One transaction: an email change and the end of every credential issued under the old
     // email commit together, or not at all. Without the revocation, whoever signed in as the old

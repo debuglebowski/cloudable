@@ -56,7 +56,9 @@ function buildTestLayers(opts: {
     findPerson: (personId) =>
       Effect.sync(() => {
         calls.push("repo.findPerson");
-        return personId === PERSON_ID ? { id: PERSON_ID, orgId: ORG_ID } : null;
+        return personId === PERSON_ID
+          ? { id: PERSON_ID, orgId: ORG_ID, deactivatedAt: null }
+          : null;
       }),
     findOwnedDevices: () =>
       Effect.sync(() => {

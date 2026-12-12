@@ -8,6 +8,7 @@ export class OffboardingRepoError extends Data.TaggedError("OffboardingRepoError
 export interface OffboardingPerson {
   id: string;
   orgId: string;
+  deactivatedAt: Date | null;
 }
 
 export interface OwnedDevice {

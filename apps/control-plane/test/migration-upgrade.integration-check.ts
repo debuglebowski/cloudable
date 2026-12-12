@@ -271,7 +271,7 @@ describe.skipIf(!ready)("migrations 0038-0042 on a database the old code filled"
     expect(server?.bootMs ?? Number.POSITIVE_INFINITY).toBeLessThan(BOOT_BUDGET_MS);
   });
 
-  test("no row is lost and nothing changes but what the rename says", () => {
+  test("existing rows survive with the expected migration changes", () => {
     const { diffs, extra } = compareDumps(before, after);
     if (diffs.length > 0) {
       throw new Error(
@@ -284,6 +284,7 @@ describe.skipIf(!ready)("migrations 0038-0042 on a database the old code filled"
     // The only rows on top in an old table: one `org.events_rewritten` per touched org.
     expect(Object.keys(extra)).toEqual(["events"]);
     for (const row of extra.events ?? []) expect(row.type).toBe("org.events_rewritten");
+    expect(after.scim_tokens?.rows.size).toBe(0);
   });
 
   test("every device is a cloud device, its cloud facts moved with the same values", () => {

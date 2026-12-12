@@ -108,8 +108,9 @@ archiving runs. Cloud devices go through the existing stop, archive and data ret
 Macs are archived and their device credentials and enroll tokens are revoked.
 Archived devices retain the person's ownership.
 
-The person record remains. Setting `active=true` allows fresh sign-ins. Revoked credentials and
-archived devices keep their recorded states.
+The person record remains. Setting `active=true` allows fresh sign-ins and prevents outstanding
+SCIM requests from archiving their devices. Revoked credentials and archived devices keep their
+recorded states.
 
 ## Sub-states
 

@@ -44,6 +44,10 @@ const UpdatePersonPayload = Schema.Struct({
   email: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   role: Schema.optional(Schema.String.pipe(Schema.minLength(1))),
   approver: Schema.optional(Schema.Boolean),
+  displayName: Schema.optional(Schema.Unknown),
+  externalId: Schema.optional(Schema.Unknown),
+  userName: Schema.optional(Schema.Unknown),
+  active: Schema.optional(Schema.Unknown),
 });
 
 const SetActivePayload = Schema.Struct({ active: Schema.Boolean });

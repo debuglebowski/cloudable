@@ -232,8 +232,8 @@ identity provider as actor) when all of these hold: the assertion carries a mapp
 is in the provider's email domains (`IDP_SAML_CONFIG.emailDomains`), and exactly one org already
 has people from that email domain. Otherwise the sign-in is refused as before ("No Cloudable
 person exists for this account"). The sign-in account is created first and deleted again if the sign-in is then refused, so no account is left without a person. An added person is managed in Cloudable like one added by hand:
-an admin can deactivate or offboard them. Only SCIM-synced people are read-only. Email changes, deactivation and
-offboarding still work. The bootstrap admin is added as a member: nothing is promoted locally.
+an admin can change their email, deactivate them or offboard them. The bootstrap admin is added
+as a member. For SCIM-synced people, the directory manages profile fields and active status.
 Recovery when the IdP is unavailable is server administration: switch the mode off and restart.
 
 **SSH certificates and revocation.** Cloudable cannot revoke an SSH certificate once issued: there

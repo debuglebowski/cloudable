@@ -336,12 +336,12 @@ describe.skipIf(!reachable)("SCIM provisioning from Entra (requires Postgres)", 
       email: `x-${crypto.randomUUID()}@example.com`,
     });
     expect(email.status).toBe(409);
-    expect(email.body.message).toBe("Managed by your identity provider (SCIM).");
+    expect(email.body.message).toBe("Managed by your identity provider (SCIM)");
     const active = await api("PATCH", `/api/v1/people/${id}/active`, f.adminToken, {
       active: false,
     });
     expect(active.status).toBe(409);
-    expect(active.body.message).toBe("Managed by your identity provider (SCIM).");
+    expect(active.body.message).toBe("Managed by your identity provider (SCIM)");
     const role = await api("PATCH", `/api/v1/people/${id}`, f.adminToken, {
       role: "admin",
       approver: true,
@@ -349,6 +349,11 @@ describe.skipIf(!reachable)("SCIM provisioning from Entra (requires Postgres)", 
     expect(role.status).toBe(200);
     expect(role.body.role).toBe("admin");
     expect(role.body.displayName).toBe("Ada Lovelace");
+    for (const fields of [{ displayName: "Local name" }, { externalId: "local-id" }]) {
+      const managed = await api("PATCH", `/api/v1/people/${id}`, f.adminToken, fields);
+      expect(managed.status).toBe(409);
+      expect(managed.body.message).toBe("Managed by your identity provider (SCIM)");
+    }
   });
 
   test("deactivate signs out and asks for offboarding; an approver's yes carries it out", async () => {
@@ -414,7 +419,11 @@ describe.skipIf(!reachable)("SCIM provisioning from Entra (requires Postgres)", 
     const [approval] = requests;
     expect(approval?.status).toBe("pending");
     expect(approval?.requestedByPersonId).toBeNull();
-    expect(approval?.payload).toEqual({ trigger: "scim", actorId: `scim:${f.tokenId}` });
+    expect(approval?.payload).toEqual({
+      trigger: "scim",
+      actorId: `scim:${f.tokenId}`,
+      deactivatedAt: row?.deactivatedAt?.toISOString(),
+    });
     const requested = (await db.select().from(events).where(eq(events.orgId, f.orgId))).find(
       (e) => e.type === "approval.requested" && (e.payload as Json).actionType === "offboarding",
     );
@@ -438,6 +447,43 @@ describe.skipIf(!reachable)("SCIM provisioning from Entra (requires Postgres)", 
     const [archivedDevice] = await db.select().from(devices).where(eq(devices.id, device.id));
     expect(archivedDevice?.state.startsWith("archived")).toBe(true);
     expect(archivedDevice?.ownerPersonId).toBe(id);
+  });
+
+  test("an approval for a reactivated person cannot archive their device", async () => {
+    const f = await seedOrg();
+    const upn = `returning-${crypto.randomUUID()}@example.com`;
+    const created = await send("POST", "/scim/v2/Users", f.scimToken, entraUser(upn, "returning"));
+    const id = created.body.id as string;
+    const [device] = await insertCloudDevices(db, {
+      orgId: f.orgId,
+      ownerPersonId: id,
+      name: "returning-test",
+      provider: "fake",
+      sizeSku: "dev",
+      image: "ubuntu-24.04",
+      state: "running",
+    });
+    if (!device) throw new Error("device");
+    const path = `/scim/v2/Users/${id}`;
+    expect((await send("DELETE", path, f.scimToken)).status).toBe(204);
+    const [request] = await db.select().from(approvals).where(eq(approvals.targetPersonId, id));
+    if (!request) throw new Error("approval");
+    const active = await send(
+      "PATCH",
+      path,
+      f.scimToken,
+      patch({ op: "replace", path: "active", value: true }),
+    );
+    expect(active.body.active).toBe(true);
+    const decided = await api("POST", `/api/v1/approvals/${request.id}/decide`, f.adminToken, {
+      decision: "approved",
+    });
+    expect(decided.status).toBe(200);
+    const sync = await api("POST", `/api/v1/offboarding/${request.id}/sync`, f.adminToken);
+    expect(sync.status).toBe(200);
+    expect(sync.body.devicesOffboarded).toEqual([]);
+    const [current] = await db.select().from(devices).where(eq(devices.id, device.id));
+    expect(current?.state).toBe("running");
   });
 
   test("DELETE deactivates; the user stays readable; active True brings them back", async () => {

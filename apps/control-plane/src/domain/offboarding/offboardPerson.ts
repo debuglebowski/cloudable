@@ -305,7 +305,11 @@ export const requestOffboarding = (
           ? {
               requestedByIdp: requester.actorId,
               scimDeactivatedAt: requester.deactivatedAt,
-              payload: { trigger: "scim", actorId: requester.actorId },
+              payload: {
+                trigger: "scim",
+                actorId: requester.actorId,
+                deactivatedAt: requester.deactivatedAt.toISOString(),
+              },
             }
           : {}),
         targetDeviceId: null,
@@ -410,20 +414,32 @@ export const resumeOffboarding = (
       );
     }
 
-    if (approval.status !== "approved") {
-      return {
-        approvalId: approval.id,
-        status: approval.status,
-        devicesOffboarded: [],
-        deviceFailures: [],
-      };
-    }
+    const empty = {
+      approvalId: approval.id,
+      status: approval.status,
+      devicesOffboarded: [],
+      deviceFailures: [],
+    };
+    if (approval.status !== "approved") return empty;
 
     const person = yield* wrap(repo.findPerson(approval.targetPersonId));
     if (!person) {
       return yield* Effect.fail(
         new OffboardingError({ reason: "person_not_found", cause: approval.targetPersonId }),
       );
+    }
+
+    if (approval.requestedByPersonId === null) {
+      const payload = approval.payload as { deactivatedAt?: string } | null;
+      const deactivatedAt = person.deactivatedAt;
+      // Discard a stale request after the directory reactivates the person.
+      if (
+        deactivatedAt === null ||
+        (payload?.deactivatedAt !== undefined
+          ? payload.deactivatedAt !== deactivatedAt.toISOString()
+          : deactivatedAt > approval.createdAt)
+      )
+        return empty;
     }
 
     const { devicesOffboarded, deviceFailures } = yield* runOffboardingSequence(

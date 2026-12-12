@@ -184,10 +184,16 @@ export const PeopleLive = HttpApiBuilder.group(Api, "people", (handlers) =>
           }
         }
         const before = yield* getPersonById(path.id);
+        const { displayName, externalId, userName, active, ...updates } = payload;
         const row = yield* updatePerson({
           personId: path.id,
           orgId: currentUser.orgId,
-          ...payload,
+          ...updates,
+          syncedFieldProvided:
+            displayName !== undefined ||
+            externalId !== undefined ||
+            userName !== undefined ||
+            active !== undefined,
         });
         const correlationId = ulid();
         const events: DomainEvent[] = [];

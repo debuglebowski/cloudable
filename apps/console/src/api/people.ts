@@ -43,7 +43,7 @@ export function isManuallyManaged(person: Person): boolean {
 }
 
 /** What the control plane says when a synced field is changed here. */
-export const MANAGED_BY_SCIM = "Managed by your identity provider (SCIM).";
+export const MANAGED_BY_SCIM = "Managed by your identity provider (SCIM)";
 
 export async function listPeople(): Promise<Person[]> {
   const res = await apiGet<{ items: Person[] }>("/api/v1/people");

@@ -13,8 +13,12 @@ export const DrizzleOffboardingRepoLive = Layer.effect(
     const findPerson: OffboardingRepo["findPerson"] = (personId) =>
       Effect.tryPromise({
         try: async () => {
-          const [row] = await db.select().from(people).where(eq(people.id, personId)).limit(1);
-          return row ? { id: row.id, orgId: row.orgId } : null;
+          const [row] = await db
+            .select({ id: people.id, orgId: people.orgId, deactivatedAt: people.deactivatedAt })
+            .from(people)
+            .where(eq(people.id, personId))
+            .limit(1);
+          return row ?? null;
         },
         catch: (cause) => new OffboardingRepoError({ reason: "db_error", cause }),
       });

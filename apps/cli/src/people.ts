@@ -3,7 +3,7 @@
 //
 // A person synced from Entra (`source: scim`) has their email, name and
 // active state from the identity provider: the API refuses to change those
-// here, and that refusal ("Managed by your identity provider (SCIM).") is
+// here, and that refusal ("Managed by your identity provider (SCIM)") is
 // surfaced as-is. Role and approver stay editable. Offboarding is an approval-gated sequence over
 // every device the person owns, so it reports per-device outcomes.
 // ---------------------------------------------------------------------------
