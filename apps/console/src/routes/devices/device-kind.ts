@@ -49,14 +49,14 @@ export type DeviceDetailTab =
   | "activity";
 
 /**
- * The tabs a device page shows. A Mac has no vulnerability scan, no live sessions and no
- * snapshots. It keeps its packages (read-only: Cloudable installs nothing on a Mac), plus the
- * admin's compliance and activity tabs.
+ * The tabs a device page shows. A Mac has no live sessions and no snapshots. It keeps its
+ * packages (read-only: Cloudable installs nothing on a Mac), its vulnerabilities (Homebrew
+ * formulae, from `brew vulns`), plus the admin's compliance and activity tabs.
  */
 export function visibleDetailTabs(kind: DeviceKind, isAdmin: boolean): DeviceDetailTab[] {
   const tabs: DeviceDetailTab[] =
     kind === "physical"
-      ? ["properties", "manifest", "compliance", "activity"]
+      ? ["properties", "manifest", "compliance", "vulnerabilities", "activity"]
       : [
           "properties",
           "manifest",

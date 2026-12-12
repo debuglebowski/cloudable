@@ -309,6 +309,13 @@
       "when": 1797015939729,
       "tag": "0043_device_scan_request",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797056295058,
+      "tag": "0044_scan_coverage",
+      "breakpoints": true
     }
   ]
 }

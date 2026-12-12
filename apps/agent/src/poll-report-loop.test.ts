@@ -26,7 +26,7 @@ const timingDeps = {
     ...agentPlatformFor("linux"),
     packages: false,
     macInventory: false,
-    vulnerabilityScan: false,
+    vulnerabilityScan: "trivy" as const,
     tunnelSignal: false,
     hardeningBaseline: false,
     volumeUsage: false,

@@ -55,7 +55,7 @@ export const canSeeDevice = (
  * - `enroll`: create or cancel a device's enroll tokens, and revoke its credential. The owner
  *   or an admin (decision D5). Every one is recorded.
  * - `reportLost`: report a Mac lost, or mark it found again. The owner or an admin. Recorded.
- * - `scan`: ask a cloud device to run its vulnerability scan now. The owner or an admin. Recorded.
+ * - `scan`: ask a device to run its vulnerability scan now. The owner or an admin. Recorded.
  *
  * Not every action applies to every kind of device: see `deviceActionAppliesTo`.
  */
@@ -120,11 +120,11 @@ export const deviceActionAppliesTo = (
     case "snapshot":
     case "resize":
     case "power":
-    // A Mac has no scanner yet.
-    case "scan":
       return kind === "cloud";
     case "reportLost":
       return kind === "physical";
+    // A Mac scans its Homebrew formulae with `brew vulns`.
+    case "scan":
     case "archive":
     case "packages":
     case "editManifest":

@@ -1,13 +1,14 @@
 /**
  * What the agent does on each OS. One binary per OS and CPU, one place that says which parts
- * run where. Linux is the cloud device: everything. macOS is a person's laptop, read-only in
- * Phase 1: it attests, polls, reports posture and its software inventory, and updates itself.
- * Nothing on the Mac changes.
+ * run where. Linux is the cloud device: everything. macOS is a person's laptop, read-only: it
+ * attests, polls, reports posture, its software inventory and its vulnerability scan, and
+ * updates itself. Nothing on the Mac changes.
  *
  * Skipped on a Mac, and why:
  * - Packages (apt, Nix, npm/pipx/cargo inventory, package actions, apt repositories): Phase 1
  *   changes nothing on a Mac. The control plane sends no package work to a physical device.
- * - Vulnerability scan: the bundled scanner is a Linux build, and scans OS packages.
+ * - Trivy: the bundled scanner is a Linux build, and scans Linux packages. A Mac scans its
+ *   Homebrew formulae with the owner's own `brew vulns` instead (`vulnerability-scan/brew-scan.ts`).
  * - Tunnel signal: there is no tunnel daemon on a Mac. No terminal, files or SSH to a laptop.
  * - Hardening baseline: the stamp comes from the Linux hardening script at first boot.
  * - Volume usage: it sizes cloud snapshots. A laptop has none.
@@ -17,7 +18,11 @@ export interface AgentPlatform {
   readonly packages: boolean;
   /** Apps and Homebrew, read only. See `mac-inventory.ts`. */
   readonly macInventory: boolean;
-  readonly vulnerabilityScan: boolean;
+  /**
+   * How this OS scans for vulnerabilities: Trivy, installed by the agent (Linux), or the owner's
+   * own `brew vulns`, which installs nothing (macOS).
+   */
+  readonly vulnerabilityScan: "trivy" | "brew-vulns";
   readonly tunnelSignal: boolean;
   readonly hardeningBaseline: boolean;
   readonly volumeUsage: boolean;
@@ -27,7 +32,7 @@ export interface AgentPlatform {
 const EVERYTHING: AgentPlatform = {
   packages: true,
   macInventory: false,
-  vulnerabilityScan: true,
+  vulnerabilityScan: "trivy",
   tunnelSignal: true,
   hardeningBaseline: true,
   volumeUsage: true,
@@ -37,7 +42,7 @@ const EVERYTHING: AgentPlatform = {
 const READ_ONLY: AgentPlatform = {
   packages: false,
   macInventory: true,
-  vulnerabilityScan: false,
+  vulnerabilityScan: "brew-vulns",
   tunnelSignal: false,
   hardeningBaseline: false,
   volumeUsage: false,

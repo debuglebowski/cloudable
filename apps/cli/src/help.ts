@@ -202,12 +202,13 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
         ],
         notes: [
           "Finds known vulnerabilities in operating system packages only. No findings does not mean a device is secure.",
+          "A Mac: Homebrew formulae only, with the owner's own brew vulns. Apps and casks are not scanned; macOS updates are the OS patched check's.",
           "A stopped device cannot be scanned. It scans after its next boot, and its last results stay here.",
         ],
       },
       {
         name: "scan",
-        summary: "Ask a cloud device to run its vulnerability scan now",
+        summary: "Ask a device, a cloud device or a Mac, to run its vulnerability scan now",
         args: "<device>",
         options: [
           {

@@ -1,4 +1,4 @@
-import { devices } from "@cloudable/schema";
+import { devices, physicalDevices } from "@cloudable/schema";
 import { and, eq, notInArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "../../db/layer";
@@ -6,6 +6,7 @@ import type { ComplianceCheck, ComplianceFinding } from "../../domain/compliance
 import {
   isOpenInNotRunningKernel,
   latestCompletedScans,
+  latestScans,
   openFindingsFor,
   runningKernelOf,
   toLastCompleted,
@@ -70,8 +71,11 @@ export type VulnerabilityFindingReason =
  * "No findings" is not "no vulnerabilities". The scanner only knows vulnerabilities that are in
  * its database, in operating system packages. A passing check says the process is working.
  *
- * Cloud devices only. The scanner runs on Linux. A Mac is never scanned, and would
- * otherwise fail as never scanned. Mac vulnerability scanning is not in Phase 1.
+ * Macs too, with the same rules and windows. A Mac scans its Homebrew formulae with `brew vulns`;
+ * apps and casks are not scanned, and macOS itself is the OS-patched posture check's. Two Mac
+ * cases get no scan-timing reasons, only `fix_overdue`: a Mac reported lost (it cannot report,
+ * like a stopped device), and a Mac whose latest scan found no Homebrew (`homebrew_missing`):
+ * there is nothing on it for this scan to check.
  */
 export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
   id: CHECK_ID,
@@ -84,22 +88,16 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
       const db = yield* Db;
       const settings = yield* readVulnerabilityScanSettings(db, orgId).pipe(Effect.orDie);
       if (!settings.enabled) return false;
-      // Scanning on, but nothing it can scan (only Macs, or no devices): not applicable,
-      // rather than a pass for a check that looked at nothing.
-      const cloud = yield* Effect.tryPromise(() =>
+      // Scanning on, but no devices: not applicable, rather than a pass for a check that looked
+      // at nothing.
+      const live = yield* Effect.tryPromise(() =>
         db
           .select({ id: devices.id })
           .from(devices)
-          .where(
-            and(
-              eq(devices.orgId, orgId),
-              eq(devices.kind, "cloud"),
-              notInArray(devices.state, ARCHIVED_STATES),
-            ),
-          )
+          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES)))
           .limit(1),
       ).pipe(Effect.orDie);
-      return cloud.length > 0;
+      return live.length > 0;
     }),
 
   evaluate: ({ orgId }) =>
@@ -114,22 +112,20 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
         db
           .select({
             id: devices.id,
+            kind: devices.kind,
             state: devices.state,
             createdAt: devices.createdAt,
             posture: devices.posture,
+            lostAt: physicalDevices.lostAt,
           })
           .from(devices)
-          .where(
-            and(
-              eq(devices.orgId, orgId),
-              eq(devices.kind, "cloud"),
-              notInArray(devices.state, ARCHIVED_STATES),
-            ),
-          ),
+          .leftJoin(physicalDevices, eq(physicalDevices.deviceId, devices.id))
+          .where(and(eq(devices.orgId, orgId), notInArray(devices.state, ARCHIVED_STATES))),
       ).pipe(Effect.orDie);
       const ids = fleet.map((device) => device.id);
 
       const completed = yield* latestCompletedScans(db, ids).pipe(Effect.orDie);
+      const latest = yield* latestScans(db, ids).pipe(Effect.orDie);
       const open = yield* openFindingsFor(db, ids).pipe(Effect.orDie);
       const openByDevice = new Map<string, typeof open>();
       for (const row of open) {
@@ -159,7 +155,11 @@ export const vulnerabilitiesRemediatedCheck: ComplianceCheck = {
         const overdue = overdueFixes(toCheckInput(counted), settings.remediationDays, now);
         if (overdue.length > 0) reasons.push("fix_overdue");
 
-        if (device.state === "running") {
+        // A lost Mac cannot report, and a Mac with no Homebrew has nothing for the scan to check.
+        const macOutOfReach =
+          device.kind === "physical" &&
+          (device.lostAt !== null || latest.get(device.id)?.failureReason === "homebrew_missing");
+        if (device.state === "running" && !macOutOfReach) {
           if (lastScan) {
             if (!isScanFresh(lastScan, settings.scanDays, now)) reasons.push("scan_overdue");
             else if (isDbStale(lastScan)) reasons.push("database_stale");

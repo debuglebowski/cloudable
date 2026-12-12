@@ -12,6 +12,7 @@ import {
   deviceVulnerabilityScans,
   devices,
   orgs,
+  physicalDevices,
   settingValues,
 } from "@cloudable/schema";
 import { eq, inArray } from "drizzle-orm";
@@ -334,8 +335,7 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId: on }))).toBe(true);
     });
 
-    test("does not apply to an org whose only device is a Mac, which is never scanned", async () => {
-      const orgId = await seedOrg();
+    async function seedMac(orgId: string, options: { lostAt?: Date } = {}) {
       const [mac] = await db
         .insert(devices)
         .values({
@@ -346,13 +346,138 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
           createdAt: ago(60 * DAY),
         })
         .returning();
-      expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId }))).toBe(false);
-      const cloudId = await seedDevice(orgId);
-      expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId }))).toBe(true);
-      // Both never scanned, past the grace: only the cloud device is a finding.
-      const flagged = (await evaluate(orgId)).map((f) => f.deviceId);
-      expect(flagged).toEqual([cloudId]);
-      expect(flagged).not.toContain(mac?.id);
+      if (!mac) throw new Error("seed failed");
+      await db.insert(physicalDevices).values({ deviceId: mac.id, lostAt: options.lostAt ?? null });
+      return mac.id;
+    }
+
+    /** A Mac's `brew vulns` scan, as its agent reports it. */
+    const macReport = (
+      overrides: Partial<VulnerabilityScanReport> = {},
+    ): VulnerabilityScanReport => {
+      const finishedAt = new Date(Date.now() - 60_000).toISOString();
+      return {
+        scanId: crypto.randomUUID(),
+        scanner: "brew-vulns",
+        scannerVersion: "7.0.17",
+        scope: "os",
+        startedAt: new Date(Date.now() - 120_000).toISOString(),
+        finishedAt,
+        outcome: "completed",
+        dbBuiltAt: finishedAt,
+        truncated: false,
+        findings: [
+          {
+            vulnerabilityId: "CVE-2026-32316",
+            ecosystem: "brew",
+            packageName: "brew:jq",
+            installedVersion: "1.8.1",
+            fixedVersion: null,
+            severity: "high",
+          },
+          {
+            vulnerabilityId: "CVE-2026-55868",
+            ecosystem: "brew",
+            packageName: "brew:srt",
+            installedVersion: "1.5.4",
+            fixedVersion: "1.5.5",
+            severity: "critical",
+          },
+        ],
+        coverage: { checked: 178, skipped: 81, approximate: 4 },
+        ...overrides,
+      };
+    };
+
+    const macFailure = (
+      failureReason: "homebrew_missing" | "homebrew_too_old",
+    ): VulnerabilityScanReport => ({
+      scanId: crypto.randomUUID(),
+      scanner: "brew-vulns",
+      scannerVersion: failureReason === "homebrew_too_old" ? "4.6.0" : null,
+      scope: "os",
+      startedAt: new Date(Date.now() - 120_000).toISOString(),
+      finishedAt: new Date(Date.now() - 60_000).toISOString(),
+      outcome: "failed",
+      failureReason,
+    });
+
+    const ingest = (orgId: string, deviceId: string, report: VulnerabilityScanReport) =>
+      Effect.runPromise(
+        recordVulnerabilityScan(db, { orgId, deviceId, report, receivedAt: new Date() }),
+      );
+
+    describe("a Mac", () => {
+      test("applies to an org whose only device is a Mac, which is never scanned until it is", async () => {
+        const orgId = await seedOrg();
+        const mac = await seedMac(orgId);
+        expect(await run(vulnerabilitiesRemediatedCheck.appliesTo({ orgId }))).toBe(true);
+        expect((await evaluate(orgId)).map((f) => [f.deviceId, reasonsOf(f)])).toEqual([
+          [mac, ["never_scanned"]],
+        ]);
+        await ingest(orgId, mac, macReport());
+        // A Critical with a released fix, just found: inside its window. A High with no fix.
+        expect(await evaluate(orgId)).toEqual([]);
+      });
+
+      test("an overdue released fix fails it, with the same windows as a cloud device", async () => {
+        const orgId = await seedOrg();
+        const mac = await seedMac(orgId);
+        await ingest(orgId, mac, macReport());
+        await db
+          .update(deviceVulnerabilities)
+          .set({ fixAvailableSince: ago(8 * DAY) })
+          .where(eq(deviceVulnerabilities.deviceId, mac));
+        const findings = await evaluate(orgId);
+        expect(findings.map((f) => f.deviceId)).toEqual([mac]);
+        expect(reasonsOf(findings[0] as never)).toEqual(["fix_overdue"]);
+        expect(findings[0]?.detail.overdue).toEqual([
+          expect.objectContaining({ vulnerabilityId: "CVE-2026-55868" }),
+        ]);
+      });
+
+      test("the device view says it is a Mac and what the scan covered", async () => {
+        const orgId = await seedOrg();
+        const mac = await seedMac(orgId);
+        await ingest(orgId, mac, macReport());
+        const settings = await Effect.runPromise(readVulnerabilityScanSettings(db, orgId));
+        const view = await Effect.runPromise(
+          deviceVulnerabilityView(db, { orgId, deviceId: mac, settings, now: new Date() }),
+        );
+        expect(view?.deviceKind).toBe("physical");
+        expect(view?.status).toBe("current");
+        expect(view?.dbStale).toBe(false);
+        expect(view?.lastScan?.scanner).toBe("brew-vulns");
+        expect(view?.lastScan?.coverage).toEqual({ checked: 178, skipped: 81, approximate: 4 });
+        expect(view?.open.fixable).toBe(1);
+        expect(view?.findings.map((f) => [f.packageName, f.ecosystem])).toEqual([
+          ["brew:srt", "brew"],
+          ["brew:jq", "brew"],
+        ]);
+      });
+
+      test("a Mac with no Homebrew is not failed for scans it cannot run", async () => {
+        const orgId = await seedOrg();
+        const mac = await seedMac(orgId);
+        await ingest(orgId, mac, macFailure("homebrew_missing"));
+        expect(await evaluate(orgId)).toEqual([]);
+        // Homebrew too old is the admin's to fix: still never scanned.
+        const old = await seedMac(orgId);
+        await ingest(orgId, old, macFailure("homebrew_too_old"));
+        expect((await evaluate(orgId)).map((f) => [f.deviceId, reasonsOf(f)])).toEqual([
+          [old, ["never_scanned"]],
+        ]);
+      });
+
+      test("a lost Mac is not failed for scans it cannot run, but is for an overdue fix", async () => {
+        const orgId = await seedOrg();
+        const lost = await seedMac(orgId, { lostAt: ago(3 * DAY) });
+        expect(await evaluate(orgId)).toEqual([]);
+        await seedFinding(lost, { severity: "critical", fixAvailableAgo: 20 * DAY });
+        expect((await evaluate(orgId)).map((f) => [f.deviceId, reasonsOf(f)])).toEqual([
+          [lost, ["fix_overdue"]],
+        ]);
+      });
     });
 
     test("passes for a running device with a recent scan and nothing overdue", async () => {

@@ -48,16 +48,47 @@ const view = (findings: VulnerabilityFindingView[]): DeviceVulnerabilitiesRespon
   findings,
 });
 
-const render = (data: DeviceVulnerabilitiesResponse) =>
+const render = (
+  data: DeviceVulnerabilitiesResponse,
+  device: { canScan: boolean; kind?: "cloud" | "physical"; state: string } = {
+    canScan: false,
+    state: "running",
+  },
+) =>
   renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <DeviceVulnerabilitiesView
         deviceId="d1"
-        device={{ canScan: false, state: "running", powerTransition: null }}
+        device={{ ...device, powerTransition: null }}
         data={data}
       />
     </QueryClientProvider>,
   );
+
+/** A Mac's view: scanned with brew vulns, nothing installed, coverage from the scan. */
+const macView = (findings: VulnerabilityFindingView[]): DeviceVulnerabilitiesResponse => ({
+  deviceId: "d1",
+  deviceKind: "physical",
+  status: "current",
+  installedScanner: null,
+  lastScan: {
+    scanId: "m1",
+    scanner: "brew-vulns",
+    scannerVersion: "7.0.17",
+    outcome: "completed",
+    failureReason: null,
+    finishedAt: "2026-12-11T23:46:00.000Z",
+    dbBuiltAt: "2026-12-11T23:46:00.000Z",
+    truncated: false,
+    counts,
+    coverage: { checked: 178, skipped: 82, approximate: 4 },
+  },
+  lastFailure: null,
+  dbStale: false,
+  open: { counts, fixable: 0 },
+  runningKernel: null,
+  findings,
+});
 
 const old = finding({
   id: "old",
@@ -65,6 +96,65 @@ const old = finding({
   packageName: "linux-azure-7.0-cloud-tools-7.0.0-1017",
   installedVersion: "7.0.0-1017.17~24.04.1",
   notRunningKernel: true,
+});
+
+describe("device vulnerabilities tab on a Mac", () => {
+  test("says what is covered and what is not, and that nothing was installed", () => {
+    const html = render(
+      macView([
+        finding({
+          id: "jq",
+          vulnerabilityId: "CVE-2026-32316",
+          ecosystem: "brew",
+          packageName: "brew:jq",
+          installedVersion: "1.8.1",
+          fixedVersion: null,
+          fixAvailableSince: null,
+        }),
+      ]),
+      { canScan: true, kind: "physical", state: "running" },
+    );
+    expect(html).toContain("brew vulns (Homebrew 7.0.17)");
+    expect(html).not.toContain("Not installed");
+    expect(html).toContain("OSV.dev, read live at each scan");
+    expect(html).not.toContain("Database built");
+    expect(html).toContain("178 formulae checked, 82 not checked, 4 judged by the current formula");
+    expect(html).toContain("Apps and casks are not scanned");
+    expect(html).toContain("OS patched check");
+    expect(html).toContain("brew:jq");
+    expect(html).toContain("Scan now");
+  });
+
+  test("a clean Mac scan names Homebrew formulae, not operating system packages", () => {
+    const html = render(macView([]), { canScan: true, kind: "physical", state: "running" });
+    expect(html).toContain("this Mac&#x27;s Homebrew formulae");
+    expect(html).not.toContain("operating system packages only");
+  });
+
+  test("a Mac with no Homebrew is told so in words", () => {
+    const html = render(
+      {
+        ...macView([]),
+        status: "never_scanned",
+        lastScan: null,
+        lastFailure: {
+          scanId: "m2",
+          scanner: "brew-vulns",
+          scannerVersion: null,
+          outcome: "failed",
+          failureReason: "homebrew_missing",
+          finishedAt: "2026-12-11T23:46:00.000Z",
+          dbBuiltAt: null,
+          truncated: false,
+          counts,
+          coverage: null,
+        },
+      },
+      { canScan: true, kind: "physical", state: "running" },
+    );
+    expect(html).toContain("no Homebrew");
+    expect(html).toContain("brew vulns");
+  });
 });
 
 describe("device vulnerabilities tab", () => {

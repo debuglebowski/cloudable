@@ -171,16 +171,24 @@ Which facts fail a check is the Compliance tab's job, not the card's.
 
 **Macs.** A Mac is a device on the same list and the same page, with a "Mac" badge.
 `devices/device-kind.ts` holds what differs: labels ("Waiting for first check-in" before the agent
-first reports), the tabs a Mac gets (Properties and Manifest, plus Compliance and Activity for an
-admin), and
+first reports), the tabs a Mac gets (Properties, Manifest and Vulnerabilities, plus Compliance
+and Activity for an admin), and
 `canDo`, which hides every action `deviceActionAppliesTo` says is cloud only.
 
 - **Add a Mac** (`devices/add-mac-dialog.tsx`), on the devices page. A member adds one for
   themselves, an admin picks the owner. The answer shows the enroll command once.
 - **Device page.** In place of profile and cloud fields, the Properties card shows what the
   agent reported (serial, model, macOS version), who added it and when. The posture card adds the
-  Mac rows. No stop, start, restart, resize, upgrade, files, terminal, snapshots, sessions or
-  vulnerability tab, and the page does not fetch snapshots.
+  Mac rows. No stop, start, restart, resize, upgrade, files, terminal, snapshots or sessions,
+  and the page does not fetch snapshots.
+- **Vulnerabilities tab** (`devices/device-vulnerabilities-tab.tsx`), the same component as a
+  cloud device, with Scan now. It knows a Mac from `deviceKind` in the response (or the device's
+  `kind`). The scanner reads "brew vulns (Homebrew 7.0.17)", never "Not installed": nothing is
+  installed on a Mac. "Database built" becomes "Advisories: OSV.dev, read live at each scan". A
+  Coverage fact says how many formulae were checked and not checked. In place of the operating
+  system sentence it says what is covered: Homebrew formulae only, apps and casks not scanned,
+  macOS updates left to the OS patched check (`MAC_COVERAGE` in `lib/vulnerability-scan.ts`).
+  Scan now is disabled with a reason until the Mac first checks in.
 - **Manifest tab** (`devices/device-manifest-tab.tsx`, `isMac`). The same packages table as a
   cloud device, read-only: its apps (`mac:`) and Homebrew packages (`brew:`), allowed or not,
   installed or not. No Install or Uninstall: the table gets `canRequestActions` false. An admin

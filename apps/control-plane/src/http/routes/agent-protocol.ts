@@ -4,6 +4,8 @@ import {
   MAX_REPORTED_FINDINGS,
   POSTURE_COUNT_MAX,
   POSTURE_STRING_MAX,
+  REPORT_SCANNERS,
+  SCAN_COVERAGE_MAX,
   SCAN_FAILURE_REASONS,
   SCAN_SCOPES,
   SCAN_TOOLS,
@@ -119,10 +121,21 @@ const VulnerabilityFinding = Schema.Struct({
   severity: Schema.Literal("critical", "high", "medium", "low", "unknown"),
 });
 
+/** A coverage count: a whole number of packages, bounded. */
+const CoverageCount = Schema.Number.pipe(Schema.int(), Schema.between(0, SCAN_COVERAGE_MAX));
+
+/** Mirrors `ScanCoverage`. Sent by a Mac's `brew vulns` scan. */
+const ScanCoverage = Schema.Struct({
+  checked: CoverageCount,
+  skipped: CoverageCount,
+  approximate: CoverageCount,
+});
+
 /** Mirrors `VulnerabilityScanReport` in `packages/contracts/src/domains/vulnerability-scan.ts`. */
 const VulnerabilityScanReport = Schema.Struct({
   scanId: Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9_-]{1,64}$/)),
-  scanner: Schema.Literal("trivy"),
+  // `trivy` on a cloud device, `brew-vulns` on a Mac.
+  scanner: Schema.Literal(...REPORT_SCANNERS),
   scannerVersion: Schema.NullOr(Schema.String.pipe(Schema.maxLength(64))),
   scope: Schema.Literal(...SCAN_SCOPES),
   startedAt: Schema.String,
@@ -138,6 +151,8 @@ const VulnerabilityScanReport = Schema.Struct({
   requestId: Schema.optional(Schema.String.pipe(Schema.pattern(/^[A-Za-z0-9_-]{1,64}$/))),
   // The running kernel at scan time. Absent from an older agent and on a Mac.
   kernelRelease: Schema.optional(Schema.String.pipe(Schema.maxLength(KERNEL_RELEASE_MAX))),
+  // What the scan could check. A Mac's scan only; absent from Trivy and an older agent.
+  coverage: Schema.optional(ScanCoverage),
 });
 
 /** Mirrors `InstalledScanner`. */

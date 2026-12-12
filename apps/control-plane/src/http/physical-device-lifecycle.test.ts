@@ -477,6 +477,100 @@ describe.skipIf(!reachable)("a Mac's lifecycle through the HTTP API (requires Po
     }
   });
 
+  test("scan now works on a Mac: requested, carried by the poll with no scanner, answered by brew vulns", async () => {
+    const f = await seed();
+    const mac = await enrolledMac(f.member.token);
+    const id = mac.deviceId;
+    const asOwner = { bearer: f.member.token };
+    await db.insert(settingValues).values({
+      scopeType: "org",
+      scopeId: f.orgId,
+      key: "security.vulnerabilityScan.enabled",
+      value: true,
+      source: "org",
+    });
+
+    // Before its first check-in a Mac cannot scan yet, and says so.
+    const early = await call("POST", `/api/v1/devices/${id}/scan`, asOwner);
+    expect(early.status, JSON.stringify(early.body)).toBe(409);
+    expect((early.body.error as { message: string }).message).toContain("not checked in");
+
+    const bearer = (await attest("device_credential", mac.credential)).body.bearerToken as string;
+    const reportBody = (extra: Record<string, unknown> = {}) => ({
+      agentVersion: "test",
+      observedAt: new Date().toISOString(),
+      installedPackages: [],
+      openPorts: [],
+      configState: { runningAccessMethods: [] },
+      ...extra,
+    });
+    expect(
+      (await call("POST", "/api/v1/agent/report", { bearer, body: reportBody() })).status,
+    ).toBe(200);
+
+    const asked = await call("POST", `/api/v1/devices/${id}/scan`, asOwner);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(202);
+    const requestId = asked.body.requestId as string;
+
+    // The poll carries the request and the schedule, and no scanner or scan tools to install.
+    const poll = await call("GET", "/api/v1/agent/poll", { bearer });
+    expect(poll.status).toBe(200);
+    expect((poll.body.scanRequest as { id: string }).id).toBe(requestId);
+    const scanConfig = (poll.body.settings as Record<string, Record<string, unknown>>)
+      .vulnerabilityScan;
+    expect(scanConfig?.release).toBeNull();
+    expect(scanConfig).not.toHaveProperty("vulnix");
+
+    const finishedAt = new Date().toISOString();
+    const reported = await call("POST", "/api/v1/agent/report", {
+      bearer,
+      body: reportBody({
+        vulnerabilityScan: {
+          scanId: crypto.randomUUID(),
+          scanner: "brew-vulns",
+          scannerVersion: "7.0.17",
+          scope: "os",
+          startedAt: finishedAt,
+          finishedAt,
+          outcome: "completed",
+          dbBuiltAt: finishedAt,
+          truncated: false,
+          findings: [
+            {
+              vulnerabilityId: "CVE-2026-32316",
+              ecosystem: "brew",
+              packageName: "brew:jq",
+              installedVersion: "1.8.1",
+              fixedVersion: null,
+              severity: "high",
+            },
+          ],
+          coverage: { checked: 12, skipped: 1, approximate: 0 },
+          requestId,
+        },
+      }),
+    });
+    expect(reported.status, JSON.stringify(reported.body)).toBe(200);
+
+    const view = await call("GET", `/api/v1/devices/${id}/vulnerabilities`, asOwner);
+    expect(view.status).toBe(200);
+    expect(view.body.deviceKind).toBe("physical");
+    expect(view.body.scanRequest).toBeNull();
+    expect(view.body.status).toBe("current");
+    expect(view.body.lastScan).toMatchObject({
+      scanner: "brew-vulns",
+      coverage: { checked: 12, skipped: 1, approximate: 0 },
+    });
+    // Nothing was installed, so no scanner is recorded as installed.
+    expect(view.body.installedScanner).toBeNull();
+    const types = (
+      await db.select({ type: events.type }).from(events).where(eq(events.deviceId, id))
+    ).map((row) => row.type);
+    expect(types).toContain("device.scan_requested");
+    expect(types).toContain("device.vulnerability_scan_completed");
+    expect(types).not.toContain("device.scanner_installed");
+  });
+
   test("devices-reporting gives a Mac 7 days and skips a lost one", async () => {
     const f = await seed();
     const ago = (ms: number) => new Date(Date.now() - ms);

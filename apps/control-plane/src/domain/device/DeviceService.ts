@@ -1056,6 +1056,7 @@ export class DeviceService extends Effect.Service<DeviceService>()("DeviceServic
         return {
           version: String(device.desiredStateVersion),
           allowedPackages: declaredPackages(manifest).map((entry) => entry.packageName),
+          kind: device.kind,
         };
       });
 

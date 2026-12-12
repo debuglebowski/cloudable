@@ -334,7 +334,7 @@ export const EVENT_METADATA: Record<DomainEvent["type"], { tier: 1 | 2; descript
   "device.scan_requested": {
     tier: 1,
     description:
-      "The owner or an admin asked a cloud device to run its vulnerability scan now. Carries `requestId`. The scan that answers it carries the same `requestId` on `device.vulnerability_scan_completed` or `_failed`. A request no scan answers within 24 hours expires, with no further event.",
+      "The owner or an admin asked a device, a cloud device or a Mac, to run its vulnerability scan now. Carries `requestId`. The scan that answers it carries the same `requestId` on `device.vulnerability_scan_completed` or `_failed`. A request no scan answers within 24 hours expires, with no further event.",
   },
 
   // --- access --- (certificates, denials, and elevation are always

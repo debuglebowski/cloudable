@@ -841,6 +841,7 @@ export function DeviceDetailPage() {
               deviceId={deviceId}
               device={{
                 canScan: can("scan"),
+                kind: device.kind,
                 state: device.state,
                 powerTransition: transition,
               }}

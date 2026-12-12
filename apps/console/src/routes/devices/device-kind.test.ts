@@ -66,7 +66,6 @@ describe("canDo", () => {
       "snapshot",
       "resize",
       "power",
-      "scan",
     ] as const) {
       expect(canDo(owner, mac(), action)).toBe(false);
       expect(canDo(owner, cloud, action)).toBe(true);
@@ -84,6 +83,12 @@ describe("canDo", () => {
     expect(canDo({ ...owner, personId: "someone-else" }, cloud, "scan")).toBe(false);
   });
 
+  test("scan now applies to a Mac too", () => {
+    expect(canDo(owner, mac(), "scan")).toBe(true);
+    expect(canDo(admin, mac(), "scan")).toBe(true);
+    expect(canDo({ ...owner, personId: "someone-else" }, mac(), "scan")).toBe(false);
+  });
+
   test("report lost applies to a Mac only", () => {
     expect(canDo(owner, mac(), "reportLost")).toBe(true);
     expect(canDo(owner, cloud, "reportLost")).toBe(false);
@@ -96,14 +101,19 @@ describe("canDo", () => {
 });
 
 describe("visibleDetailTabs", () => {
-  test("a Mac drops vulnerabilities, sessions and snapshots, and keeps its packages", () => {
+  test("a Mac drops sessions and snapshots, and keeps its packages and vulnerabilities", () => {
     expect(visibleDetailTabs("physical", true)).toEqual([
       "properties",
       "manifest",
       "compliance",
+      "vulnerabilities",
       "activity",
     ]);
-    expect(visibleDetailTabs("physical", false)).toEqual(["properties", "manifest"]);
+    expect(visibleDetailTabs("physical", false)).toEqual([
+      "properties",
+      "manifest",
+      "vulnerabilities",
+    ]);
   });
 
   test("a cloud device keeps every tab, the admin ones for admins", () => {

@@ -12,6 +12,8 @@
 #   enroll     wait for enrollment, the first check-in and the posture
 #   inventory  the Mac's apps and Homebrew packages reach the packages table and the
 #              "no undeclared software" check; declaring one Allowed clears it
+#   vulnerabilities  scanning on, Scan now on the Mac: brew vulns runs as Homebrew's owner and
+#              its report reaches the device's vulnerabilities; nothing is installed
 #   reinstall  same token again (keeps the credential), then a new token (enrolls again)
 #   update     restart the control plane on v2, wait for the agent to update itself
 #   lost       report the Mac lost, wait for the agent's next attest to be refused
@@ -153,6 +155,15 @@ build_release() {
   mkdir -p "$WORK/$name"
   cp "$dist/agent-manifest.json" "$dist"/cloudable-agent-* "$WORK/$name/"
   jq . "$WORK/$name/agent-manifest.json"
+  # A placeholder Trivy and its manifest, so this control plane lets an admin turn scanning on.
+  # The Mac must never be offered it: the vulnerabilities phase checks nothing was installed.
+  for target in linux-x64 linux-arm64; do
+    echo "placeholder trivy $target" >"$WORK/$name/trivy-$target"
+  done
+  jq -n --arg x64 "$(shasum -a 256 "$WORK/$name/trivy-linux-x64" | awk '{ print $1 }')" \
+    --arg arm64 "$(shasum -a 256 "$WORK/$name/trivy-linux-arm64" | awk '{ print $1 }')" \
+    '{scanner: "trivy", version: "0.0.1", artifacts: {"linux-x64": {file: "trivy-linux-x64", sha256: $x64}, "linux-arm64": {file: "trivy-linux-arm64", sha256: $arm64}}}' \
+    >"$WORK/$name/scanner-manifest.json"
 }
 
 phase_build() {
@@ -305,6 +316,69 @@ phase_inventory() {
   echo "$app is allowed; $(grep -c . <<<"$left" || true) undeclared left"
 }
 
+# The device's vulnerabilities, as its owner or an admin sees them.
+vulnerabilities() { api GET "/api/v1/devices/$DEVICE_ID/vulnerabilities"; }
+scan_answered() { vulnerabilities | jq -e '.scanRequest == null and (.lastScan != null or .lastFailure != null)' >/dev/null; }
+
+phase_vulnerabilities() {
+  local brew_version
+  brew_version="$(/opt/homebrew/bin/brew --version | head -1)"
+  echo "$brew_version"
+  # brew vulns came with Homebrew 7.0. A runner image with an older one is updated first, as
+  # its owner, so the scan below is a real one.
+  if ! /opt/homebrew/bin/brew vulns --help >/dev/null 2>&1; then
+    step "Homebrew has no brew vulns ($brew_version): updating Homebrew"
+    /opt/homebrew/bin/brew update --quiet
+    /opt/homebrew/bin/brew --version | head -1
+  fi
+
+  step "turning vulnerability scanning on"
+  api PATCH /api/v1/vulnerability-scan '{"enabled":true}' | jq '{enabled: .settings.enabled, scanner: .scanner}'
+
+  step "Scan now on the Mac"
+  local asked request_id
+  asked="$(api POST "/api/v1/devices/$DEVICE_ID/scan")"
+  echo "$asked" | jq .
+  request_id="$(echo "$asked" | jq -r .requestId)"
+  [ -n "$request_id" ] && [ "$request_id" != null ] || fail "no scan request id"
+  [ "$(count_events device.scan_requested)" = 1 ] || fail "want one device.scan_requested"
+
+  step "waiting for the Mac's scan (brew vulns, two passes)"
+  wait_for "the scan report" 900 scan_answered
+  local view
+  view="$(vulnerabilities)"
+  echo "$view" | jq '{deviceKind, status, installedScanner, lastScan, lastFailure, open, findings: (.findings | length)}'
+  echo "$view" | jq -r '.findings[:15][] | "\(.severity)\t\(.vulnerabilityId)\t\(.packageName)\t\(.installedVersion)\t\(.fixedVersion // "no fix yet")"'
+
+  echo "$view" | jq -e '.deviceKind == "physical"' >/dev/null || fail "the view does not say this is a Mac"
+  echo "$view" | jq -e '.lastFailure == null' >/dev/null ||
+    fail "the scan failed: $(echo "$view" | jq -c .lastFailure)"
+  echo "$view" | jq -e '.lastScan.scanner == "brew-vulns" and (.lastScan.scannerVersion | startswith("7.") or startswith("8.") or startswith("9."))' >/dev/null ||
+    fail "the scan is not a brew vulns scan: $(echo "$view" | jq -c .lastScan)"
+  echo "$view" | jq -e '.lastScan.coverage.checked > 0' >/dev/null || fail "the scan checked no formulae"
+  echo "$view" | jq -e '.status == "current" and .dbStale == false' >/dev/null || fail "status is not current"
+  echo "$view" | jq -e '[.findings[] | select(.ecosystem != "brew" or (.packageName | startswith("brew:") | not))] | length == 0' >/dev/null ||
+    fail "a finding that is not a brew: formula"
+  has_events 1 device.vulnerability_scan_completed "and payload->>'requestId' = '$request_id' and payload->>'scanner' = 'brew-vulns'" ||
+    fail "no device.vulnerability_scan_completed answering $request_id"
+  sql "select payload->'counts', payload->'coverage' from events where device_id = '$DEVICE_ID' and type = 'device.vulnerability_scan_completed'"
+
+  step "nothing was installed on the Mac"
+  [ "$(count_events device.scanner_installed)" = 0 ] || fail "a scanner was recorded as installed on a Mac"
+  echo "$view" | jq -e '.installedScanner == null' >/dev/null || fail "the Mac reports an installed scanner"
+  if sudo test -e /opt/cloudable/scanner; then fail "/opt/cloudable/scanner exists on the Mac"; fi
+  sudo test -f /opt/cloudable/scanner-state.json || fail "no scanner state next to the agent"
+  sudo grep -q 'vulnerability scan: finished' "$AGENT_LOG" || fail "the agent log has no finished scan"
+
+  step "the vulnerabilities-remediated check reads the Mac's scan"
+  api GET /api/v1/compliance/findings |
+    jq --arg id "$DEVICE_ID" '.checks[] | select(.checkId == "vulnerabilities-remediated") | {status, findings: [.findings[] | select(.deviceId == $id) | .detail.reasons]}'
+  if api GET /api/v1/compliance/findings |
+    jq -e --arg id "$DEVICE_ID" '.checks[] | select(.checkId == "vulnerabilities-remediated") | .findings[] | select(.deviceId == $id) | .detail.reasons[] | select(. != "fix_overdue")' >/dev/null; then
+    fail "the check holds a scan reason against a Mac that just scanned"
+  fi
+}
+
 phase_reinstall() {
   # docs/agents.md, "The install script": running it again is safe; with the same token it
   # reinstalls, and only a new token removes the credential.
@@ -422,6 +496,6 @@ phase_logs() {
 }
 
 case "${1:-}" in
-  build | start | install | enroll | inventory | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
-  *) fail "usage: $0 build|start|install|enroll|inventory|reinstall|update|lost|uninstall|logs" ;;
+  build | start | install | enroll | inventory | vulnerabilities | reinstall | update | lost | uninstall | logs) "phase_$1" ;;
+  *) fail "usage: $0 build|start|install|enroll|inventory|vulnerabilities|reinstall|update|lost|uninstall|logs" ;;
 esac

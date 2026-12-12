@@ -286,7 +286,9 @@ export const AgentProtocolLive = HttpApiBuilder.group(Api, "agent-protocol", (ha
           Effect.catchAll(() => Effect.succeed([])),
         );
 
-        const settings = yield* pollSettingsFor(db, identity.orgId).pipe(Effect.orDie);
+        const settings = yield* pollSettingsFor(db, identity.orgId, undefined, desired.kind).pipe(
+          Effect.orDie,
+        );
         // A person's "scan now", while it is pending and scanning is on. Creating it bumped the
         // version, so this is a 200. An agent from before scan requests ignores the field.
         const scanRequest =

@@ -22,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  MAC_COVERAGE,
   NOT_A_GUARANTEE,
   NOT_RUNNING_KERNEL_EXPLANATION,
   SCAN_STATUS_BADGE_VARIANT,
@@ -30,6 +31,7 @@ import {
   SEVERITIES_IN_ORDER,
   SEVERITY_BADGE_VARIANT,
   SEVERITY_LABEL,
+  coverageText,
   describeFailureReason,
   formatDate,
   formatDateTime,
@@ -153,7 +155,9 @@ function noFindingsCopy(data: DeviceVulnerabilitiesResponse): {
     return {
       title: "No known vulnerabilities in the last scan",
       description:
-        "That means nothing known was found in this device's operating system packages. It does not mean the device is secure.",
+        data.deviceKind === "physical"
+          ? "That means nothing known was found in this Mac's Homebrew formulae. It does not mean the Mac is secure."
+          : "That means nothing known was found in this device's operating system packages. It does not mean the device is secure.",
     };
   }
   return {
@@ -208,6 +212,7 @@ function ScanNowButton({ deviceId, blocker }: { deviceId: string; blocker: strin
 export interface ScanNowDevice {
   /** The person may ask this of this device: `canDo(subject, device, "scan")`. */
   readonly canScan: boolean;
+  readonly kind?: "cloud" | "physical";
   readonly state: string;
   readonly powerTransition: string | null;
 }
@@ -249,19 +254,24 @@ export function DeviceVulnerabilitiesView({
   if (data.status === "disabled" && !data.lastScan) return <DisabledState />;
 
   const { open, notRunningKernel, resolved } = splitFindings(data.findings);
+  const isMac = data.deviceKind === "physical" || device.kind === "physical";
   const blocker = scanNowBlocker({
     allowed: device.canScan,
+    deviceKind: isMac ? "physical" : "cloud",
     deviceState: device.state,
     powerTransition: device.powerTransition,
     status: data.status,
     scanRequest: data.scanRequest,
   });
   const requestNotice = scanRequestNotice(data.scanRequest, Date.now());
-  const scannerText = data.installedScanner
-    ? `${data.installedScanner.name} ${data.installedScanner.version}`
-    : data.lastScan
-      ? `${data.lastScan.scanner} ${data.lastScan.scannerVersion ?? ""}`.trim()
-      : "Not installed";
+  // A Mac runs the owner's own Homebrew. Nothing is installed, so "Not installed" would mislead.
+  const scannerText = isMac
+    ? `brew vulns${data.lastScan?.scannerVersion ? ` (Homebrew ${data.lastScan.scannerVersion})` : ""}`
+    : data.installedScanner
+      ? `${data.installedScanner.name} ${data.installedScanner.version}`
+      : data.lastScan
+        ? `${data.lastScan.scanner} ${data.lastScan.scannerVersion ?? ""}`.trim()
+        : "Not installed";
 
   return (
     <div className="flex flex-col gap-4">
@@ -302,12 +312,16 @@ export function DeviceVulnerabilitiesView({
               {data.lastScan ? formatDateTime(data.lastScan.finishedAt) : "Never"}
             </Fact>
             <Fact label="Scanner">{scannerText}</Fact>
-            <Fact label="Database built">
-              <span className="inline-flex flex-wrap items-center gap-1.5">
-                {data.lastScan?.dbBuiltAt ? formatDate(data.lastScan.dbBuiltAt) : "Unknown"}
-                {data.dbStale && <Badge variant="drift">Out of date</Badge>}
-              </span>
-            </Fact>
+            {isMac ? (
+              <Fact label="Advisories">OSV.dev, read live at each scan</Fact>
+            ) : (
+              <Fact label="Database built">
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {data.lastScan?.dbBuiltAt ? formatDate(data.lastScan.dbBuiltAt) : "Unknown"}
+                  {data.dbStale && <Badge variant="drift">Out of date</Badge>}
+                </span>
+              </Fact>
+            )}
             <Fact label="Open findings">
               {totalCount(data.open.counts)} open, {data.open.fixable} with a fix
               {notRunningKernel.length > 0 && (
@@ -316,6 +330,9 @@ export function DeviceVulnerabilitiesView({
                 </span>
               )}
             </Fact>
+            {data.lastScan?.coverage && (
+              <Fact label="Coverage">{coverageText(data.lastScan.coverage)}</Fact>
+            )}
             {data.runningKernel && (
               <Fact label="Running kernel">
                 <span className="font-mono text-xs">{data.runningKernel}</span>
@@ -337,7 +354,7 @@ export function DeviceVulnerabilitiesView({
           )}
 
           <CountsRow counts={data.open.counts} />
-          <p className="text-xs text-muted-foreground">{NOT_A_GUARANTEE}</p>
+          <p className="text-xs text-muted-foreground">{isMac ? MAC_COVERAGE : NOT_A_GUARANTEE}</p>
         </CardContent>
       </Card>
 

@@ -43,8 +43,8 @@ approval settings needs an approver specifically, not just any admin.
 
 Every one of these is recorded with the person who did it.
 
-A Mac is a device too, but only some rows apply to it. Connect, snapshots, restore, restart,
-upgrade, stop, start, size, CPU and scan now are cloud only: on a Mac they are a 422
+A Mac is a device too, but only some rows apply to it. Scan now applies to both. Connect,
+snapshots, restore, restart, upgrade, stop, start, size and CPU are cloud only: on a Mac they are a 422
 `not_supported_for_physical_device` that says so. Package requests are refused with
 `read_only_device`. Report lost and mark found are for Macs only: on a cloud device they are a
 422 `not_supported_for_cloud_device`. `deviceActionAppliesTo` in `roles.ts` holds this, and the

@@ -53,7 +53,7 @@ test("a Mac runs the read-only agent; only Apple Silicon has a build", () => {
   expect(agentPlatformFor("darwin")).toEqual({
     packages: false,
     macInventory: true,
-    vulnerabilityScan: false,
+    vulnerabilityScan: "brew-vulns",
     tunnelSignal: false,
     hardeningBaseline: false,
     volumeUsage: false,

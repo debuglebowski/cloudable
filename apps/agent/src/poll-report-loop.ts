@@ -46,11 +46,8 @@ import { type AgentPlatform, agentPlatformFor } from "./platform";
 import { type CachedPosture, cachedPosture, postureCollectorFor } from "./posture/collector";
 import { TunnelDaemonUpdater, findTunnelDaemon } from "./tunnel-daemon-update";
 import { readAllVolumeUsage } from "./volume-usage";
-import {
-  type ScanManager,
-  createScanManager,
-  disabledScanManager,
-} from "./vulnerability-scan/scan-manager";
+import { createBrewScanManager } from "./vulnerability-scan/brew-scan-manager";
+import { type ScanManager, createScanManager } from "./vulnerability-scan/scan-manager";
 import { httpDownloader } from "./vulnerability-scan/scanner-install";
 import { connectWake } from "./wake";
 import type { AgentReportRequest, AgentReportResponse, DesiredStateResponse } from "./wire-types";
@@ -199,12 +196,12 @@ export async function runAgentLoop(
   // Vulnerability scanning. It remembers the org's scan settings from the last poll that sent
   // them, so a 304 (no body) does not make it forget them, and it does its slow work in the
   // background so a scan never holds up this loop. See `vulnerability-scan/scan-manager.ts`.
-  // Off where the OS has no scanner build (macOS): see `platform.ts`.
+  // A Mac scans with the owner's own `brew vulns` and installs nothing: see `platform.ts`.
   const scanManager =
     options.scanManager ??
-    (platform.vulnerabilityScan
+    (platform.vulnerabilityScan === "trivy"
       ? createScanManager({ download: httpDownloader(config.controlPlaneUrl) })
-      : disabledScanManager());
+      : createBrewScanManager());
   const updater =
     options.updater ??
     (process.argv.includes("--agent-worker") ? new AgentUpdater(process.execPath) : undefined);

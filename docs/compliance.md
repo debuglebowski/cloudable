@@ -33,13 +33,15 @@ One check can evidence several controls; one control usually needs several check
 
 Checks 1–5 belong to other feature units and are registered into `COMPLIANCE_CHECKS` as they land — this file, `control-map.ts`, and every endpoint below iterate that array generically, so they work correctly with however many of them are actually registered (including zero).
 
-**Macs.** A Mac (a physical device) is in scope for checks 2, 3, 6 and 9–14. Check 3 judges its
+**Macs.** A Mac (a physical device) is in scope for checks 2, 3, 6, 7 and 9–14. Check 3 judges its
 apps and Homebrew packages against the manifest entries that apply to a Mac (`mac:`, `brew:`);
 see `docs/inheritance.md`, "Macs". It applies to a Mac once the Mac has reported its software, so
-an org whose only Macs run an agent from before inventory reads `not_applicable`. Checks 7 and 8
-read what only a Linux cloud device has: a vulnerability scan, apt sources. They leave Macs out,
-in `appliesTo` and in `evaluate`, so an org whose only devices are Macs reads `not_applicable`
-for them, never a vacuous `pass`. See `docs/agents.md`, "macOS".
+an org whose only Macs run an agent from before inventory reads `not_applicable`. Check 7 judges
+a Mac's Homebrew formulae, scanned with `brew vulns`, with the same windows and scan rules as a
+cloud device; apps and casks are not scanned, and macOS itself is check 11's (see
+`docs/vulnerability-scanning.md`, "Macs"). Check 8 reads apt sources, which only a Linux cloud
+device has. It leaves Macs out, in `appliesTo` and in `evaluate`, so an org whose only devices are
+Macs reads `not_applicable` for it, never a vacuous `pass`. See `docs/agents.md`, "macOS".
 
 **This is a starting set, not a ceiling.** A control with no registered check displays as `manual_action_required` or `not_covered` (see below) rather than silently omitting the control.
 
@@ -105,6 +107,15 @@ A device fails when:
 
 A stopped device cannot be scanned, so it is not failed for the last three. It scans after its next
 boot. `devices-reporting` is the check that notices a device that has gone quiet.
+
+**A Mac** is judged by the same rules and windows, on its Homebrew formulae (`brew vulns`). Only a
+fix in a released version counts as a fix: most OSV fixes for formulae name an upstream commit,
+which is shown as "no fix yet". A Mac's scan has no local database, so `database_stale` never
+applies to it. Two Macs are not failed for the last three, only for `fix_overdue`: one reported
+lost (it cannot report, like a stopped device), and one whose latest scan found no Homebrew
+(`homebrew_missing`): nothing on it is in this scan's scope. A Mac whose Homebrew is older than 7.0
+is failed like any device whose scans are not happening. See `docs/vulnerability-scanning.md`,
+"Macs".
 
 **A kernel that is not running.** Ubuntu keeps the previous kernel's packages after a newer kernel is
 installed, as a boot fallback, and removes them when the next one is installed. Their findings would

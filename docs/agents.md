@@ -349,6 +349,11 @@ The two scan tools follow the same rules, with these differences:
 - Both are reported in the agent's `scanTools` field. The control plane keeps the last list in
   `devices.scan_tools` and records a change the same way it does for the scanner.
 
+A Mac's vulnerability scan is not on this list, because nothing is installed for it. It runs
+Homebrew's own `brew vulns`, as Homebrew's owner, with auto-update off: Homebrew is the owner's
+tool, already on the Mac or not, and the scan never installs, updates or upgrades anything. See
+`docs/vulnerability-scanning.md`, "Macs".
+
 Adding a component to this list is a deliberate change to this table, to `CLAUDE.md` and to
 `docs/spec.md`.
 
@@ -724,7 +729,7 @@ software. It changes nothing on the Mac.
 | Packages: apt, Nix, user packages, package actions | Not run. An action that still arrives is reported back as failed, and nothing is installed |
 | Apt repositories, open-port and access-method scans | Not run |
 | Hardening baseline, volume usage | Not read |
-| Vulnerability scanner | Not installed, not run |
+| Vulnerability scan | Trivy is not installed. The agent runs the owner's own `brew vulns` on the org's schedule and on Scan now, as Homebrew's owner, and installs nothing. See "Vulnerability scan on a Mac" below |
 
 The control plane treats the Mac the same way (`devices.kind = 'physical'`):
 
@@ -734,8 +739,10 @@ The control plane treats the Mac the same way (`devices.kind = 'physical'`):
   (`inventoryReported`). A Mac agent from before inventory sends an empty list it never read,
   and nothing is stored, so "never reported" stays distinct from "reported nothing". No
   baseline is taken: a Mac has no image.
-- The Linux-only checks leave Macs out: no unapproved apt sources, vulnerabilities fixed on
-  time. "No undeclared software" covers Macs. See `docs/compliance.md`.
+- The Linux-only check leaves Macs out: no unapproved apt sources. "No undeclared software" and
+  "vulnerabilities fixed on time" cover Macs. See `docs/compliance.md`.
+- Its poll carries the org's scan schedule and any Scan now request, but no scanner release and no
+  scan tools: there is nothing for a Mac to install.
 - Nothing provisions or reconciles it: the cloud loops only read devices with a `cloud_devices`
   row.
 
@@ -773,6 +780,32 @@ nothing is written.
   owns it.
 - What the control plane does with it, and how Apple's own apps and Homebrew dependencies are
   judged: `docs/inheritance.md`, "Macs".
+
+### Vulnerability scan on a Mac
+
+`apps/agent/src/vulnerability-scan/brew-scan.ts` (the scan) and `brew-scan-manager.ts` (when).
+The same schedule, Scan now, retry wait, background job and report as on Linux
+(`scan-manager.ts`); only the scanner differs.
+
+| Step | Command, as Homebrew's owner |
+| :--- | :--- |
+| Homebrew's version, which is the scanner version reported (`brew-vulns 7.0.17`) | `brew --version` |
+| Every finding, and what was and was not checked | `brew vulns --json` |
+| Which findings have a fix in a released version | `brew vulns --json --fix-available` |
+
+- Each runs as `nice -n 19 sudo -n -H -u #<uid> /usr/bin/env HOMEBREW_NO_AUTO_UPDATE=1 ...
+  brew ...`, with the agent's proxy settings passed on, so OSV.dev is reached the way the agent
+  reaches out. A run that passes the 15 minute limit is stopped with SIGTERM, which `sudo`
+  passes on to Homebrew.
+- The result goes in the next report as `vulnerabilityScan`, with `scanner: "brew-vulns"`,
+  findings in ecosystem `brew`, and `coverage` (`checked`, `skipped`, `approximate`). No
+  `scanner` field: nothing is installed. No `kernelRelease`.
+- The agent's record of its scans is `/opt/cloudable/scanner-state.json`, next to the agent, so
+  the uninstall steps remove it.
+- Failure reasons: `homebrew_missing`, `homebrew_too_old` (before 7.0), `db_unavailable` (no route
+  to OSV.dev), `timeout`, `scanner_error`, `unreadable_output`.
+- **Try it on a Mac.** `cloudable-agent vulnerabilities` runs one scan and prints it as JSON. No
+  control plane and no root needed; about two minutes.
 
 ### Adding a Mac
 

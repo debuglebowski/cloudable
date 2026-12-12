@@ -113,6 +113,55 @@ function readIsDirectory(path: string): boolean {
   }
 }
 
+/** Homebrew, and who runs it: this process, or the owner of `brew` through `sudo -u`. */
+export type HomebrewRunAs =
+  | { readonly as: "self"; readonly brew: string }
+  | { readonly as: "owner"; readonly brew: string; readonly uid: number };
+
+/** Set on every Homebrew command: no update, no analytics, no hints. Reads only. */
+export const HOMEBREW_ENV = [
+  "HOMEBREW_NO_AUTO_UPDATE=1",
+  "HOMEBREW_NO_ANALYTICS=1",
+  "HOMEBREW_NO_ENV_HINTS=1",
+] as const;
+
+/**
+ * Finds Homebrew and how to run it. Null when there is none, or it cannot be run as its owner:
+ * root-owned (Homebrew refuses root), or this process is neither root nor the owner.
+ */
+export function findHomebrew(
+  deps: Pick<MacInventoryDeps, "ownerUid" | "currentUid"> = {},
+): HomebrewRunAs | null {
+  const ownerUid = deps.ownerUid ?? readOwnerUid;
+  const currentUid = deps.currentUid ?? (() => process.getuid?.() ?? -1);
+  for (const brew of BREW_PATHS) {
+    const owner = ownerUid(brew);
+    if (owner === null) continue;
+    if (owner === 0) return null;
+    const self = currentUid();
+    if (self === 0) return { as: "owner", brew, uid: owner };
+    if (self === owner) return { as: "self", brew };
+    return null;
+  }
+  return null;
+}
+
+/**
+ * The argv that runs `brew <args>` as Homebrew's owner. `env` adds variables (proxy settings)
+ * after `HOMEBREW_ENV`. As root: `sudo -n -H -u #<uid>`, which sets HOME to the owner's and
+ * never asks for a password.
+ */
+export function homebrewArgv(
+  found: HomebrewRunAs,
+  args: readonly string[],
+  env: readonly string[] = [],
+): string[] {
+  const command = ["/usr/bin/env", ...HOMEBREW_ENV, ...env, found.brew, ...args];
+  return found.as === "owner"
+    ? ["/usr/bin/sudo", "-n", "-H", "-u", `#${found.uid}`, ...command]
+    : command;
+}
+
 /** Runs `fn` over `items`, at most `limit` at a time, keeping order. */
 async function mapLimited<T, R>(
   items: readonly T[],
@@ -188,44 +237,14 @@ export function macInventoryReader(
     return apps;
   };
 
-  /**
-   * Homebrew, as the owner of its `brew` program. Null when there is no Homebrew, or it cannot
-   * be run as its owner: root-owned (Homebrew refuses root), or this process is neither root
-   * nor the owner.
-   */
+  /** Homebrew, as the owner of its `brew` program. Null when it cannot be run (`findHomebrew`). */
   const brewCommand = (): ((args: readonly string[]) => Promise<CommandResult | null>) | null => {
-    for (const brew of BREW_PATHS) {
-      const owner = ownerUid(brew);
-      if (owner === null) continue;
-      if (owner === 0) return null;
-      const env = [
-        "HOMEBREW_NO_AUTO_UPDATE=1",
-        "HOMEBREW_NO_ANALYTICS=1",
-        "HOMEBREW_NO_ENV_HINTS=1",
-      ];
-      const self = currentUid();
-      if (self === 0) {
-        // sudo -H sets HOME to the owner's. -n: never ask for a password.
-        return (args) =>
-          runner
-            .run("/usr/bin/sudo", [
-              "-n",
-              "-H",
-              "-u",
-              `#${owner}`,
-              "/usr/bin/env",
-              ...env,
-              brew,
-              ...args,
-            ])
-            .catch(() => null);
-      }
-      if (self === owner) {
-        return (args) => runner.run("/usr/bin/env", [...env, brew, ...args]).catch(() => null);
-      }
-      return null;
-    }
-    return null;
+    const found = findHomebrew({ ownerUid, currentUid });
+    if (!found) return null;
+    return (args) => {
+      const [program, ...rest] = homebrewArgv(found, args);
+      return runner.run(program as string, rest).catch(() => null);
+    };
   };
 
   const readBrew = async (): Promise<{

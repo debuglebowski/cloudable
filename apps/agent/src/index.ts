@@ -31,6 +31,29 @@ if (process.argv.slice(2).includes("inventory")) {
   process.exit(0);
 }
 
+// `cloudable-agent vulnerabilities`: on a Mac, run the vulnerability scan once (`brew vulns`, as
+// Homebrew's owner), print the result as JSON, exit. Read-only, like `posture`: it installs,
+// updates and upgrades nothing. Needs network to OSV.dev and takes a minute or two.
+if (process.argv.slice(2).includes("vulnerabilities")) {
+  const { runBrewVulnsScan } = await import("./vulnerability-scan/brew-scan");
+  const { findHomebrew } = await import("./mac-inventory");
+  const { bunScanProcessRunner } = await import("./vulnerability-scan/scan-process");
+  const { proxyEnvFrom } = await import("./vulnerability-scan/scan-manager");
+  const { SCAN_TIMEOUT_MINUTES } = await import("@cloudable/contracts");
+  const result =
+    process.platform === "darwin"
+      ? await runBrewVulnsScan({
+          homebrew: findHomebrew(),
+          runner: bunScanProcessRunner,
+          timeoutMs: SCAN_TIMEOUT_MINUTES * 60_000,
+          proxyEnv: proxyEnvFrom(process.env),
+          log: { warn: (message) => console.error(message) },
+        })
+      : null;
+  console.log(JSON.stringify(result, null, 2));
+  process.exit(result?.ok === false ? 1 : 0);
+}
+
 if (process.argv.includes("--agent-worker") || process.execPath.endsWith("bun")) {
   await startWorker();
 } else {
