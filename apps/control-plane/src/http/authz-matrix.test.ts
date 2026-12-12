@@ -636,7 +636,7 @@ const CASES: readonly Case[] = [
     endpoint: "integrations.connect",
     method: "POST",
     path: () => "/api/v1/integrations",
-    body: () => ({ kind: "secret_store", identifier: "kv-test", config: {} }),
+    body: () => ({ kind: "cloud", provider: "fake", identifier: "fake-test", config: {} }),
     allow: ADMIN,
   },
   {

@@ -904,22 +904,25 @@ export const COMMANDS: ReadonlyArray<CommandSpec> = [
   },
   {
     name: "integrations",
-    summary: "Identity provider, clouds and secret stores",
+    summary: "Identity provider and clouds",
     subcommands: [
       { name: "list", summary: "What this org has connected" },
       {
         name: "connect",
         summary: "Connect an integration",
         options: [
-          { flag: "--kind idp|cloud|secret_store", description: "What kind (required)" },
+          { flag: "--kind idp|cloud", description: "What kind (required)" },
           {
             flag: "--identifier <identifier>",
-            description: "Tenant, subscription or vault (required)",
+            description: "Tenant or subscription (required)",
           },
           { flag: "--provider azure|docker|fake", description: "Required for kind cloud" },
           { flag: "--config <json>", description: "Non-secret configuration" },
         ],
-        notes: ["No credential is ever stored. Federation only."],
+        notes: [
+          "No credential is ever stored. Federation only.",
+          "Secret stores are not available yet.",
+        ],
       },
       { name: "disconnect", summary: "Disconnect an integration", args: "<id>" },
     ],

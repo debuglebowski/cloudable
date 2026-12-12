@@ -22,3 +22,14 @@ describe("ApiError messages for roles from the identity provider", () => {
     expect(error.exitCode).toBe(EXIT.conflict);
   });
 });
+
+describe("ApiError messages for refused integrations", () => {
+  test("a refused secret store prints the control plane's message", () => {
+    const error = new ApiError(409, {
+      code: "secret_stores_not_available",
+      message: "Secret stores are not available yet.",
+    });
+    expect(error.message).toBe("Secret stores are not available yet.");
+    expect(error.exitCode).toBe(EXIT.conflict);
+  });
+});

@@ -97,6 +97,14 @@ export const IntegrationsLive = HttpApiBuilder.group(Api, "integrations", (handl
         const currentUser = yield* CurrentUserTag;
         yield* requireAdminUser(currentUser, "Only an admin can connect an integration.");
 
+        // Cloudable does not inject secrets yet, so a connected store would do nothing.
+        if (payload.kind === "secret_store") {
+          return yield* Effect.fail({
+            code: "secret_stores_not_available" as const,
+            message: "Secret stores are not available yet.",
+          });
+        }
+
         // Deployment config wins. `@better-auth/sso` would reject the
         // registration anyway (it reserves any providerId declared in
         // `defaultSSO`), but that failure surfaces as an opaque rollback —
@@ -110,8 +118,8 @@ export const IntegrationsLive = HttpApiBuilder.group(Api, "integrations", (handl
         }
 
         // Only `kind: "idp"` has a real system behind the row — see
-        // `services/IdpSsoService.ts`. Everything else (cloud/secret_store)
-        // is still the plain connection-pointer write it always was.
+        // `services/IdpSsoService.ts`. A cloud provider is the plain
+        // connection-pointer write it always was.
         if (payload.kind !== "idp") {
           return yield* connectIntegration({ ...payload, orgId: currentUser.orgId });
         }

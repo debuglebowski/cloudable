@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
-// `cloudable integrations *` — the identity provider, cloud subscriptions and
-// secret stores this org has connected.
+// `cloudable integrations *` — the identity provider and cloud providers this org has
+// connected. Secret stores are not available yet: the control plane refuses to connect one and
+// says so. One connected before still lists.
 //
 // No credential is ever stored here (invariant 1): what a connection holds is
 // an identifier and non-secret config, with federation doing the rest. An
@@ -14,7 +15,10 @@ import { authenticatedApiRequest, postJson } from "./http-client";
 import { dash, printEmpty, printFields, printJson, printTable, shortTime } from "./output";
 import { usageFor } from "./program";
 
+// What `list` can show. A secret store connected before the refusal still lists.
 const KINDS = ["idp", "cloud", "secret_store"] as const;
+// What `connect` offers. `secret_store` is left out until secret injection is built.
+const CONNECT_KINDS = ["idp", "cloud"] as const;
 const PROVIDERS = ["azure", "docker", "fake"] as const;
 
 interface Integration {
@@ -55,9 +59,10 @@ export async function runIntegrationsListCommand(argv: ReadonlyArray<string>): P
 
 export async function runIntegrationsConnectCommand(argv: ReadonlyArray<string>): Promise<void> {
   const usage = usageFor(
-    `integrations connect --kind ${KINDS.join("|")} --identifier <identifier> [--provider ${PROVIDERS.join("|")}] [--config <json>]`,
+    `integrations connect --kind ${CONNECT_KINDS.join("|")} --identifier <identifier> [--provider ${PROVIDERS.join("|")}] [--config <json>]`,
   );
   const args = parseArgs(argv, readSpec({ values: ["kind", "identifier", "provider", "config"] }));
+  // `secret_store` passes through: the control plane refuses it and its message is printed.
   const kind = oneOf(requiredFlag(args, "kind", usage), KINDS, "kind");
   const identifier = requiredFlag(args, "identifier", usage);
 

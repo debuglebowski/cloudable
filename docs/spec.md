@@ -289,6 +289,11 @@ See `docs/access.md` for implementation detail.
 
 **Injected at runtime, never written to disk — therefore snapshots contain no secrets.**
 
+**Not built yet.** Nothing injects a secret today. Until it does, the API refuses to connect a
+secret store (409 `secret_stores_not_available`, "Secret stores are not available yet"), the CLI
+does not offer one, and the console shows the cards as coming soon. A store connected before
+still lists.
+
 ---
 
 ## 13. Approvals

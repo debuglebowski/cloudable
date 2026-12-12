@@ -48,13 +48,21 @@ export const BadRequestError = Schema.Struct({
   message: Schema.String,
 });
 
+// Secret injection is not built yet, so a secret store connected here would do nothing.
+// Refused until it is; rows connected before keep reading fine.
+export const SecretStoresNotAvailableError = Schema.Struct({
+  code: Schema.Literal("secret_stores_not_available"),
+  message: Schema.String,
+});
+
 export const IntegrationsGroup = HttpApiGroup.make("integrations")
   .add(HttpApiEndpoint.get("list", "/api/v1/integrations").addSuccess(ListIntegrationsResponse))
   .add(
     HttpApiEndpoint.post("connect", "/api/v1/integrations")
       .setPayload(ConnectIntegrationPayload)
       .addSuccess(Integration, { status: 201 })
-      .addError(BadRequestError, { status: 400 }),
+      .addError(BadRequestError, { status: 400 })
+      .addError(SecretStoresNotAvailableError, { status: 409 }),
   )
   .add(
     HttpApiEndpoint.post("disconnect", "/api/v1/integrations/:id/disconnect")
