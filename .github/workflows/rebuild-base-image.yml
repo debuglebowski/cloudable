@@ -120,7 +120,7 @@ jobs:
           printf '%s' "$INSTALLER_P12" | base64 --decode > "$certs/installer.p12"
           apps/agent/macos/signing-keychain.sh create "$KEYCHAIN" \
             "$certs/app.p12" "$APP_P12_PASSWORD" "$certs/installer.p12" "$INSTALLER_P12_PASSWORD"
-          rm -rf "$certs"
+          rm -rf "${certs:?}"
 
       - name: Build the package
         env:
@@ -151,11 +151,12 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
         run: |
-          key="$RUNNER_TEMP/notary/AuthKey.p8"
-          mkdir -m 700 "$(dirname "$key")"
+          notary_dir="$RUNNER_TEMP/notary"
+          key="$notary_dir/AuthKey.p8"
+          mkdir -m 700 "$notary_dir"
           printf '%s\n' "$NOTARY_KEY_P8" > "$key"
           apps/agent/macos/notarize.sh "$OUT/cloudable-agent.pkg" "$key" "$NOTARY_KEY_ID" "$NOTARY_ISSUER_ID"
-          rm -rf "$(dirname "$key")"
+          rm -rf "${notary_dir:?}"
           jq -c '.notarized = true' "$OUT/mac-build.json" > "$OUT/mac-build.json.new"
           mv "$OUT/mac-build.json.new" "$OUT/mac-build.json"
           echo "## Mac package signed and notarized" >> "$GITHUB_STEP_SUMMARY"

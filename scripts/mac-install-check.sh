@@ -155,7 +155,7 @@ stop_control_plane() {
 build_release() {
   local name=$1 commit=$2 package=${3:-}
   local dist="$ROOT/apps/agent/dist"
-  rm -f "$dist/cloudable-agent.pkg" "$dist/mac-build.json"
+  rm -f "${dist:?}/cloudable-agent.pkg" "${dist:?}/mac-build.json"
   GIT_COMMIT="$commit" bun run --cwd "$ROOT/apps/agent" build:darwin-arm64
   if [ "$package" = package ]; then
     "$ROOT/apps/agent/macos/build-pkg.sh" "$dist/cloudable-agent-darwin-arm64" \
@@ -613,8 +613,9 @@ phase_package() {
   want="$(curl -fsS "$CP/_internal/binaries/agent-manifest.json" | jq -r .macPackage.sha256)"
   got="$(shasum -a 256 "$WORK/cloudable-agent.pkg" | awk '{ print $1 }')"
   [ "$got" = "$want" ] || fail "the package's SHA-256 $got is not the manifest's $want"
-  pkgutil --check-signature "$WORK/cloudable-agent.pkg" | grep -q 'no signature' ||
-    fail "the CI package should be unsigned"
+  # pkgutil exits 1 for an unsigned package, so read its answer, not its status.
+  signature="$(pkgutil --check-signature "$WORK/cloudable-agent.pkg" 2>&1 || true)"
+  grep -q 'no signature' <<<"$signature" || fail "the CI package should be unsigned: $signature"
 
   step "installing it with installer"
   sudo installer -pkg "$WORK/cloudable-agent.pkg" -target /

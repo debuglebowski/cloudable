@@ -25,10 +25,10 @@ if ! /usr/bin/codesign --verify --strict "$AGENT" 2>/dev/null ||
 fi
 
 # A self-update the old agent had half done would replace this build when the agent starts.
-rm -f "$AGENT.download"
+rm -f "${AGENT:?}.download"
 if [ -f "$AGENT.update.json" ] &&
   grep -Eq '"phase":"(scheduled|downloading|staged|starting)"' "$AGENT.update.json"; then
-  rm -f "$AGENT.update.json"
+  rm -f "${AGENT:?}.update.json"
 fi
 
 touch "$LOG"

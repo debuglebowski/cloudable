@@ -33,7 +33,7 @@ IDENTIFIER=com.cloudable.agent
 }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cloudable-pkg.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+trap 'rm -rf "${WORK:?}"' EXIT
 mkdir -p "$OUT"
 ROOT="$WORK/root"
 install -d -m 755 "$ROOT/opt/cloudable" "$ROOT/Library/LaunchDaemons"

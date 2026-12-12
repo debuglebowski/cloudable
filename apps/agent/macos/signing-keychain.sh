@@ -31,7 +31,7 @@ case "$command" in
     if curl -fsSL --retry 3 -o "$intermediate" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer; then
       security import "$intermediate" -k "$KEYCHAIN" >/dev/null 2>&1 || true
     fi
-    rm -f "$intermediate"
+    rm -f "${intermediate:?}"
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" >/dev/null
     # shellcheck disable=SC2046
     security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
