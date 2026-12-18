@@ -456,11 +456,16 @@ export async function runDevicesArchiveCommand(argv: ReadonlyArray<string>): Pro
  * manifest. Other package managers take a prefix: `npm:playwright`,
  * `npm:@openai/codex@0.5.0`, `pipx:black`, `cargo:ripgrep`, `home:<name>`. The
  * `@` that opens an npm scope is part of the name, not a pin.
+ *
+ * Homebrew names its versioned formulae with an `@` (`brew:python@3.11`,
+ * `brew:openjdk@21`), so in a `brew:` name the first `@` is part of the name.
+ * A pin on a `brew:` entry follows a second `@`: `brew:python@3.11@3.11.9`.
  */
 export function parsePackageArg(value: string, locked: boolean): PackageManifestEdit {
   const nameStart = value.indexOf(":") + 1;
   const at = value.lastIndexOf("@");
-  const hasPin = at > nameStart;
+  const brewNameAt = value.startsWith("brew:") ? value.indexOf("@", nameStart) : -1;
+  const hasPin = at > nameStart && at !== brewNameAt;
   const packageName = hasPin ? value.slice(0, at) : value;
   const versionPin = hasPin ? value.slice(at + 1) : undefined;
   if (packageName === "") throw new UsageError(`'${value}' is not a package name`);

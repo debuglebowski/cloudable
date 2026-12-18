@@ -45,6 +45,7 @@ const ENSURE_NOTES: ReadonlyArray<string> = [
   "Allowed: a device may have it, and a person installs it. Ensure installed: Cloudable installs it when it is missing. Ensure latest version: Cloudable also updates it when the repository has a newer version.",
   "Setting Ensure needs an approval. The installs it then causes do not. Back to Allowed applies at once.",
   "home: and mac: packages cannot be ensured, nor a brew: package with a version pin. Ensure latest version cannot have a version pin.",
+  "In a brew: name the first @ is part of the name (brew:python@3.11). A brew: pin follows a second @ (brew:python@3.11@3.11.9).",
 ];
 
 export const COMMANDS: ReadonlyArray<CommandSpec> = [

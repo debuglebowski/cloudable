@@ -126,3 +126,18 @@ test("--description applies to every add in the command", () => {
     { packageName: "gh", versionPin: null, locked: false, description: "GitHub CLI for PR work" },
   ]);
 });
+
+test("a brew: name keeps its first @: Homebrew names versioned formulae that way", () => {
+  expect(parsePackageArg("brew:python@3.11", false)).toEqual({
+    packageName: "brew:python@3.11",
+    versionPin: null,
+    locked: false,
+  });
+  expect(parsePackageArg("brew:openjdk@21", false).packageName).toBe("brew:openjdk@21");
+  expect(parsePackageArg("brew:python@3.11@3.11.9", false)).toEqual({
+    packageName: "brew:python@3.11",
+    versionPin: "3.11.9",
+    locked: false,
+  });
+  expect(parsePackageArg("brew:jq", false).versionPin).toBeNull();
+});
