@@ -555,11 +555,17 @@ admin sets the entry to an Ensure setting.
   judged through its parent, like apt's. Every app and every cask counts as on purpose.
   Trade-off: a formula someone asked for that another formula also needs is judged through that
   other one. Declare the other one and the first is covered.
-- **A cask and its app.** A cask that installs an app shows twice: `brew:google-chrome` and
-  `mac:com.google.Chrome`. To have Cloudable install an app, declare the cask (Allowed or Ensure)
-  and declare the `mac:` app as a part of it (`partOf`, see "Parts"). The app is then allowed
-  while the cask is, and the check does not flag it. The other way round works for reading only:
-  a `mac:` parent cannot be installed.
+- **A cask and its app.** A cask's app shows once, as the cask: `brew:google-chrome`, not also
+  `mac:com.google.Chrome`. The agent sees which apps a cask linked into `/Applications` and leaves
+  them out of `mac:` (`docs/agents.md`, "Software inventory"). So allowing the cask covers the
+  app. A manifest entry that allowed the `mac:` name before now shows as allowed and not
+  installed. That is fine: remove it, or keep it as a part of the cask (`partOf`, see "Parts").
+  Another copy of the app that no cask put there is still reported as `mac:` and judged on its
+  own. An app installed without Homebrew is `mac:` as before. A `mac:` parent cannot be
+  installed, so to have Cloudable install an app, declare its cask.
+- **Copies of one app.** Every copy of an app is reported to the control plane, with its path and
+  version, as the posture's `appCopies`. The "no duplicate app copies" check flags a Mac with
+  any. The Manifest tab says "2 copies" on an installed `mac:` row that has more than one.
 - **Old agents.** A Mac agent from before inventory sends no inventory. Its Mac stays out of the
   "no undeclared software" check until a newer agent reports one.
 

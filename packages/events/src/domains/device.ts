@@ -323,7 +323,9 @@ export type DeviceEvent =
       /**
        * A security fact the agent reports changed: disk encryption, firewall, OS name or
        * version, pending security updates, automatic updates, SIP, Gatekeeper, screen lock,
-       * serial, model, or the running kernel (`kernelRelease`). `changes` holds only the fields that changed, each `{ from, to }`;
+       * serial, model, or the running kernel (`kernelRelease`). On a Mac also `appCopies`: the
+       * bundle ids found at two or more paths, sorted and joined with ", ", empty when none.
+       * `changes` holds only the fields that changed, each `{ from, to }`;
        * null means the agent could not read it. `initial` is true for the device's first
        * posture, where every `from` is null. The total pending update count is not recorded:
        * it moves daily and says nothing a check reads.

@@ -66,6 +66,7 @@ describe("computeControlMap", () => {
     expect(control("network-security")?.evidencedByCheckIds).toEqual(["firewall-enabled"]);
     expect(control("asset-management")?.evidencedByCheckIds).toContain("sip-gatekeeper-enabled");
     expect(control("access-management")?.evidencedByCheckIds).toContain("screen-lock-enabled");
+    expect(control("asset-management")?.evidencedByCheckIds).toContain("no-duplicate-app-copies");
     expect(OVERRIDABLE_CONTROL_IDS.has("cryptography")).toBe(true);
     expect(OVERRIDABLE_CONTROL_IDS.has("network-security")).toBe(true);
   });

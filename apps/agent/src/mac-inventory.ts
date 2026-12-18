@@ -7,6 +7,13 @@
  *   (`/Applications/Utilities`, a vendor's folder). Named `mac:<bundle id>`, with
  *   `CFBundleShortVersionString` as the version. Read with `plutil -extract ... raw`, which
  *   reads XML and binary plists alike. An app without a bundle id is skipped.
+ * - A cask's app is reported once, as `brew:<cask>`. Homebrew moves a cask's app into
+ *   `/Applications` and leaves a symlink to it in `<prefix>/Caskroom/<cask>/<version>/`. An
+ *   app at a path such a link points to is not also reported as `mac:<bundle id>`. Another
+ *   copy of the same app elsewhere still is. Found by reading the Caskroom, no `brew` call.
+ * - Copies: every path of a bundle id is kept with its version. Bundle ids found at two or
+ *   more paths go out as `appCopies`, bounded (`APP_COPIES_MAX`), for the "no duplicate app
+ *   copies" check. A cask's app counts as a copy.
  * - Homebrew: `brew list --versions --formula` and `--cask`, named `brew:<name>`. Homebrew
  *   refuses to run as root, so the agent (root, under launchd) runs it as the owner of the
  *   `brew` program with `sudo -u`. Not installed: nothing reported, no error.
@@ -22,8 +29,16 @@
  * Read at most once an hour (`MAC_INVENTORY_INTERVAL_MS`) and cached between reports.
  * Listing the apps is quick; Homebrew takes a few seconds.
  */
-import { readdirSync, statSync } from "node:fs";
-import { isValidDeclaredPackageName } from "@cloudable/contracts";
+import { readdirSync, readlinkSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import {
+  APP_COPIES_MAX,
+  APP_COPIES_PER_APP_MAX,
+  APP_COPY_PATH_MAX,
+  type AppCopies,
+  hasControlCharacter,
+  isValidDeclaredPackageName,
+} from "@cloudable/contracts";
 import type { CommandResult, CommandRunner } from "./installed-packages";
 import { cLocaleRunnerWithTimeout } from "./posture/command";
 
@@ -42,6 +57,11 @@ export interface MacInventory {
   readonly installed: ReadonlyMap<string, string | undefined>;
   /** The names installed on purpose. Every other name came in as a Homebrew dependency. */
   readonly manual: readonly string[];
+  /**
+   * Bundle ids found at two or more paths, sorted, bounded. Empty when none. Absent only where
+   * a test builds an inventory by hand.
+   */
+  readonly appCopies?: readonly AppCopies[];
 }
 
 export interface MacInventoryDeps {
@@ -51,6 +71,8 @@ export interface MacInventoryDeps {
   /** Names in a directory. Throws when it cannot be read. */
   listDir?: (path: string) => string[];
   isDirectory?: (path: string) => boolean;
+  /** Where a symlink points, as written in the link. Null when it is not a symlink. */
+  readLink?: (path: string) => string | null;
   /** Owner uid of a file, following symlinks. Null when it is not there. */
   ownerUid?: (path: string) => number | null;
   /** This process's uid. */
@@ -104,6 +126,47 @@ function readOwnerUid(path: string): number | null {
   } catch {
     return null;
   }
+}
+
+function readLinkTarget(path: string): string | null {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/** One app bundle found under `/Applications`. */
+interface FoundApp {
+  readonly path: string;
+  readonly bundleId: string;
+  readonly version: string | undefined;
+}
+
+/**
+ * Bundle ids found at two or more paths, each with every copy, sorted by bundle id then
+ * path. Bounded: `APP_COPIES_MAX` bundle ids, `APP_COPIES_PER_APP_MAX` copies each. A path
+ * longer than `APP_COPY_PATH_MAX`, or with a control character, is left out.
+ */
+export function appCopiesOf(found: readonly FoundApp[]): AppCopies[] {
+  const byId = new Map<string, FoundApp[]>();
+  for (const app of found) {
+    if (app.path.length > APP_COPY_PATH_MAX || hasControlCharacter(app.path)) continue;
+    const copies = byId.get(app.bundleId) ?? [];
+    copies.push(app);
+    byId.set(app.bundleId, copies);
+  }
+  return [...byId]
+    .filter(([, copies]) => copies.length > 1)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, APP_COPIES_MAX)
+    .map(([bundleId, copies]) => ({
+      bundleId,
+      copies: [...copies]
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+        .slice(0, APP_COPIES_PER_APP_MAX)
+        .map((app) => ({ path: app.path, version: app.version ?? null })),
+    }));
 }
 
 function readIsDirectory(path: string): boolean {
@@ -188,6 +251,7 @@ export function macInventoryReader(
   const applicationsDir = deps.applicationsDir ?? APPLICATIONS_DIR;
   const listDir = deps.listDir ?? ((path: string) => readdirSync(path));
   const isDirectory = deps.isDirectory ?? readIsDirectory;
+  const readLink = deps.readLink ?? readLinkTarget;
   const ownerUid = deps.ownerUid ?? readOwnerUid;
   const currentUid = deps.currentUid ?? (() => process.getuid?.() ?? -1);
 
@@ -222,38 +286,66 @@ export function macInventoryReader(
     return succeeded(result) ? result.stdout.trim() : undefined;
   };
 
-  const readApps = async (): Promise<Map<string, string | undefined>> => {
-    const apps = new Map<string, string | undefined>();
+  /** Every app bundle with a usable bundle id, in path order. */
+  const readApps = async (): Promise<FoundApp[]> => {
     const read = await mapLimited(appPaths(), PLUTIL_PARALLEL, async (path) => {
       const plist = `${path}/Contents/Info.plist`;
       const bundleId = await plistValue(plist, "CFBundleIdentifier");
-      if (!bundleId) return null;
-      const name = `mac:${bundleId}`;
-      if (!isValidDeclaredPackageName(name)) return null;
-      return { name, version: cleanVersion(await plistValue(plist, "CFBundleShortVersionString")) };
+      if (!bundleId || !isValidDeclaredPackageName(`mac:${bundleId}`)) return null;
+      const version = cleanVersion(await plistValue(plist, "CFBundleShortVersionString"));
+      return { path, bundleId, version };
     });
-    for (const app of read) {
-      if (app && !apps.has(app.name)) apps.set(app.name, app.version);
-    }
-    return apps;
+    return read.filter((app): app is FoundApp => app !== null);
   };
 
-  /** Homebrew, as the owner of its `brew` program. Null when it cannot be run (`findHomebrew`). */
-  const brewCommand = (): ((args: readonly string[]) => Promise<CommandResult | null>) | null => {
-    const found = findHomebrew({ ownerUid, currentUid });
-    if (!found) return null;
-    return (args) => {
+  /**
+   * The app paths in `/Applications` that a cask put there: each `*.app` in
+   * `<caskroom>/<cask>/<version>/` that is a symlink into the applications folder. Every
+   * version folder is read, so a cask mid-upgrade still counts. Reads the disk only.
+   */
+  const caskAppPaths = (caskroom: string, casks: readonly string[]): Set<string> => {
+    const paths = new Set<string>();
+    const list = (path: string): string[] => {
+      try {
+        return listDir(path).sort();
+      } catch {
+        return [];
+      }
+    };
+    for (const cask of casks) {
+      const caskDir = `${caskroom}/${cask}`;
+      for (const version of list(caskDir)) {
+        if (version.startsWith(".")) continue;
+        const versionDir = `${caskDir}/${version}`;
+        for (const entry of list(versionDir)) {
+          if (!entry.endsWith(".app")) continue;
+          const target = readLink(`${versionDir}/${entry}`);
+          if (target === null) continue;
+          const appPath = resolve(versionDir, target);
+          if (appPath.startsWith(`${applicationsDir}/`)) paths.add(appPath);
+        }
+      }
+    }
+    return paths;
+  };
+
+  /** Runs `brew` as the owner of its program (`findHomebrew`). */
+  const brewCommand =
+    (found: HomebrewRunAs) =>
+    (args: readonly string[]): Promise<CommandResult | null> => {
       const [program, ...rest] = homebrewArgv(found, args);
       return runner.run(program as string, rest).catch(() => null);
     };
-  };
 
   const readBrew = async (): Promise<{
     installed: Map<string, string | undefined>;
     manual: string[];
+    caskApps: Set<string>;
   }> => {
-    const brew = brewCommand();
-    if (!brew) return { installed: new Map(), manual: [] };
+    // Null when Homebrew cannot be run (`findHomebrew`).
+    const found = findHomebrew({ ownerUid, currentUid });
+    if (!found) return { installed: new Map(), manual: [], caskApps: new Set() };
+    const brew = brewCommand(found);
     const [formulae, casks] = await Promise.all([
       brew(["list", "--versions", "--formula"]),
       brew(["list", "--versions", "--cask"]),
@@ -278,24 +370,42 @@ export function macInventoryReader(
       ...[...formulaVersions.keys()].filter((name) => !onRequestSet || onRequestSet.has(name)),
       ...caskVersions.keys(),
     ];
+    // `<prefix>/bin/brew` keeps its casks in `<prefix>/Caskroom`.
+    const caskroom = `${dirname(dirname(found.brew))}/Caskroom`;
+    const caskNames = [...caskVersions.keys()].map((name: string) => name.slice("brew:".length));
     // A formula and a cask can share a name (`docker`). One entry covers both.
-    return { installed: new Map([...formulaVersions, ...caskVersions]), manual };
+    return {
+      installed: new Map([...formulaVersions, ...caskVersions]),
+      manual,
+      caskApps: caskAppPaths(caskroom, caskNames),
+    };
   };
 
   return async () => {
-    let apps: Map<string, string | undefined>;
+    let found: FoundApp[];
     try {
-      apps = await readApps();
+      found = await readApps();
     } catch {
       // `/Applications` could not be listed. Say nothing rather than "nothing installed".
       return null;
     }
-    const brew = await readBrew().catch(() => ({ installed: new Map(), manual: [] as string[] }));
+    const brew = await readBrew().catch(() => ({
+      installed: new Map<string, string | undefined>(),
+      manual: [] as string[],
+      caskApps: new Set<string>(),
+    }));
+    // One `mac:` entry per bundle id, from the first copy by path that no cask put there.
+    const apps = new Map<string, string | undefined>();
+    for (const app of found) {
+      const name = `mac:${app.bundleId}`;
+      if (brew.caskApps.has(app.path) || apps.has(name)) continue;
+      apps.set(name, app.version);
+    }
     const installed = new Map(
       [...apps, ...brew.installed].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     );
     const manual = [...new Set([...apps.keys(), ...brew.manual])].sort();
-    return { installed, manual };
+    return { installed, manual, appCopies: appCopiesOf(found) };
   };
 }
 

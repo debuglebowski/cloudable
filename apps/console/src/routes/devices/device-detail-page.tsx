@@ -651,6 +651,7 @@ export function DeviceDetailPage() {
               // them for installable kinds, and mac: apps are not one.
               canRequestActions={can("packages")}
               isMac={isMac}
+              appCopies={device.posture?.reported?.appCopies ?? null}
             />
           </TabsContent>
         )}

@@ -60,7 +60,26 @@ export const normalisePosture = (reported: ReportedPosture): StoredDevicePosture
   serialNumber: reported.serialNumber ?? null,
   model: reported.model ?? null,
   kernelRelease: reported.kernelRelease ?? null,
+  appCopies:
+    reported.appCopies?.map((app) => ({
+      bundleId: app.bundleId,
+      copies: app.copies.map((copy) => ({ path: copy.path, version: copy.version })),
+    })) ?? null,
 });
+
+/**
+ * `appCopies` as one value for `device.posture_changed`: the bundle ids with more than one
+ * copy, sorted, joined with ", ". Empty when there are none, null when not read. So a change
+ * is recorded when a duplicate appears or goes away, not when a copy's version moves.
+ */
+export const appCopiesSummary = (posture: StoredDevicePosture | null): string | null => {
+  const appCopies = posture?.appCopies;
+  if (appCopies == null) return null;
+  return appCopies
+    .map((app) => app.bundleId)
+    .sort()
+    .join(", ");
+};
 
 /** The recorded fields that differ, each `{ from, to }`. Empty when nothing did. */
 export const postureChanges = (
@@ -73,6 +92,9 @@ export const postureChanges = (
     const to = next[field] ?? null;
     if (from !== to) changes[field] = { from, to };
   }
+  const fromCopies = appCopiesSummary(previous);
+  const toCopies = appCopiesSummary(next);
+  if (fromCopies !== toCopies) changes.appCopies = { from: fromCopies, to: toCopies };
   return changes;
 };
 

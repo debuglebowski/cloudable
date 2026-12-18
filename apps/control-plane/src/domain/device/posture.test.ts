@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredDevicePosture } from "@cloudable/schema";
 import {
+  appCopiesSummary,
   effectivePosture,
   nextSecurityUpdatesPendingSince,
   normalisePosture,
@@ -53,6 +54,63 @@ describe("postureChanges", () => {
     };
     expect(postureChanges(LINUX, next)).toEqual({ firewallEnabled: { from: false, to: true } });
     expect(postureChanges(LINUX, { ...LINUX, pendingUpdates: 0 })).toEqual({});
+  });
+});
+
+describe("app copies", () => {
+  const MAC: StoredDevicePosture = { ...LINUX, platform: "darwin" };
+  const iterm = {
+    bundleId: "com.googlecode.iterm2",
+    copies: [
+      { path: "/Applications/iTerm Rosetta.app", version: "3.4.15" },
+      { path: "/Applications/iTerm.app", version: "3.7.6" },
+    ],
+  };
+  const xcode = {
+    bundleId: "com.apple.dt.Xcode",
+    copies: [
+      { path: "/Applications/Xcode-16.3.0.app", version: "16.3" },
+      { path: "/Applications/Xcode.app", version: "26.0" },
+    ],
+  };
+
+  test("stored as reported; absent reads as not read", () => {
+    expect(
+      normalisePosture({ collectedAt: LINUX.collectedAt, platform: "darwin", appCopies: [iterm] })
+        .appCopies,
+    ).toEqual([iterm]);
+    expect(normalisePosture({ collectedAt: LINUX.collectedAt, platform: "linux" }).appCopies).toBe(
+      null,
+    );
+  });
+
+  test("one value per posture: the bundle ids, sorted; empty when none; null when not read", () => {
+    expect(appCopiesSummary(null)).toBeNull();
+    expect(appCopiesSummary(MAC)).toBeNull();
+    expect(appCopiesSummary({ ...MAC, appCopies: [] })).toBe("");
+    expect(appCopiesSummary({ ...MAC, appCopies: [iterm, xcode] })).toBe(
+      "com.apple.dt.Xcode, com.googlecode.iterm2",
+    );
+  });
+
+  test("recorded when a duplicate appears or goes away, not when a copy's version moves", () => {
+    const before = { ...MAC, appCopies: [] };
+    const after = { ...MAC, appCopies: [iterm] };
+    expect(postureChanges(before, after)).toEqual({
+      appCopies: { from: "", to: "com.googlecode.iterm2" },
+    });
+    const updated = {
+      ...MAC,
+      appCopies: [{ ...iterm, copies: [iterm.copies[0], { ...iterm.copies[1], version: "3.8" }] }],
+    } as StoredDevicePosture;
+    expect(postureChanges(after, updated)).toEqual({});
+    expect(postureChanges(after, before)).toEqual({
+      appCopies: { from: "com.googlecode.iterm2", to: "" },
+    });
+    // An older posture, stored before the field: first reading recorded once.
+    expect(postureChanges(MAC, before)).toEqual({ appCopies: { from: null, to: "" } });
+    // A Linux device never has it: nothing recorded.
+    expect(postureChanges(LINUX, { ...LINUX, appCopies: null })).toEqual({});
   });
 });
 

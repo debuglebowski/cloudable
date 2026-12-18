@@ -9,6 +9,7 @@ import {
   autoUpdatesEnabledCheck,
   diskEncryptedCheck,
   firewallEnabledCheck,
+  noDuplicateAppCopiesCheck,
   osPatchedCheck,
   screenLockEnabledCheck,
   sipGatekeeperEnabledCheck,
@@ -33,4 +34,5 @@ export const COMPLIANCE_CHECKS: ComplianceCheck[] = [
   autoUpdatesEnabledCheck,
   sipGatekeeperEnabledCheck,
   screenLockEnabledCheck,
+  noDuplicateAppCopiesCheck,
 ];

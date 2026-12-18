@@ -174,6 +174,7 @@ describe.skipIf(!reachable)("posture through POST /report (requires Postgres)", 
     expect((await stored(f.deviceId))?.posture).toEqual({
       ...POSTURE,
       kernelRelease: null,
+      appCopies: null,
     } as never);
     let recorded = await postureEvents(f.deviceId);
     expect(recorded).toHaveLength(1);
@@ -280,5 +281,101 @@ describe.skipIf(!reachable)("posture through POST /report (requires Postgres)", 
     const response = await report(f.bearer, { posture: { ...POSTURE, pendingUpdates: -1 } });
     expect(response.status).toBe(400);
     expect((await stored(f.deviceId))?.posture).toBeNull();
+  });
+
+  const MAC_POSTURE = {
+    ...POSTURE,
+    platform: "darwin",
+    osName: "macOS",
+    osVersion: "27.2",
+    sipEnabled: true,
+    gatekeeperEnabled: true,
+  };
+  const ITERM = {
+    bundleId: "com.googlecode.iterm2",
+    copies: [
+      { path: "/Applications/iTerm Rosetta.app", version: "3.4.15" },
+      { path: "/Applications/iTerm.app", version: "3.7.6" },
+    ],
+  };
+
+  test("a Mac's app copies: stored, recorded as bundle ids, served, kept out when absent", async () => {
+    const f = await seed("docker");
+    // An older Mac agent: no app copies. Stored as not read.
+    expect((await report(f.bearer, { posture: MAC_POSTURE })).status).toBe(200);
+    expect((await stored(f.deviceId))?.posture?.appCopies).toBeNull();
+
+    // A newer one: none found, then iTerm twice.
+    expect((await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies: [] } })).status).toBe(
+      200,
+    );
+    expect(
+      (await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies: [ITERM] } })).status,
+    ).toBe(200);
+    expect((await stored(f.deviceId))?.posture?.appCopies).toEqual([ITERM]);
+    const recorded = await postureEvents(f.deviceId);
+    expect(recorded.map((e) => (e.payload as { changes: object }).changes)).toContainEqual({
+      appCopies: { from: null, to: "" },
+    });
+    expect(recorded.at(-1)?.payload).toEqual({
+      initial: false,
+      changes: { appCopies: { from: "", to: "com.googlecode.iterm2" } },
+    });
+
+    // The same copies with a newer version: stored, nothing recorded.
+    const updated = {
+      ...ITERM,
+      copies: [ITERM.copies[0], { path: "/Applications/iTerm.app", version: "3.8.0" }],
+    };
+    expect(
+      (await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies: [updated] } })).status,
+    ).toBe(200);
+    expect(await postureEvents(f.deviceId)).toHaveLength(recorded.length);
+
+    const detail = await call("GET", `/api/v1/devices/${f.deviceId}`, { bearer: f.owner });
+    expect(detail.status).toBe(200);
+    const view = detail.body.posture as { reported: Record<string, unknown> };
+    expect(view.reported.appCopies).toEqual([updated]);
+  });
+
+  test("app copies outside the bounds fail the report", async () => {
+    const f = await seed("docker");
+    const copy = (path: string) => ({ path, version: "1.0" });
+    const bad = [
+      // One copy is not a duplicate.
+      [{ bundleId: "com.a", copies: [copy("/Applications/A.app")] }],
+      // Six copies of one app.
+      [
+        {
+          bundleId: "com.a",
+          copies: [1, 2, 3, 4, 5, 6].map((n) => copy(`/Applications/A${n}.app`)),
+        },
+      ],
+      // 51 bundle ids.
+      Array.from({ length: 51 }, (_, n) => ({
+        bundleId: `com.a${n}`,
+        copies: [copy("/Applications/A.app"), copy("/Applications/B.app")],
+      })),
+      // A path too long, a control character, a bundle id that is not a package name.
+      [{ bundleId: "com.a", copies: [copy("/A.app"), copy(`/${"x".repeat(600)}`)] }],
+      [{ bundleId: "com.a", copies: [copy("/A.app"), copy("/B\n.app")] }],
+      [{ bundleId: "com a;", copies: [copy("/A.app"), copy("/B.app")] }],
+    ];
+    for (const appCopies of bad) {
+      const response = await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies } });
+      expect(response.status).toBe(400);
+    }
+    expect((await stored(f.deviceId))?.posture).toBeNull();
+    // At the bounds: accepted.
+    const atBounds = Array.from({ length: 50 }, (_, n) => ({
+      bundleId: `com.a${n}`,
+      copies: [1, 2, 3, 4, 5].map((m) => copy(`/Applications/${"x".repeat(400)}${m}.app`)),
+    }));
+    expect(
+      (await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies: atBounds } })).status,
+    ).toBe(200);
+    expect((await report(f.bearer, { posture: { ...MAC_POSTURE, appCopies: null } })).status).toBe(
+      200,
+    );
   });
 });

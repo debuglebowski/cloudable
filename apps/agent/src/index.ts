@@ -35,7 +35,11 @@ if (process.argv.slice(2).includes("inventory")) {
   console.log(
     JSON.stringify(
       inventory
-        ? { installed: Object.fromEntries(inventory.installed), manual: inventory.manual }
+        ? {
+            installed: Object.fromEntries(inventory.installed),
+            manual: inventory.manual,
+            appCopies: inventory.appCopies ?? [],
+          }
         : null,
       null,
       2,

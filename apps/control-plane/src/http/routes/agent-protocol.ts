@@ -1,4 +1,9 @@
 import {
+  APP_BUNDLE_ID_MAX,
+  APP_COPIES_MAX,
+  APP_COPIES_PER_APP_MAX,
+  APP_COPY_PATH_MAX,
+  APP_COPY_VERSION_MAX,
   HARDENING_BASELINE_PATTERN,
   KERNEL_RELEASE_MAX,
   MAX_REPORTED_FINDINGS,
@@ -10,6 +15,7 @@ import {
   SCAN_SCOPES,
   SCAN_TOOLS,
   VULNERABILITY_ECOSYSTEMS,
+  hasControlCharacter,
 } from "@cloudable/contracts";
 import { HttpApiEndpoint, HttpApiGroup } from "@effect/platform";
 import { Schema } from "effect";
@@ -191,6 +197,22 @@ const postureText = Schema.optional(
 const postureCount = Schema.optional(
   Schema.NullOr(Schema.Int.pipe(Schema.between(0, POSTURE_COUNT_MAX))),
 );
+// A Mac's apps found at two or more paths (`AppCopies`). Bounded like the agent bounds it; a
+// path or version with a control character is refused, since both reach the audit export.
+const PrintableString = Schema.String.pipe(Schema.filter((value) => !hasControlCharacter(value)));
+const AppCopies = Schema.Struct({
+  bundleId: Schema.String.pipe(
+    Schema.maxLength(APP_BUNDLE_ID_MAX),
+    Schema.pattern(/^[a-zA-Z0-9][a-zA-Z0-9.+_,-]*$/),
+  ),
+  copies: Schema.Array(
+    Schema.Struct({
+      path: PrintableString.pipe(Schema.minLength(1), Schema.maxLength(APP_COPY_PATH_MAX)),
+      version: Schema.NullOr(PrintableString.pipe(Schema.maxLength(APP_COPY_VERSION_MAX))),
+    }),
+  ).pipe(Schema.minItems(2), Schema.maxItems(APP_COPIES_PER_APP_MAX)),
+});
+
 const DevicePosture = Schema.Struct({
   collectedAt: Schema.String.pipe(Schema.maxLength(64)),
   platform: Schema.Literal("linux", "darwin"),
@@ -207,6 +229,9 @@ const DevicePosture = Schema.Struct({
   serialNumber: postureText,
   model: postureText,
   kernelRelease: postureText,
+  appCopies: Schema.optional(
+    Schema.NullOr(Schema.Array(AppCopies).pipe(Schema.maxItems(APP_COPIES_MAX))),
+  ),
 });
 
 const ReportPayload = Schema.Struct({

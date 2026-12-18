@@ -741,10 +741,31 @@ test("on a Mac: posture and inventory go out, Homebrew actions run, nothing else
             ["mac:com.google.Chrome", "138.0.7204.101"],
           ]),
           manual: ["brew:jq", "mac:com.apple.Safari", "mac:com.google.Chrome"],
+          appCopies: [
+            {
+              bundleId: "com.google.Chrome",
+              copies: [
+                { path: "/Applications/Google Chrome 2.app", version: "120.0" },
+                { path: "/Applications/Google Chrome.app", version: "138.0.7204.101" },
+              ],
+            },
+          ],
         }),
       }),
     ).rejects.toThrow("agent loop aborted");
-    expect(reported?.posture).toEqual(posture);
+    // The inventory's app copies ride along with the posture.
+    expect(reported?.posture).toEqual({
+      ...posture,
+      appCopies: [
+        {
+          bundleId: "com.google.Chrome",
+          copies: [
+            { path: "/Applications/Google Chrome 2.app", version: "120.0" },
+            { path: "/Applications/Google Chrome.app", version: "138.0.7204.101" },
+          ],
+        },
+      ],
+    });
     expect(reported?.installedPackages).toEqual([
       "brew:jq",
       "brew:oniguruma",

@@ -261,6 +261,7 @@ const CHECK_SEVERITY: Record<string, FindingSeverity> = {
   "auto-updates-enabled": "low",
   "sip-gatekeeper-enabled": "medium",
   "screen-lock-enabled": "medium",
+  "no-duplicate-app-copies": "low",
 };
 
 export const SEVERITY_VARIANT: Record<FindingSeverity, BadgeProps["variant"]> = {

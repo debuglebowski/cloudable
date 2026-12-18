@@ -52,7 +52,48 @@ export interface DevicePosture {
    * vulnerability check reads it to tell a kernel that is installed but not running.
    */
   readonly kernelRelease?: string | null;
+  /**
+   * Mac only. The apps found more than once under `/Applications`: each bundle id with two or
+   * more copies, and each copy's path and version. Empty when every app is there once.
+   * Optional: null or absent means not read. An older agent never sends it, a Linux agent
+   * sends nothing, and a posture stored before it lacks it. Bounded by the limits below.
+   * Read with the software inventory, so at most hourly. See `docs/agents.md`, "Software
+   * inventory".
+   */
+  readonly appCopies?: readonly AppCopies[] | null;
 }
+
+/** One copy of a Mac app. */
+export interface AppCopy {
+  /** Where it is: `/Applications/iTerm Rosetta.app`. */
+  readonly path: string;
+  /** `CFBundleShortVersionString`. Null when the app does not say. */
+  readonly version: string | null;
+}
+
+/** A bundle id found at two or more paths. */
+export interface AppCopies {
+  readonly bundleId: string;
+  readonly copies: readonly AppCopy[];
+}
+
+/** At most this many bundle ids in `appCopies`. More are left out. */
+export const APP_COPIES_MAX = 50;
+/** At most this many copies of one bundle id. More are left out. */
+export const APP_COPIES_PER_APP_MAX = 5;
+/** A bundle id, as the `mac:<bundle id>` package name allows (160 less the prefix). */
+export const APP_BUNDLE_ID_MAX = 156;
+export const APP_COPY_PATH_MAX = 512;
+export const APP_COPY_VERSION_MAX = 64;
+
+/** Whether a string holds a control character (below a space, or DEL). */
+export const hasControlCharacter = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+};
 
 /** The posture fields that hold a boolean. */
 export const POSTURE_BOOLEAN_FIELDS = [

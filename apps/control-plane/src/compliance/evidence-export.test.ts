@@ -330,4 +330,59 @@ describe("evidence-export (live DB)", () => {
       .find((l) => l.startsWith(`${mac.id},`));
     expect(row?.split(",")[5]).toBe("not_applicable");
   });
+
+  test("a Mac's duplicate app copies are evidence for asset management, with every copy", async () => {
+    const orgId = await freshOrg();
+    const appCopies = [
+      {
+        bundleId: "com.googlecode.iterm2",
+        copies: [
+          { path: "/Applications/iTerm Rosetta.app", version: "3.4.15" },
+          { path: "/Applications/iTerm.app", version: "3.7.6" },
+        ],
+      },
+    ];
+    const mac = mustFirst(
+      await db
+        .insert(devices)
+        .values({
+          orgId,
+          name: "copies-mac",
+          kind: "physical",
+          state: "running",
+          lastVerifiedAt: new Date(),
+          posture: {
+            collectedAt: new Date().toISOString(),
+            platform: "darwin",
+            osName: "macOS",
+            osVersion: "27.2",
+            diskEncrypted: true,
+            firewallEnabled: true,
+            pendingUpdates: 0,
+            pendingSecurityUpdates: 0,
+            autoUpdatesEnabled: true,
+            sipEnabled: true,
+            gatekeeperEnabled: true,
+            screenLockEnabled: true,
+            serialNumber: null,
+            model: null,
+            appCopies,
+          },
+          postureReportedAt: new Date(),
+        })
+        .returning(),
+    );
+    const rows = await Effect.runPromise(
+      Effect.provide(collectOpenFindingsByControl(orgId), Layer.succeed(Db, db)),
+    );
+    const row = rows.find((r) => r.checkId === "no-duplicate-app-copies");
+    expect(row?.controlId).toBe("asset-management");
+    expect(row?.deviceId).toBe(mac.id);
+    expect(row?.severity).toBe("low");
+    expect(row?.checkLabel).toBe("No duplicate app copies");
+    const csv = findingsByControlCsv(rows);
+    const line = csv.split("\r\n").find((l) => l.includes("no-duplicate-app-copies"));
+    expect(line).toContain("/Applications/iTerm Rosetta.app");
+    expect(line).toContain("3.4.15");
+  });
 });

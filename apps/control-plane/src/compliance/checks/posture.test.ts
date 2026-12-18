@@ -15,6 +15,7 @@ import {
   autoUpdatesEnabledCheck,
   diskEncryptedCheck,
   firewallEnabledCheck,
+  noDuplicateAppCopiesCheck,
   osPatchedCheck,
   screenLockEnabledCheck,
   sipGatekeeperEnabledCheck,
@@ -229,6 +230,41 @@ describe.skipIf(!(await isDbReachable(databaseUrl)))(
       expect(applies).toBe(true);
       expect(reasons.has(locked)).toBe(false);
       expect(reasons.get(unlocked)).toEqual(["screen_lock_off"]);
+    });
+
+    test("duplicate app copies: Macs only, not applicable until one reports them", async () => {
+      const orgId = await freshOrg();
+      await cloud(orgId, "azure", { posture: LINUX });
+      // An older Mac agent sends no app copies.
+      const older = await mac(orgId, MAC);
+      expect((await run(noDuplicateAppCopiesCheck, orgId)).applies).toBe(false);
+
+      const clean = await mac(orgId, { ...MAC, appCopies: [] });
+      const iterm = {
+        bundleId: "com.googlecode.iterm2",
+        copies: [
+          { path: "/Applications/iTerm Rosetta.app", version: "3.4.15" },
+          { path: "/Applications/iTerm.app", version: "3.7.6" },
+        ],
+      };
+      const twice = await mac(orgId, { ...MAC, appCopies: [iterm] });
+      const layer = Layer.succeed(Db, db);
+      expect(
+        await Effect.runPromise(
+          Effect.provide(noDuplicateAppCopiesCheck.appliesTo({ orgId }), layer),
+        ),
+      ).toBe(true);
+      const findings = await Effect.runPromise(
+        Effect.provide(noDuplicateAppCopiesCheck.evaluate({ orgId }), layer),
+      );
+      expect(findings.map((f) => f.deviceId)).toEqual([twice]);
+      expect(findings[0]?.detail).toEqual({
+        reasons: ["duplicate_app_copies"],
+        appCopies: [iterm],
+      });
+      expect(findings.some((f) => f.deviceId === older || f.deviceId === clean)).toBe(false);
+      expect(noDuplicateAppCopiesCheck.severity).toBe("low");
+      expect(noDuplicateAppCopiesCheck.controlRefs).toEqual(["asset-management"]);
     });
   },
 );

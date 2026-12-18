@@ -30,10 +30,11 @@ One check can evidence several controls; one control usually needs several check
 | 12 | `auto-updates-enabled` | A device does not install security updates by itself | **no** |
 | 13 | `sip-gatekeeper-enabled` | A Mac has SIP or Gatekeeper off. Only applies when the org has a Mac | **no** |
 | 14 | `screen-lock-enabled` | A Mac has no screen lock. Only applies once a Mac reports it | **no** |
+| 15 | `no-duplicate-app-copies` | A Mac has an app at two or more paths. Only applies once a Mac reports app copies | **no** |
 
 Checks 1–5 belong to other feature units and are registered into `COMPLIANCE_CHECKS` as they land — this file, `control-map.ts`, and every endpoint below iterate that array generically, so they work correctly with however many of them are actually registered (including zero).
 
-**Macs.** A Mac (a physical device) is in scope for checks 2, 3, 6, 7 and 9–14. Check 3 judges its
+**Macs.** A Mac (a physical device) is in scope for checks 2, 3, 6, 7 and 9–15. Check 3 judges its
 apps and Homebrew packages against the manifest entries that apply to a Mac (`mac:`, `brew:`);
 see `docs/inheritance.md`, "Macs". It applies to a Mac once the Mac has reported its software, so
 an org whose only Macs run an agent from before inventory reads `not_applicable`. Check 7 judges
@@ -142,7 +143,7 @@ dbBuiltAt, remediationDays, overdueFixes, overdue, runningKernel, notRunningKern
 overdueFixes }`: the open findings in a kernel that is not running, and how many of them would be
 overdue. Neither is in `overdueFixes`.
 
-### Checks #9–14 — posture
+### Checks #9–15 — posture
 
 `apps/control-plane/src/compliance/checks/posture.ts`. Not event queries: each reads the posture
 the device's agent last reported (`devices.posture`, see `docs/agents.md`, "Posture"), plus what
@@ -157,6 +158,7 @@ Azure guarantees. One finding per device, `detailKey` the device id, reasons in
 | `auto-updates-enabled` | low | `vulnerability-management` | `auto_updates_off` |
 | `sip-gatekeeper-enabled` | medium | `asset-management` | `sip_off`, `gatekeeper_off` |
 | `screen-lock-enabled` | medium | `access-management` | `screen_lock_off` |
+| `no-duplicate-app-copies` | low | `asset-management` | `duplicate_app_copies` |
 
 **Azure devices.** Disk encryption and firewall pass from the platform even when the agent
 cannot show them: managed disks are always encrypted at rest, and the devices subnet's network
@@ -169,7 +171,7 @@ showed a pending security update, kept while any remain, cleared when none do. T
 even different ones, keeps the clock running. That errs towards failing. The count is as fresh as
 the device's own package lists; see `docs/agents.md`, "Posture".
 
-**When the fact is missing.** The same rule for all six:
+**When the fact is missing.** The same rule for all seven:
 
 - A fact that fails fails on every device that is not archived, running or stopped. A stopped
   device still has the disk it had.
@@ -187,6 +189,17 @@ So a fleet whose agents predate posture fails `auto-updates-enabled` and `os-pat
 `sip-gatekeeper-enabled` applies only to devices whose posture says `darwin`, so an org without a
 Mac reads `not_applicable`. `screen-lock-enabled` applies only to Macs whose agent reports screen
 lock at all (decision D10). Until one does, it is `not_applicable`, never a finding.
+`no-duplicate-app-copies` applies only to Macs whose agent reports `appCopies`. An older agent
+never does, and a Linux device has none, so until a Mac reports it the check is
+`not_applicable`.
+
+**No duplicate app copies.** A Mac fails when its posture lists an app found at two or more paths
+(`appCopies`, see `docs/agents.md`, "Software inventory"). A second copy is often an old one
+nothing updates: iTerm2's cask keeps `/Applications/iTerm.app` current, while
+`/Applications/iTerm Rosetta.app` from 2021 still runs 3.4.15. One finding per Mac. Its detail
+lists each bundle id with every copy's path and version:
+`{ reasons: ["duplicate_app_copies"], appCopies: [{ bundleId, copies: [{ path, version }] }] }`.
+Severity low: a copy is not a vulnerability by itself. Check #7 does not scan apps.
 
 ## Checks are applicability-gated
 

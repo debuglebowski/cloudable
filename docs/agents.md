@@ -375,6 +375,7 @@ changes because of it.
 | `screenLockEnabled` | null | `sysadminctl -screenLock status`, run as the person at the console (`launchctl asuser`). Null when nobody is logged in at the console, or the read fails (D10) |
 | `serialNumber`, `model` | null | `system_profiler SPHardwareDataType` |
 | `kernelRelease` | `/proc/sys/kernel/osrelease`, the same as `uname -r` (`7.0.0-1020-azure`). The vulnerability check uses it to tell a kernel that is installed but not running (`docs/vulnerability-scanning.md`) | null |
+| `appCopies` | Not sent | The software inventory: apps found at two or more paths, each copy's path and version. See "Software inventory" under "macOS". Optional: an older agent never sends it |
 
 - **Null means "could not read"**, never "off". A container without ufw, nft or iptables reports
   a null firewall, not a false one.
@@ -399,8 +400,10 @@ What the control plane does with it (`apps/control-plane/src/domain/device/postu
 - Stores it in `devices.posture`, with `posture_reported_at`. A report without `posture` leaves
   both alone.
 - Records `device.posture_changed` when a fact changed, with each changed field as `from` and
-  `to`. The first posture is marked `initial`. The total pending update count and the
-  collection time are not recorded: they move without meaning anything.
+  `to`. The first posture is marked `initial`. `appCopies` is recorded as one value: the bundle
+  ids with copies, sorted and joined with ", ", empty when none. So a duplicate appearing or
+  going away is on record, and a copy updating itself is not. The total pending update count
+  and the collection time are not recorded: they move without meaning anything.
 - Keeps `security_updates_pending_since`: set at the first report that shows a pending
   security update, cleared at the first that shows none, kept when the count is null. The
   "OS patched" check reads it. A column, so it survives the event retention sweep.
@@ -758,7 +761,8 @@ nothing is written. Installs are "Homebrew actions", below.
 
 | What | Read with | Reported as |
 | :--- | :--- | :--- |
-| Apps: every `*.app` directly in `/Applications`, and one folder down (`/Applications/Utilities`, a vendor's folder) | `plutil -extract CFBundleIdentifier raw` and `CFBundleShortVersionString` on `Contents/Info.plist`. Reads XML and binary plists alike | `mac:<bundle id>`. An app without a bundle id is skipped. Two copies of one app (two Xcodes) are one entry |
+| Apps: every `*.app` directly in `/Applications`, and one folder down (`/Applications/Utilities`, a vendor's folder) | `plutil -extract CFBundleIdentifier raw` and `CFBundleShortVersionString` on `Contents/Info.plist`. Reads XML and binary plists alike | `mac:<bundle id>`. An app without a bundle id is skipped. Two copies of one app (two Xcodes) are one entry, with the first copy's version. Every copy goes out as `appCopies` |
+| Which apps a cask put there | The Caskroom next to `brew`: `/opt/homebrew/Caskroom` or `/usr/local/Caskroom`. For each cask `brew list --cask` names, each `*.app` in `<cask>/<version>/` that is a symlink into `/Applications`. Disk reads only, no `brew` call | Nothing of its own. An app at such a path is not reported as `mac:`. Its cask, `brew:<cask>`, stands for it |
 | Homebrew formulae and casks | `brew list --versions --formula` and `--cask` | `brew:<name>`, without the tap. A formula and a cask with one name are one entry |
 | Which formulae were installed on purpose | `brew leaves --installed-on-request`: asked for, and needed by no other formula. Older Homebrew without the flag: `brew leaves` | `manuallyInstalledPackages`, with every app and cask. A tap's formula (`azure/kubelogin/kubelogin`) loses its tap. When neither answers, every formula counts as on purpose |
 
@@ -772,12 +776,28 @@ nothing is written. Installs are "Homebrew actions", below.
   and pixman among them; the leaves named 57. A formula that is not a leaf is reported as a
   dependency and judged through what needs it. So a formula someone asked for that another
   formula also needs (`git`, when something else requires it) is judged through that other one.
+- **A cask's app is reported once.** `brew install --cask blender` moves `Blender.app` into
+  `/Applications` and leaves a symlink to it in `Caskroom/blender/5.3.0/`. The agent reports
+  `brew:blender` and not `mac:org.blenderfoundation.blender`, so allowing the cask covers the
+  app. Another copy of the same app at another path is still reported as `mac:`. A cask whose
+  app is a real folder in the Caskroom, not a link, leaves the app reported as itself. When
+  Homebrew cannot be run, no cask is known and every app is reported as itself.
+- **Every copy is seen.** The agent keeps each path of a bundle id with its version. Bundle ids
+  found at two or more paths go out in the posture as `appCopies`:
+  `[{ bundleId, copies: [{ path, version }] }]`, sorted, empty when there are none. A cask's
+  app counts as a copy. Example: iTerm2's cask linked `/Applications/iTerm.app` (3.7.6, it
+  updates itself), and `/Applications/iTerm Rosetta.app` (3.4.15, from 2021) sits beside it.
+  Bounded: at most 50 bundle ids, 5 copies each, a path of at most 512 characters and a
+  version of at most 64. More are left out; a path with a control character is left out. The
+  control plane refuses a report outside these bounds. Read with the inventory, so at most once
+  an hour. The "no duplicate app copies" check reads it (`docs/compliance.md`).
 - **Once an hour.** The inventory is read at the agent's start and then at most once an hour
   (`MAC_INVENTORY_INTERVAL_MS`), and the last reading goes out with every report. A read that
   fails keeps the last one. Each command has a two-minute limit.
 - **On the wire.** The same fields a Linux agent sends: `installedPackages`,
   `manuallyInstalledPackages`, and `declaredPackageVersions` for the allowed names only. One new
-  optional field, `inventoryReported: true`, says the list is a reading. When `/Applications`
+  optional field, `inventoryReported: true`, says the list is a reading. `appCopies` goes in
+  `posture`, optional and additive: an older control plane drops it. When `/Applications`
   cannot be listed the agent leaves it out, and the control plane keeps what it had.
 - **Try it on a Mac.** `cloudable-agent inventory` prints the inventory as JSON and exits. It
   needs no control plane and no root. As a normal user, Homebrew is read only when that user

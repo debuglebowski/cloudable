@@ -106,6 +106,19 @@ const reportedPostureSchema = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   // Absent from a posture stored before agents reported it.
   kernelRelease: Schema.optional(Schema.NullOr(Schema.String)),
+  // Mac only. Absent from a posture stored before agents reported it.
+  appCopies: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          bundleId: Schema.String,
+          copies: Schema.Array(
+            Schema.Struct({ path: Schema.String, version: Schema.NullOr(Schema.String) }),
+          ),
+        }),
+      ),
+    ),
+  ),
 });
 const postureViewSchema = Schema.Struct({
   reported: Schema.NullOr(reportedPostureSchema),

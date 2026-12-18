@@ -21,6 +21,14 @@ export interface StoredDevicePosture {
   model: string | null;
   /** `uname -r`. Absent from a posture stored before agents reported it. */
   kernelRelease?: string | null;
+  /**
+   * Mac only: apps found at two or more paths. Absent from a posture stored before agents
+   * reported it, and from a Linux device's. Null: not read.
+   */
+  appCopies?: Array<{
+    bundleId: string;
+    copies: Array<{ path: string; version: string | null }>;
+  }> | null;
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { AppCopies } from "@cloudable/contracts";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -45,6 +46,7 @@ export function DeviceManifestTab({
   canEditManifest,
   canRequestActions,
   isMac = false,
+  appCopies = null,
 }: {
   deviceId: string;
   /** The device's profile, whose entries it inherits between the org's and its own. */
@@ -55,6 +57,8 @@ export function DeviceManifestTab({
   canRequestActions: boolean;
   /** A Mac: its apps (read-only) and Homebrew packages. */
   isMac?: boolean;
+  /** A Mac's apps found at more than one path, from its posture. */
+  appCopies?: readonly AppCopies[] | null;
 }) {
   const historyQuery = useQuery({
     queryKey: devicesKeys.manifestHistory(deviceId),
@@ -79,6 +83,7 @@ export function DeviceManifestTab({
             canEditPermission={canEditManifest}
             canRequestActions={canRequestActions}
             isMac={isMac}
+            appCopies={appCopies}
           />
         </CardContent>
       </Card>

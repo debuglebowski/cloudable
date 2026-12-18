@@ -1,4 +1,8 @@
-import { isInstallablePackageName, isMacBaselinePackage } from "@cloudable/contracts";
+import {
+  type AppCopies,
+  isInstallablePackageName,
+  isMacBaselinePackage,
+} from "@cloudable/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Box,
@@ -107,6 +111,7 @@ export function DevicePackagesTable({
   canEditPermission,
   canRequestActions,
   isMac = false,
+  appCopies = null,
 }: {
   deviceId: string;
   profileId: string | null;
@@ -116,7 +121,12 @@ export function DevicePackagesTable({
   canRequestActions: boolean;
   /** A Mac has no image: its background rows are Apple's apps and Homebrew dependencies. */
   isMac?: boolean;
+  /** A Mac's apps found at more than one path. A `mac:` row with copies says how many. */
+  appCopies?: readonly AppCopies[] | null;
 }) {
+  const copiesByName = new Map(
+    (appCopies ?? []).map((app) => [`mac:${app.bundleId}`, app.copies.length]),
+  );
   const queryClient = useQueryClient();
   const [showBaseline, setShowBaseline] = useState(false);
   const [entryDialog, setEntryDialog] = useState<PackageEntryDialogMode | null>(null);
@@ -325,6 +335,7 @@ export function DevicePackagesTable({
                     removeMutation.variables?.packageName === row.packageName)
                 }
                 lineage={lineageOf(row, inheritedNames, profileId)}
+                copies={copiesByName.get(row.packageName) ?? 1}
                 canEditPermission={canEditPermission}
                 canRequestActions={canRequestActions}
                 onAction={(op) => actionMutation.mutate({ packageName: row.packageName, op })}
@@ -685,6 +696,7 @@ function StatusCell({ row }: { row: DevicePackageRow }) {
 function PackageRow({
   row,
   busy,
+  copies,
   lineage,
   canEditPermission,
   canRequestActions,
@@ -695,6 +707,8 @@ function PackageRow({
 }: {
   row: DevicePackageRow;
   busy: boolean;
+  /** How many copies of this app the Mac has. 1 everywhere else. */
+  copies: number;
   lineage: Lineage;
   canEditPermission: boolean;
   canRequestActions: boolean;
@@ -733,6 +747,9 @@ function PackageRow({
       </TableCell>
       <TableCell>
         <StatusCell row={row} />
+        {copies > 1 && row.installed === "installed" && (
+          <span className="block text-xs text-muted-foreground">{copies} copies</span>
+        )}
       </TableCell>
       <TableCell className="text-right">
         <RowMenu

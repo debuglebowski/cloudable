@@ -13,7 +13,7 @@ import { clearResolvedFindings, upsertFindingFirstSeen } from "../finding-store"
 
 /**
  * Posture checks (decision D9): disk encryption, firewall, OS patches, automatic updates,
- * SIP and Gatekeeper, screen lock. Each reads the posture the agent last reported, through
+ * SIP and Gatekeeper, screen lock, duplicate app copies on a Mac. Each reads the posture the agent last reported, through
  * `effectivePosture`, so an Azure device's platform encryption and network security group
  * count. Current state, not events, like `devices-reporting`. One finding per device,
  * `detailKey` the device id, every reason in `detail.reasons`.
@@ -212,8 +212,16 @@ export const judgeSipGatekeeper = (device: PostureDevice): PostureVerdict => {
 export const judgeScreenLock = (device: PostureDevice): PostureVerdict =>
   flag(device.view.reported?.screenLockEnabled, "screen_lock_off");
 
+/** Fails when a Mac has an app at two or more paths. */
+export const judgeAppCopies = (device: PostureDevice): PostureVerdict => {
+  const appCopies = device.view.reported?.appCopies;
+  if (appCopies == null) return unknown;
+  return appCopies.length > 0 ? fail("duplicate_app_copies") : pass;
+};
+
 const isDarwin = sql`${devices.posture}->>'platform' = 'darwin'`;
 const reportsScreenLock = sql`${devices.posture}->>'platform' = 'darwin' AND ${devices.posture}->>'screenLockEnabled' IS NOT NULL`;
+const reportsAppCopies = sql`${devices.posture}->>'platform' = 'darwin' AND jsonb_typeof(${devices.posture}->'appCopies') = 'array'`;
 
 export const diskEncryptedCheck = makePostureCheck({
   id: "disk-encrypted",
@@ -293,4 +301,19 @@ export const screenLockEnabledCheck = makePostureCheck({
   detail: (device) => ({
     screenLockEnabled: device.view.reported?.screenLockEnabled ?? null,
   }),
+});
+
+/**
+ * Macs whose agent reports app copies. Not applicable until one does: an older agent never
+ * says, so a missing reading is never a finding here. An old copy of an app beside the one
+ * people use (an unpatched `iTerm Rosetta.app` from 2021) still runs, and nothing updates it.
+ */
+export const noDuplicateAppCopiesCheck = makePostureCheck({
+  id: "no-duplicate-app-copies",
+  label: "No duplicate app copies",
+  severity: "low",
+  controlRefs: ["asset-management"],
+  deviceFilter: reportsAppCopies,
+  judge: judgeAppCopies,
+  detail: (device) => ({ appCopies: device.view.reported?.appCopies ?? null }),
 });

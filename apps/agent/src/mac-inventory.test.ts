@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { CommandResult, CommandRunner } from "./installed-packages";
 import {
   type MacInventory,
+  appCopiesOf,
   cachedMacInventory,
   cleanVersion,
   macInventoryReader,
@@ -102,12 +103,18 @@ function fakeMac(options: {
     listOnRequest?: CommandResult | null;
     leaves?: CommandResult | null;
     allLeaves?: CommandResult | null;
+    /**
+     * `<prefix>/Caskroom`: cask, then version folder, then each entry and where its symlink
+     * points (null: a real folder, not a link).
+     */
+    caskroom?: Record<string, Record<string, Record<string, string | null>>>;
   };
   uid?: number;
 }) {
   const calls: string[][] = [];
   const dirs = new Map<string, string[]>();
   const plists = new Map<string, FakeApp>();
+  const links = new Map<string, string>();
   dirs.set("/Applications", Object.keys(options.apps));
   for (const [name, entry] of Object.entries(options.apps)) {
     if (name.endsWith(".app")) {
@@ -121,6 +128,16 @@ function fakeMac(options: {
     }
   }
   const brewPath = options.brew?.path ?? "/opt/homebrew/bin/brew";
+  const caskroom = brewPath.replace(/\/bin\/brew$/, "/Caskroom");
+  for (const [cask, versions] of Object.entries(options.brew?.caskroom ?? {})) {
+    dirs.set(`${caskroom}/${cask}`, [".metadata", ...Object.keys(versions)]);
+    for (const [version, entries] of Object.entries(versions)) {
+      dirs.set(`${caskroom}/${cask}/${version}`, Object.keys(entries));
+      for (const [entry, target] of Object.entries(entries)) {
+        if (target !== null) links.set(`${caskroom}/${cask}/${version}/${entry}`, target);
+      }
+    }
+  }
   const runner: CommandRunner = {
     async run(binary, args) {
       calls.push([binary, ...args]);
@@ -153,6 +170,7 @@ function fakeMac(options: {
     },
     isDirectory: (path) =>
       dirs.has(path) || [...plists.keys()].some((p) => p.startsWith(`${path}/Contents/`)),
+    readLink: (path) => links.get(path) ?? null,
     ownerUid: (path) => (options.brew && path === brewPath ? options.brew.owner : null),
     currentUid: () => options.uid ?? 0,
   });
@@ -187,6 +205,21 @@ describe("Mac apps", () => {
     ]);
     // Apps are installed on purpose. Apple's are flagged by the control plane, not here.
     expect(inventory?.manual).toEqual([...(inventory as MacInventory).installed.keys()]);
+    // Both Xcodes are kept as copies.
+    expect(inventory?.appCopies).toEqual([
+      {
+        bundleId: "com.apple.dt.Xcode",
+        copies: [
+          { path: "/Applications/Xcode-16.3.0.app", version: "16.3" },
+          { path: "/Applications/Xcode.app", version: "26.0" },
+        ],
+      },
+    ]);
+  });
+
+  test("every app there once: no copies", async () => {
+    const { read } = fakeMac({ apps: { "Fine.app": { bundleId: "com.fine" } } });
+    expect((await read())?.appCopies).toEqual([]);
   });
 
   test("no /Applications: nothing reported, rather than nothing installed", async () => {
@@ -342,6 +375,155 @@ describe("Homebrew", () => {
       brew: { owner: 501, formulae: { stdout: "", stderr: "boom", exitCode: 1 }, casks: null },
     });
     expect([...((await read())?.installed.keys() ?? [])]).toEqual(["mac:com.fine"]);
+  });
+});
+
+// Seen on a real Mac. `brew install --cask blender` moved Blender.app into /Applications and
+// left a symlink to it in the Caskroom. iTerm2's cask did the same; iTerm.app has since updated
+// itself to 3.7.6, and an old, separate copy from 2021 sits beside it.
+const CASK_MAC_APPS = {
+  "Blender.app": { bundleId: "org.blenderfoundation.blender", version: "5.3.0" },
+  "iTerm.app": { bundleId: "com.googlecode.iterm2", version: "3.7.6" },
+  "iTerm Rosetta.app": { bundleId: "com.googlecode.iterm2", version: "3.4.15" },
+  "Fine.app": { bundleId: "com.fine", version: "1.0" },
+};
+const CASK_MAC_BREW = {
+  owner: 501,
+  formulae: ok(""),
+  casks: ok("blender 5.3.0\niterm2 3.4.15\n"),
+  caskroom: {
+    blender: { "5.3.0": { "Blender.app": "/Applications/Blender.app" } },
+    iterm2: { "3.4.15": { "iTerm.app": "/Applications/iTerm.app" } },
+  },
+};
+
+describe("cask apps", () => {
+  test("an app a cask linked is reported once, as the cask", async () => {
+    const { read, calls } = fakeMac({ apps: CASK_MAC_APPS, brew: CASK_MAC_BREW });
+    const inventory = (await read()) as MacInventory;
+    expect([...inventory.installed]).toEqual([
+      ["brew:blender", "5.3.0"],
+      ["brew:iterm2", "3.4.15"],
+      ["mac:com.fine", "1.0"],
+      // The other copy, which no cask put there, still is.
+      ["mac:com.googlecode.iterm2", "3.4.15"],
+    ]);
+    expect(inventory.manual).toEqual([
+      "brew:blender",
+      "brew:iterm2",
+      "mac:com.fine",
+      "mac:com.googlecode.iterm2",
+    ]);
+    // Read from the disk: no brew command beyond the two lists.
+    expect(calls.filter((c) => c.includes("/opt/homebrew/bin/brew")).length).toBe(2);
+  });
+
+  test("every copy is kept, the cask's too", async () => {
+    const { read } = fakeMac({ apps: CASK_MAC_APPS, brew: CASK_MAC_BREW });
+    expect((await read())?.appCopies).toEqual([
+      {
+        bundleId: "com.googlecode.iterm2",
+        copies: [
+          { path: "/Applications/iTerm Rosetta.app", version: "3.4.15" },
+          { path: "/Applications/iTerm.app", version: "3.7.6" },
+        ],
+      },
+    ]);
+  });
+
+  test("only links into /Applications, from casks brew lists, count", async () => {
+    const { read } = fakeMac({
+      apps: {
+        "Blender.app": { bundleId: "org.blenderfoundation.blender" },
+        "Rel.app": { bundleId: "com.rel" },
+        "Staged.app": { bundleId: "com.staged" },
+        "Gone.app": { bundleId: "com.gone" },
+        Vendor: { "Tool.app": { bundleId: "com.vendor.tool" } },
+      },
+      brew: {
+        owner: 501,
+        formulae: ok(""),
+        casks: ok("blender 5.3.0\nrel 1\nstaged 1\nvendor-tool 2\n"),
+        caskroom: {
+          // Links elsewhere: not this app.
+          blender: { "5.3.0": { "Blender.app": "/Users/someone/Applications/Blender.app" } },
+          // A relative link, resolved from its folder.
+          rel: { "1": { "Rel.app": "../../../../../Applications/Rel.app" } },
+          // A real folder in the Caskroom, not a link.
+          staged: { "1": { "Staged.app": null } },
+          // One folder down.
+          "vendor-tool": { "2": { "Tool.app": "/Applications/Vendor/Tool.app" } },
+          // Not in `brew list --cask`: its links are not read.
+          gone: { "1": { "Gone.app": "/Applications/Gone.app" } },
+        },
+      },
+    });
+    expect([...((await read())?.installed.keys() ?? [])]).toEqual([
+      "brew:blender",
+      "brew:rel",
+      "brew:staged",
+      "brew:vendor-tool",
+      "mac:com.gone",
+      "mac:com.staged",
+      "mac:org.blenderfoundation.blender",
+    ]);
+  });
+
+  test("Homebrew in /usr/local reads /usr/local/Caskroom", async () => {
+    const { read } = fakeMac({
+      apps: { "Blender.app": { bundleId: "org.blenderfoundation.blender" } },
+      brew: { ...CASK_MAC_BREW, path: "/usr/local/bin/brew" },
+    });
+    expect([...((await read())?.installed.keys() ?? [])]).toEqual(["brew:blender", "brew:iterm2"]);
+  });
+
+  test("Homebrew not run: no cask, so the app is reported as itself", async () => {
+    const { read } = fakeMac({
+      apps: { "Blender.app": { bundleId: "org.blenderfoundation.blender" } },
+      uid: 502,
+      brew: CASK_MAC_BREW,
+    });
+    expect([...((await read())?.installed.keys() ?? [])]).toEqual([
+      "mac:org.blenderfoundation.blender",
+    ]);
+  });
+});
+
+describe("app copies bounds", () => {
+  const app = (bundleId: string, path: string, version?: string) => ({
+    bundleId,
+    path,
+    version,
+  });
+
+  test("at most 50 bundle ids and 5 copies each; odd paths left out", () => {
+    const found = [];
+    for (let i = 0; i < 60; i += 1) {
+      const id = `com.example.app${String(i).padStart(2, "0")}`;
+      for (let j = 0; j < 7; j += 1) found.push(app(id, `/Applications/${id}-${j}.app`, "1.0"));
+    }
+    const copies = appCopiesOf(found);
+    expect(copies.length).toBe(50);
+    expect(copies[0]?.bundleId).toBe("com.example.app00");
+    expect(copies.every((c) => c.copies.length === 5)).toBe(true);
+
+    expect(
+      appCopiesOf([
+        app("com.a", "/Applications/A.app"),
+        app("com.a", `/Applications/${"x".repeat(600)}.app`),
+        app("com.a", "/Applications/A\n2.app"),
+        app("com.b", "/Applications/B.app"),
+        app("com.b", "/Applications/B 2.app", "2.0"),
+      ]),
+    ).toEqual([
+      {
+        bundleId: "com.b",
+        copies: [
+          { path: "/Applications/B 2.app", version: "2.0" },
+          { path: "/Applications/B.app", version: null },
+        ],
+      },
+    ]);
   });
 });
 

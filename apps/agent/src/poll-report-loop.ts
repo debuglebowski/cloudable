@@ -458,7 +458,15 @@ export async function runAgentLoop(
           // Omitted when there is no stamp. The control plane records that as "no baseline".
           ...(hardeningBaseline ? { hardeningBaseline } : {}),
           // Facts only. Which of them fail a check, and what to record, is the control plane's call.
-          ...(posture ? { posture } : {}),
+          // On a Mac, the apps found at more than one path ride along with the posture.
+          ...(posture
+            ? {
+                posture:
+                  macInventory?.appCopies && posture.platform === "darwin"
+                    ? { ...posture, appCopies: macInventory.appCopies }
+                    : posture,
+              }
+            : {}),
           // Every apt source found, and the approved repositories in place. Which sources
           // are allowed is the control plane's call.
           ...(aptSources ? { aptSources } : {}),
